@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoOutboundStatus</Name>
+	<Help>@ETISMagentoOutbound:ETISMagentoOutboundStatusHelp</Help>
+	<Label>@ETISMagentoOutbound:ETISMagentoOutboundStatus</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>Pending</Name>
+			<Label>@ETISMagentoOutbound:ETISMagentoOutboundStatusPending</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Sent</Name>
+			<Label>@ETISMagentoOutbound:ETISMagentoOutboundStatusSent</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Failed</Name>
+			<Label>@ETISMagentoOutbound:ETISMagentoOutboundStatusFailed</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Cancelled</Name>
+			<Label>@ETISMagentoOutbound:ETISMagentoOutboundStatusCancelled</Label>
+			<Value>3</Value>
+		</AxEnumValue>
+	</EnumValues>
+</AxEnum>

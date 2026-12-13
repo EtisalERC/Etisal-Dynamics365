@@ -1,0 +1,547 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="14.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <BuildTasksDirectory Condition=" '$(BuildTasksDirectory)' == ''">$(MSBuildProgramFiles32)\MSBuild\Microsoft\Dynamics\AX</BuildTasksDirectory>
+    <Model>ETIS_Customizations</Model>
+    <TargetFrameworkVersion>v4.6</TargetFrameworkVersion>
+    <OutputPath>bin</OutputPath>
+    <SchemaVersion>2.0</SchemaVersion>
+    <GenerateCrossReferences>True</GenerateCrossReferences>
+    <RunAppCheckerRules>False</RunAppCheckerRules>
+    <LogAppcheckerDiagsAsErrors>False</LogAppcheckerDiagsAsErrors>
+    <DeployOnline>False</DeployOnline>
+    <ProjectGuid>{5e2a7c1d-3b4f-4a8e-9c61-0d2f7b9e4a11}</ProjectGuid>
+    <Name>ETIS_Customizations</Name>
+    <RootNamespace>ETIS_Customizations</RootNamespace>
+    <StartupType>Class</StartupType>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|AnyCPU'">
+    <Configuration>Debug</Configuration>
+    <DBSyncInBuild>False</DBSyncInBuild>
+    <GenerateFormAdaptors>False</GenerateFormAdaptors>
+    <Company>
+    </Company>
+    <Partition>initial</Partition>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <DataEntityExpandParentChildRelations>False</DataEntityExpandParentChildRelations>
+    <DataEntityUseLabelTextAsFieldName>False</DataEntityUseLabelTextAsFieldName>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+    <DebugSymbols>true</DebugSymbols>
+    <EnableUnmanagedDebugging>false</EnableUnmanagedDebugging>
+  </PropertyGroup>
+  <ItemGroup>
+    <Folder Include="Base Enums\" />
+    <Folder Include="Action Menu Items\" />
+    <Folder Include="Menus\" /><Folder Include="Security Roles\" /><Folder Include="Classes\" />
+    <Folder Include="Extended Data Types\" />
+    <Folder Include="Form Extensions\" />
+    <Folder Include="Label Files\" />
+    <Folder Include="Security Privileges\" />
+    <Folder Include="Service Groups\" />
+    <Folder Include="Services\" />
+    <Folder Include="Table Extensions\" />
+    <Folder Include="Tables\" />
+    <Folder Include="Forms\" />
+    <Folder Include="Display Menu Items\" />
+    <Folder Include="Menu Extensions\" />
+    <Folder Include="Security Duties\" />
+    <Folder Include="Security Role Extensions\" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="AxClass\ETISCustomerFindOrCreateRequest">
+      <SubType>Content</SubType>
+      <Name>ETISCustomerFindOrCreateRequest</Name>
+      <Link>Classes\ETISCustomerFindOrCreateRequest</Link>
+    </Content>
+    <Content Include="AxClass\ETISCustomerFindOrCreateResponse">
+      <SubType>Content</SubType>
+      <Name>ETISCustomerFindOrCreateResponse</Name>
+      <Link>Classes\ETISCustomerFindOrCreateResponse</Link>
+    </Content>
+    <Content Include="AxClass\ETISCustomerService">
+      <SubType>Content</SubType>
+      <Name>ETISCustomerService</Name>
+      <Link>Classes\ETISCustomerService</Link>
+    </Content>
+    <Content Include="AxService\ETISCustomerService">
+      <SubType>Content</SubType>
+      <Name>ETISCustomerService</Name>
+      <Link>Services\ETISCustomerService</Link>
+    </Content>
+    <Content Include="AxServiceGroup\ETISCustomerServices">
+      <SubType>Content</SubType>
+      <Name>ETISCustomerServices</Name>
+      <Link>Service Groups\ETISCustomerServices</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISCustomerFindOrCreateService">
+      <SubType>Content</SubType>
+      <Name>ETISCustomerFindOrCreateService</Name>
+      <Link>Security Privileges\ETISCustomerFindOrCreateService</Link>
+    </Content>
+    <Content Include="AxEdt\ETISProductModel">
+      <SubType>Content</SubType>
+      <Name>ETISProductModel</Name>
+      <Link>Extended Data Types\ETISProductModel</Link>
+    </Content>
+    <Content Include="AxFormExtension\EcoResProductDetailsExtended.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>EcoResProductDetailsExtended.ETIS_Customizations</Name>
+      <Link>Form Extensions\EcoResProductDetailsExtended.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxFormExtension\EcoResProductPerCompanyListPage.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>EcoResProductPerCompanyListPage.ETIS_Customizations</Name>
+      <Link>Form Extensions\EcoResProductPerCompanyListPage.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxFormExtension\InventTransItem.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>InventTransItem.ETIS_Customizations</Name>
+      <Link>Form Extensions\InventTransItem.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxEdt\ETISMagentoUrl">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoUrl</Name>
+      <Link>Extended Data Types\ETISMagentoUrl</Link>
+    </Content>
+    <Content Include="AxEdt\ETISMagentoUserName">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoUserName</Name>
+      <Link>Extended Data Types\ETISMagentoUserName</Link>
+    </Content>
+    <Content Include="AxEnum\ETISMagentoAuthType">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoAuthType</Name>
+      <Link>Base Enums\ETISMagentoAuthType</Link>
+    </Content>
+    <Content Include="AxEnum\ETISMagentoOutboundEvent">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundEvent</Name>
+      <Link>Base Enums\ETISMagentoOutboundEvent</Link>
+    </Content>
+    <Content Include="AxEnum\ETISMagentoOutboundStatus">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundStatus</Name>
+      <Link>Base Enums\ETISMagentoOutboundStatus</Link>
+    </Content>
+    <Content Include="AxEnum\ETISApiDirection">
+      <SubType>Content</SubType>
+      <Name>ETISApiDirection</Name>
+      <Link>Base Enums\ETISApiDirection</Link>
+    </Content>
+    <Content Include="AxTable\ETISMagentoOutboundParameters">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundParameters</Name>
+      <Link>Tables\ETISMagentoOutboundParameters</Link>
+    </Content>
+    <Content Include="AxTable\ETISMagentoOutboundQueue">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundQueue</Name>
+      <Link>Tables\ETISMagentoOutboundQueue</Link>
+    </Content>
+    <Content Include="AxForm\ETISMagentoOutboundParameters">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundParameters</Name>
+      <Link>Forms\ETISMagentoOutboundParameters</Link>
+    </Content>
+    <Content Include="AxForm\ETISMagentoOutboundQueue">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundQueue</Name>
+      <Link>Forms\ETISMagentoOutboundQueue</Link>
+    </Content>
+    <Content Include="AxClass\ETISMagentoPickNotify">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoPickNotify</Name>
+      <Link>Classes\ETISMagentoPickNotify</Link>
+    </Content>
+    <Content Include="AxClass\ETISMagentoOrderPickedContract">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOrderPickedContract</Name>
+      <Link>Classes\ETISMagentoOrderPickedContract</Link>
+    </Content>
+    <Content Include="AxClass\ETISMagentoOrderPickedLineContract">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOrderPickedLineContract</Name>
+      <Link>Classes\ETISMagentoOrderPickedLineContract</Link>
+    </Content>
+    <Content Include="AxClass\ETISMagentoHttpResult">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoHttpResult</Name>
+      <Link>Classes\ETISMagentoHttpResult</Link>
+    </Content>
+    <Content Include="AxClass\ETISMagentoHttpSender">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoHttpSender</Name>
+      <Link>Classes\ETISMagentoHttpSender</Link>
+    </Content>
+    <Content Include="AxClass\ETISMagentoOutboundSendController">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundSendController</Name>
+      <Link>Classes\ETISMagentoOutboundSendController</Link>
+    </Content>
+    <Content Include="AxClass\ETISMagentoOutboundSendService">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundSendService</Name>
+      <Link>Classes\ETISMagentoOutboundSendService</Link>
+    </Content>
+    <Content Include="AxClass\SalesPackingSlipJournalPostETIS_Extension">
+      <SubType>Content</SubType>
+      <Name>SalesPackingSlipJournalPostETIS_Extension</Name>
+      <Link>Classes\SalesPackingSlipJournalPostETIS_Extension</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISMagentoOutboundParameters">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundParameters</Name>
+      <Link>Menu Items\ETISMagentoOutboundParameters</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISMagentoOutboundQueue">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundQueue</Name>
+      <Link>Menu Items\ETISMagentoOutboundQueue</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISMagentoOutboundSend">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundSend</Name>
+      <Link>Menu Items\ETISMagentoOutboundSend</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISMagentoOutboundParametersMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundParametersMaintain</Name>
+      <Link>Security Privileges\ETISMagentoOutboundParametersMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISMagentoOutboundQueueMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundQueueMaintain</Name>
+      <Link>Security Privileges\ETISMagentoOutboundQueueMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISMagentoOutboundSendRun">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundSendRun</Name>
+      <Link>Security Privileges\ETISMagentoOutboundSendRun</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISMagentoOutboundMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutboundMaintain</Name>
+      <Link>Security Duties\ETISMagentoOutboundMaintain</Link>
+    </Content>
+    <Content Include="AxLabelFile\ETISMagentoOutbound_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOutbound_en-US</Name>
+      <Link>Label Files\ETISMagentoOutbound_en-US</Link>
+    </Content>
+    <Content Include="AxReference\System.Net.Http">
+      <SubType>Content</SubType>
+      <Name>System.Net.Http</Name>
+      <Link>References\System.Net.Http</Link>
+    </Content>
+    <Content Include="AxLabelFile\ETIS_Customizations_en-US">
+      <SubType>Content</SubType>
+      <Name>ETIS_Customizations_en-US</Name>
+      <Link>Label Files\ETIS_Customizations_en-US</Link>
+    </Content>
+    <Content Include="AxTableExtension\InventTable.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>InventTable.ETIS_Customizations</Name>
+      <Link>Table Extensions\InventTable.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxEdt\ETISStoreCode">
+      <SubType>Content</SubType>
+      <Name>ETISStoreCode</Name>
+      <Link>Extended Data Types\ETISStoreCode</Link>
+    </Content>
+    <Content Include="AxTable\ETISStoreMapping">
+      <SubType>Content</SubType>
+      <Name>ETISStoreMapping</Name>
+      <Link>Tables\ETISStoreMapping</Link>
+    </Content>
+    <Content Include="AxForm\ETISStoreMapping">
+      <SubType>Content</SubType>
+      <Name>ETISStoreMapping</Name>
+      <Link>Forms\ETISStoreMapping</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISStoreMapping">
+      <SubType>Content</SubType>
+      <Name>ETISStoreMapping</Name>
+      <Link>Display Menu Items\ETISStoreMapping</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISStoreMappingMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISStoreMappingMaintain</Name>
+      <Link>Security Privileges\ETISStoreMappingMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISStoreMappingView">
+      <SubType>Content</SubType>
+      <Name>ETISStoreMappingView</Name>
+      <Link>Security Privileges\ETISStoreMappingView</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISStoreMappingMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISStoreMappingMaintain</Name>
+      <Link>Security Duties\ETISStoreMappingMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityRoleExtension\WMSWarehouseManager.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>WMSWarehouseManager.ETIS_Customizations</Name>
+      <Link>Security Role Extensions\WMSWarehouseManager.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderService">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderService</Name>
+      <Link>Classes\ETISSalesOrderService</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderCreateContract">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderCreateContract</Name>
+      <Link>Classes\ETISSalesOrderCreateContract</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderLineContract">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderLineContract</Name>
+      <Link>Classes\ETISSalesOrderLineContract</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderPaymentContract">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderPaymentContract</Name>
+      <Link>Classes\ETISSalesOrderPaymentContract</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderCreateResponse">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderCreateResponse</Name>
+      <Link>Classes\ETISSalesOrderCreateResponse</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderLineResponse">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderLineResponse</Name>
+      <Link>Classes\ETISSalesOrderLineResponse</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderInvoiceResponse">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderInvoiceResponse</Name>
+      <Link>Classes\ETISSalesOrderInvoiceResponse</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderPaymentResponse">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderPaymentResponse</Name>
+      <Link>Classes\ETISSalesOrderPaymentResponse</Link>
+    </Content>
+    <Content Include="AxService\ETISSalesOrderService">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderService</Name>
+      <Link>Services\ETISSalesOrderService</Link>
+    </Content>
+    <Content Include="AxServiceGroup\ETISSalesOrderServices">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderServices</Name>
+      <Link>Service Groups\ETISSalesOrderServices</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISSalesOrderCreateService">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderCreateService</Name>
+      <Link>Security Privileges\ETISSalesOrderCreateService</Link>
+    </Content>
+    <Content Include="AxEdt\ETISMagentoPaymentMethod">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoPaymentMethod</Name>
+      <Link>Extended Data Types\ETISMagentoPaymentMethod</Link>
+    </Content>
+    <Content Include="AxTable\ETISPaymentMethodMapping">
+      <SubType>Content</SubType>
+      <Name>ETISPaymentMethodMapping</Name>
+      <Link>Tables\ETISPaymentMethodMapping</Link>
+    </Content>
+    <Content Include="AxForm\ETISPaymentMethodMapping">
+      <SubType>Content</SubType>
+      <Name>ETISPaymentMethodMapping</Name>
+      <Link>Forms\ETISPaymentMethodMapping</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISPaymentMethodMapping">
+      <SubType>Content</SubType>
+      <Name>ETISPaymentMethodMapping</Name>
+      <Link>Display Menu Items\ETISPaymentMethodMapping</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISPaymentMethodMappingMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISPaymentMethodMappingMaintain</Name>
+      <Link>Security Privileges\ETISPaymentMethodMappingMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISPaymentMethodMappingView">
+      <SubType>Content</SubType>
+      <Name>ETISPaymentMethodMappingView</Name>
+      <Link>Security Privileges\ETISPaymentMethodMappingView</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISPaymentMethodMappingMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISPaymentMethodMappingMaintain</Name>
+      <Link>Security Duties\ETISPaymentMethodMappingMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityRoleExtension\CustInvoiceAccountsReceivableManager.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>CustInvoiceAccountsReceivableManager.ETIS_Customizations</Name>
+      <Link>Security Role Extensions\CustInvoiceAccountsReceivableManager.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxEnum\ETISApiOperation">
+      <SubType>Content</SubType>
+      <Name>ETISApiOperation</Name>
+      <Link>Base Enums\ETISApiOperation</Link>
+    </Content>
+    <Content Include="AxEnum\ETISApiLogStatus">
+      <SubType>Content</SubType>
+      <Name>ETISApiLogStatus</Name>
+      <Link>Base Enums\ETISApiLogStatus</Link>
+    </Content>
+    <Content Include="AxEdt\ETISApiRequestId">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestId</Name>
+      <Link>Extended Data Types\ETISApiRequestId</Link>
+    </Content>
+    <Content Include="AxEdt\ETISApiExternalReference">
+      <SubType>Content</SubType>
+      <Name>ETISApiExternalReference</Name>
+      <Link>Extended Data Types\ETISApiExternalReference</Link>
+    </Content>
+    <Content Include="AxEdt\ETISMagentoOrderNumber">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoOrderNumber</Name>
+      <Link>Extended Data Types\ETISMagentoOrderNumber</Link>
+    </Content>
+    <Content Include="AxEdt\ETISApiRecordId">
+      <SubType>Content</SubType>
+      <Name>ETISApiRecordId</Name>
+      <Link>Extended Data Types\ETISApiRecordId</Link>
+    </Content>
+    <Content Include="AxEdt\ETISApiClientId">
+      <SubType>Content</SubType>
+      <Name>ETISApiClientId</Name>
+      <Link>Extended Data Types\ETISApiClientId</Link>
+    </Content>
+    <Content Include="AxTable\ETISApiRequestLog">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLog</Name>
+      <Link>Tables\ETISApiRequestLog</Link>
+    </Content>
+    <Content Include="AxTableExtension\SalesTable.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>SalesTable.ETIS_Customizations</Name>
+      <Link>Table Extensions\SalesTable.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxClass\ETISApiRequestLogger">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLogger</Name>
+      <Link>Classes\ETISApiRequestLogger</Link>
+    </Content>
+    <Content Include="AxClass\ETISApiRequestLogCleanupContract">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLogCleanupContract</Name>
+      <Link>Classes\ETISApiRequestLogCleanupContract</Link>
+    </Content>
+    <Content Include="AxClass\ETISApiRequestLogCleanupService">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLogCleanupService</Name>
+      <Link>Classes\ETISApiRequestLogCleanupService</Link>
+    </Content>
+    <Content Include="AxClass\ETISApiRequestLogCleanupController">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLogCleanupController</Name>
+      <Link>Classes\ETISApiRequestLogCleanupController</Link>
+    </Content>
+    <Content Include="AxForm\ETISApiRequestLog">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLog</Name>
+      <Link>Forms\ETISApiRequestLog</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISApiRequestLog">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLog</Name>
+      <Link>Display Menu Items\ETISApiRequestLog</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISApiRequestLogCleanup">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLogCleanup</Name>
+      <Link>Action Menu Items\ETISApiRequestLogCleanup</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISApiRequestLogView">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLogView</Name>
+      <Link>Security Privileges\ETISApiRequestLogView</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISApiRequestLogCleanup">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLogCleanup</Name>
+      <Link>Security Privileges\ETISApiRequestLogCleanup</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISApiRequestLogMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISApiRequestLogMaintain</Name>
+      <Link>Security Duties\ETISApiRequestLogMaintain</Link>
+    </Content>
+    <Content Include="AxFormExtension\SalesTable.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>SalesTable.ETIS_Customizations</Name>
+      <Link>Form Extensions\SalesTable.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxFormExtension\SalesTableListPage.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>SalesTableListPage.ETIS_Customizations</Name>
+      <Link>Form Extensions\SalesTableListPage.ETIS_Customizations</Link>
+    </Content>
+      <Content Include="AxMenu\ETISIntegrations">
+      <SubType>Content</SubType>
+      <Name>ETISIntegrations</Name>
+      <Link>Menus\ETISIntegrations</Link>
+    </Content>
+    <Content Include="AxMenuExtension\MainMenu.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>MainMenu.ETIS_Customizations</Name>
+      <Link>Menu Extensions\MainMenu.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxSecurityRole\ETISIntegrationAdmin">
+      <SubType>Content</SubType>
+      <Name>ETISIntegrationAdmin</Name>
+      <Link>Security Roles\ETISIntegrationAdmin</Link>
+    </Content>
+    <Content Include="AxEdt\ETISCourierCode">
+      <SubType>Content</SubType>
+      <Name>ETISCourierCode</Name>
+      <Link>Extended Data Types\ETISCourierCode</Link>
+    </Content>
+    <Content Include="AxTable\ETISCourier">
+      <SubType>Content</SubType>
+      <Name>ETISCourier</Name>
+      <Link>Tables\ETISCourier</Link>
+    </Content>
+    <Content Include="AxForm\ETISCourier">
+      <SubType>Content</SubType>
+      <Name>ETISCourier</Name>
+      <Link>Forms\ETISCourier</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISCourier">
+      <SubType>Content</SubType>
+      <Name>ETISCourier</Name>
+      <Link>Display Menu Items\ETISCourier</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISCourierMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISCourierMaintain</Name>
+      <Link>Security Privileges\ETISCourierMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISCourierView">
+      <SubType>Content</SubType>
+      <Name>ETISCourierView</Name>
+      <Link>Security Privileges\ETISCourierView</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISCourierMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISCourierMaintain</Name>
+      <Link>Security Duties\ETISCourierMaintain</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderShippingAddressContract">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderShippingAddressContract</Name>
+      <Link>Classes\ETISSalesOrderShippingAddressContract</Link>
+    </Content>
+</ItemGroup>
+  <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />
+  <Import Project="$(BuildTasksDirectory)\Microsoft.Dynamics.Framework.Tools.BuildTasks.17.0.targets" />
+</Project>

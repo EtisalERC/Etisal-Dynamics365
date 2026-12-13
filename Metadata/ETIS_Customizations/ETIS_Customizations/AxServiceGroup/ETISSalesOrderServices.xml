@@ -1,0 +1,12 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxServiceGroup xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderServices</Name>
+	<AutoDeploy>Yes</AutoDeploy>
+	<Description>Etisal sales order integration services.</Description>
+	<Services>
+		<AxServiceGroupService>
+			<Name>ETISSalesOrderService</Name>
+			<Service>ETISSalesOrderService</Service>
+		</AxServiceGroupService>
+	</Services>
+</AxServiceGroup>

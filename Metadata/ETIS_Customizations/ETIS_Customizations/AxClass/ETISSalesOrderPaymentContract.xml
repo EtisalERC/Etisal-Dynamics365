@@ -1,0 +1,122 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderPaymentContract</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Customer payment of ETISSalesOrderCreateContract. PaymentMethod is the Magento code of the payment method mapping; JournalName and OffsetBankAccount override the mapping.
+/// </summary>
+[DataContractAttribute]
+public final class ETISSalesOrderPaymentContract
+{
+    str paymentMethod;
+    real amount;
+    str paymentReference;
+    str paymentDate;
+    str currencyCode;
+    str journalName;
+    str offsetBankAccount;
+    boolean post;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmPaymentMethod</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PaymentMethod')]
+    public str parmPaymentMethod(str _value = paymentMethod)
+    {
+        paymentMethod = _value;
+        return paymentMethod;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmAmount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Amount')]
+    public real parmAmount(real _value = amount)
+    {
+        amount = _value;
+        return amount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPaymentReference</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PaymentReference')]
+    public str parmPaymentReference(str _value = paymentReference)
+    {
+        paymentReference = _value;
+        return paymentReference;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPaymentDate</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PaymentDate')]
+    public str parmPaymentDate(str _value = paymentDate)
+    {
+        paymentDate = _value;
+        return paymentDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCurrencyCode</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CurrencyCode')]
+    public str parmCurrencyCode(str _value = currencyCode)
+    {
+        currencyCode = _value;
+        return currencyCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmJournalName</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('JournalName')]
+    public str parmJournalName(str _value = journalName)
+    {
+        journalName = _value;
+        return journalName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmOffsetBankAccount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('OffsetBankAccount')]
+    public str parmOffsetBankAccount(str _value = offsetBankAccount)
+    {
+        offsetBankAccount = _value;
+        return offsetBankAccount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPost</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Post')]
+    public boolean parmPost(boolean _value = post)
+    {
+        post = _value;
+        return post;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

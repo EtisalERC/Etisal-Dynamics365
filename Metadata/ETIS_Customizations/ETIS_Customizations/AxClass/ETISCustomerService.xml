@@ -1,0 +1,577 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCustomerService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Custom service that finds a customer by telephone number, or creates one when none exists.
+/// Exposed as /api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer.
+/// </summary>
+/// <remarks>
+/// Matching uses the phone electronic addresses (LogisticsElectronicAddress, Type = Phone)
+/// attached to the customer's party, after normalising both sides to the national number.
+/// Creation goes through the standard CustCustomerV3Entity, so it applies the same defaulting,
+/// number sequence and validation as the Customers V3 data entity.
+/// </remarks>
+public class ETISCustomerService
+{
+    /// Customer group used when the request does not give one.
+    public const str DefaultCustomerGroup = 'CUST-B2C';
+
+    /// Sales tax group of new customers when the request does not give one.
+    public const str DefaultSalesTaxGroup = 'SVAT-14%';
+
+    /// Country calling code stripped from international numbers (+20 / 0020) before matching.
+    public const str CountryCallingCode = '20';
+
+    /// Shortest national number accepted.
+    public const int MinPhoneDigits = 7;
+
+    public const str StatusFound = 'Found';
+    public const str StatusCreated = 'Created';
+    public const str StatusError = 'Error';
+
+    public const str PartyTypePerson = 'Person';
+    public const str PartyTypeOrganization = 'Organization';
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>findOrCreateCustomer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Returns the customer that has the given phone number, or creates it.
+    /// </summary>
+    /// <param name = "_request">The request.</param>
+    /// <returns>The customer account, key data and whether the customer was found or created.</returns>
+    public ETISCustomerFindOrCreateResponse findOrCreateCustomer(ETISCustomerFindOrCreateRequest _request)
+    {
+        ETISCustomerFindOrCreateResponse response;
+        int         infologStart = infologLine();
+        DataAreaId  company = curExt();
+        RefRecId    custTableRecId;
+
+        // Every call is logged in ETISApiRequestLog, on its own connection.
+        ETISApiRequestLogger logger = ETISApiRequestLogger::construct(ETISApiOperation::CustomerFindOrCreate);
+        if (_request)
+        {
+            logger.parmRequestId(_request.parmRequestId());
+            logger.parmCorrelationId(_request.parmCorrelationId());
+            logger.parmExternalReference(_request.parmMagentoCustomerId());
+            if (strLRTrim(_request.parmCompany()))
+            {
+                company = strLRTrim(_request.parmCompany());
+            }
+        }
+        logger.parmLegalEntity(xDataArea::exist(company) ? xDataArea::find(company).Id : company);
+        logger.start(_request);
+        company = curExt();
+
+        try
+        {
+            if (!_request || !strLRTrim(_request.parmPhone()))
+            {
+                throw error("Phone is required.");
+            }
+
+            if (strLRTrim(_request.parmCompany()))
+            {
+                company = strLRTrim(_request.parmCompany());
+            }
+
+            if (!xDataArea::exist(company))
+            {
+                throw error(strFmt("Company %1 does not exist.", company));
+            }
+
+            changecompany(company)
+            {
+                // A Magento customer ID or request key already processed returns the same customer.
+                response = this.duplicateResponse(_request, logger);
+
+                if (!response)
+                {
+                    response = this.process(_request);
+                }
+
+                custTableRecId = CustTable::find(response.parmCustomerAccount()).RecId;
+            }
+        }
+        catch (Exception::Error)
+        {
+            response = ETISCustomerService::errorResponse(company, ETISCustomerService::infologText(infologStart));
+        }
+        catch (Exception::CLRError)
+        {
+            System.Exception clrException = CLRInterop::getLastException();
+            str clrMessage = clrException ? clrException.get_Message() : '';
+            if (clrException && clrException.get_InnerException())
+            {
+                clrMessage = clrException.get_InnerException().get_Message();
+            }
+            response = ETISCustomerService::errorResponse(company, strLRTrim(ETISCustomerService::infologText(infologStart) + ' ' + clrMessage));
+        }
+        catch
+        {
+            response = ETISCustomerService::errorResponse(company, ETISCustomerService::infologText(infologStart));
+        }
+
+        // The outcome is in the response: do not leave the caught errors in the infolog.
+        if (!response.parmSuccess() && infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        response.parmRequestId(logger.parmRequestId());
+
+        // Success: a customer was created. Existing: an existing customer was returned.
+        ETISApiLogStatus logStatus = ETISApiLogStatus::Error;
+        if (response.parmSuccess())
+        {
+            logStatus = response.parmIsNewCustomer() ? ETISApiLogStatus::Success : ETISApiLogStatus::Existing;
+        }
+
+        logger.finish(
+            logStatus,
+            response.parmCustomerAccount(),
+            custTableRecId,
+            response,
+            response.parmSuccess() ? '' : response.parmMessage());
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>duplicateResponse</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the customer already returned for the same Magento customer ID or request key.
+    /// </summary>
+    /// <param name = "_request">The request.</param>
+    /// <param name = "_logger">The log of this call.</param>
+    /// <returns>The response for that customer, or null when there is none; the phone search then runs as before.</returns>
+    private ETISCustomerFindOrCreateResponse duplicateResponse(ETISCustomerFindOrCreateRequest _request, ETISApiRequestLogger _logger)
+    {
+        ETISCustomerFindOrCreateResponse response;
+        str magentoCustomerId = strLRTrim(_request.parmMagentoCustomerId());
+
+        ETISApiRequestLog previous = _logger.findPrevious();
+
+        if (previous.RecId)
+        {
+            CustTable custTable = CustTable::find(previous.CreatedRecordId);
+
+            if (custTable.RecId)
+            {
+                _logger.parmRetryCount(previous.RetryCount + 1);
+
+                response = ETISCustomerService::buildResponse(custTable, StatusFound, false);
+                response.parmMatchCount(1);
+                response.parmMatchedAccounts().addEnd(custTable.AccountNum);
+                response.parmIsDuplicate(true);
+                response.parmMessage(strFmt("Customer %1 was already returned for %2; it is returned again.",
+                    custTable.AccountNum,
+                    (magentoCustomerId && previous.ExternalReference == magentoCustomerId)
+                        ? strFmt("Magento customer %1", magentoCustomerId)
+                        : strFmt("request %1", _logger.parmRequestId())));
+            }
+        }
+
+        if (!response && _logger.isInProgress())
+        {
+            throw error(strFmt("A request for %1 is still being processed. Try again in a few minutes.",
+                magentoCustomerId ? strFmt("Magento customer %1", magentoCustomerId) : strFmt("request %1", _logger.parmRequestId())));
+        }
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>process</Name>
+				<Source><![CDATA[
+    private ETISCustomerFindOrCreateResponse process(ETISCustomerFindOrCreateRequest _request)
+    {
+        ETISCustomerFindOrCreateResponse response;
+        str core = ETISCustomerService::phoneCore(_request.parmPhone());
+
+        if (strLen(core) < MinPhoneDigits)
+        {
+            throw error(strFmt("Phone %1 is not a valid phone number.", _request.parmPhone()));
+        }
+
+        Set accounts = ETISCustomerService::findCustomersByPhone(_request.parmPhone());
+
+        if (accounts.elements())
+        {
+            SetEnumerator enumerator = accounts.getEnumerator();
+            enumerator.moveNext();
+
+            response = ETISCustomerService::buildResponse(CustTable::find(enumerator.current()), StatusFound, false);
+            response.parmMatchCount(accounts.elements());
+
+            List matched = response.parmMatchedAccounts();
+            enumerator.reset();
+            while (enumerator.moveNext())
+            {
+                matched.addEnd(enumerator.current());
+            }
+
+            response.parmMessage(accounts.elements() > 1
+                ? strFmt("%1 customers have this phone number; the lowest account is returned.", accounts.elements())
+                : "Customer found by phone number.");
+        }
+        else
+        {
+            CustAccount newAccount = this.createCustomer(_request, core);
+
+            response = ETISCustomerService::buildResponse(CustTable::find(newAccount), StatusCreated, true);
+            response.parmMatchCount(0);
+            response.parmMessage("Customer created.");
+        }
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createCustomer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates the customer through the standard Customers V3 data entity.
+    /// </summary>
+    private CustAccount createCustomer(ETISCustomerFindOrCreateRequest _request, str _phoneCore)
+    {
+        CustCustomerV3Entity entity;
+
+        CustGroupId groupId = strLRTrim(_request.parmCustomerGroup()) ? strLRTrim(_request.parmCustomerGroup()) : DefaultCustomerGroup;
+        if (!CustGroup::exist(groupId))
+        {
+            throw error(strFmt("Customer group %1 does not exist in company %2.", groupId, curExt()));
+        }
+
+        CurrencyCode currency = strLRTrim(_request.parmCurrency()) ? strLRTrim(_request.parmCurrency()) : Ledger::accountingCurrency();
+        if (!Currency::exist(currency))
+        {
+            throw error(strFmt("Currency %1 does not exist.", currency));
+        }
+
+        str name      = strLRTrim(_request.parmName());
+        str firstName = strLRTrim(_request.parmFirstName());
+        str lastName  = strLRTrim(_request.parmLastName());
+
+        str partyType = strLRTrim(_request.parmPartyType());
+        if (!partyType)
+        {
+            partyType = (!name && (firstName || lastName)) ? PartyTypePerson : PartyTypeOrganization;
+        }
+
+        if (partyType == PartyTypePerson)
+        {
+            if (!firstName && !lastName)
+            {
+                throw error("FirstName or LastName is required to create a person customer.");
+            }
+        }
+        else if (partyType == PartyTypeOrganization)
+        {
+            if (!name)
+            {
+                throw error("Name is required to create a customer.");
+            }
+        }
+        else
+        {
+            throw error(strFmt("PartyType %1 is not valid. Use %2 or %3.", partyType, PartyTypeOrganization, PartyTypePerson));
+        }
+
+        CompanyInfo companyInfo = CompanyInfo::find();
+
+        entity.initValue();
+        entity.CustomerGroupId = groupId;
+        entity.PartyType = partyType == PartyTypePerson ? DirUtility::PARTYTYPE_PERSON : DirUtility::PARTYTYPE_ORGANIZATION;
+        entity.defaultRow();
+
+        if (partyType == PartyTypePerson)
+        {
+            entity.PersonFirstName  = firstName;
+            entity.PersonMiddleName = strLRTrim(_request.parmMiddleName());
+            entity.PersonLastName   = lastName;
+        }
+        else
+        {
+            entity.OrganizationName = name;
+        }
+
+        if (strLRTrim(_request.parmNameAlias()))
+        {
+            entity.NameAlias = strLRTrim(_request.parmNameAlias());
+        }
+
+        // Prices include sales tax, as for all the other customers.
+        entity.IsSalesTaxIncludedInPrices = NoYes::Yes;
+
+        entity.SalesCurrencyCode = currency;
+        entity.LanguageId = strLRTrim(_request.parmLanguageId()) ? strLRTrim(_request.parmLanguageId()) : companyInfo.LanguageId;
+
+        // Store the phone in national format (0 + national number), the format already used by existing customers.
+        entity.PrimaryContactPhone = '0' + _phoneCore;
+        entity.PrimaryContactPhoneIsMobile = (_request.parmIsMobilePhone() || ETISCustomerService::isMobileNumber(_phoneCore)) ? NoYes::Yes : NoYes::No;
+
+        if (strLRTrim(_request.parmEmail()))
+        {
+            entity.PrimaryContactEmail = strLRTrim(_request.parmEmail());
+        }
+
+        if (strLRTrim(_request.parmStreet()) || strLRTrim(_request.parmCity()) || strLRTrim(_request.parmZipCode())
+            || strLRTrim(_request.parmState()) || strLRTrim(_request.parmCountryRegionId()))
+        {
+            entity.AddressCountryRegionId = strLRTrim(_request.parmCountryRegionId())
+                ? strLRTrim(_request.parmCountryRegionId())
+                : LogisticsPostalAddress::findByLocation(companyInfo.PrimaryAddressLocation).CountryRegionId;
+            entity.AddressStreet      = strLRTrim(_request.parmStreet());
+            entity.AddressCity        = strLRTrim(_request.parmCity());
+            entity.AddressState       = strLRTrim(_request.parmState());
+            entity.AddressZipCode     = strLRTrim(_request.parmZipCode());
+            entity.AddressDescription = partyType == PartyTypePerson ? strLRTrim(firstName + ' ' + lastName) : name;
+        }
+
+        if (strLRTrim(_request.parmSalesTaxGroup()))
+        {
+            entity.SalesTaxGroup = strLRTrim(_request.parmSalesTaxGroup());
+        }
+        else if (TaxGroupHeading::exist(DefaultSalesTaxGroup))
+        {
+            entity.SalesTaxGroup = DefaultSalesTaxGroup;
+        }
+
+        if (strLRTrim(_request.parmPaymentTerms()))
+        {
+            entity.PaymentTerms = strLRTrim(_request.parmPaymentTerms());
+        }
+
+        if (!entity.validateWrite())
+        {
+            throw error("The customer could not be validated.");
+        }
+
+        ttsbegin;
+        entity.insert();
+        ttscommit;
+
+        if (!entity.CustomerAccount || !CustTable::exist(entity.CustomerAccount))
+        {
+            throw error("The customer was not created.");
+        }
+
+        return entity.CustomerAccount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findCustomersByPhone</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the customers of the current company whose party has a phone matching the given number.
+    /// </summary>
+    /// <param name = "_phone">The phone number, in any format.</param>
+    /// <returns>A sorted set of customer accounts.</returns>
+    public static Set findCustomersByPhone(str _phone)
+    {
+        Set accounts = new Set(Types::String);
+        str core = ETISCustomerService::phoneCore(_phone);
+
+        if (strLen(core) < MinPhoneDigits)
+        {
+            return accounts;
+        }
+
+        CustTable                   custTable;
+        DirPartyLocation            partyLocation;
+        LogisticsElectronicAddress  electronicAddress;
+
+        // 1. Exact match on the usual spellings of the number (uses the Locator index).
+        SetEnumerator variants = ETISCustomerService::phoneVariants(_phone, core).getEnumerator();
+        while (variants.moveNext())
+        {
+            LogisticsElectronicAddressLocator locator = variants.current();
+
+            while select AccountNum from custTable
+                exists join partyLocation
+                    where partyLocation.Party == custTable.Party
+                exists join electronicAddress
+                    where electronicAddress.Location == partyLocation.Location
+                       && electronicAddress.Type     == LogisticsElectronicAddressMethodType::Phone
+                       && electronicAddress.Locator  == locator
+            {
+                accounts.add(custTable.AccountNum);
+            }
+        }
+
+        // 2. Fallback for numbers stored with separators (spaces, dashes, brackets...).
+        if (!accounts.elements())
+        {
+            str pattern = '*' + subStr(core, strLen(core) - 1, 2);
+
+            while select AccountNum from custTable
+                join TableId from partyLocation
+                    where partyLocation.Party == custTable.Party
+                join Locator from electronicAddress
+                    where electronicAddress.Location == partyLocation.Location
+                       && electronicAddress.Type     == LogisticsElectronicAddressMethodType::Phone
+                       && electronicAddress.Locator  like pattern
+            {
+                if (ETISCustomerService::phoneCore(electronicAddress.Locator) == core)
+                {
+                    accounts.add(custTable.AccountNum);
+                }
+            }
+        }
+
+        return accounts;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>phoneCore</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Normalises a phone number to its national number: digits only, without the
+    /// international prefix (+20 / 0020) and without leading zeros.
+    /// For example +20 101 234 5678, 00201012345678 and 010-1234-5678 all give 1012345678.
+    /// </summary>
+    public static str phoneCore(str _phone)
+    {
+        str digits = strKeep(_phone, '0123456789');
+        int ccLen  = strLen(CountryCallingCode);
+
+        if (subStr(digits, 1, 2) == '00')
+        {
+            digits = subStr(digits, 3, strLen(digits));
+        }
+
+        if (strLen(digits) > 10 && subStr(digits, 1, ccLen) == CountryCallingCode)
+        {
+            digits = subStr(digits, ccLen + 1, strLen(digits));
+        }
+
+        while (strLen(digits) > 0 && subStr(digits, 1, 1) == '0')
+        {
+            digits = subStr(digits, 2, strLen(digits));
+        }
+
+        return digits;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>phoneVariants</Name>
+				<Source><![CDATA[
+    private static Set phoneVariants(str _phone, str _core)
+    {
+        Set variants = new Set(Types::String);
+
+        variants.add(strLRTrim(_phone));
+        variants.add(strKeep(_phone, '0123456789'));
+        variants.add(_core);
+        variants.add('0' + _core);
+        variants.add(CountryCallingCode + _core);
+        variants.add('+' + CountryCallingCode + _core);
+        variants.add('00' + CountryCallingCode + _core);
+
+        return variants;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isMobileNumber</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Egyptian mobile numbers are 10 digits starting with 1 (010, 011, 012, 015).
+    /// </summary>
+    private static boolean isMobileNumber(str _core)
+    {
+        return strLen(_core) == 10 && subStr(_core, 1, 1) == '1';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildResponse</Name>
+				<Source><![CDATA[
+    private static ETISCustomerFindOrCreateResponse buildResponse(CustTable _custTable, str _status, boolean _isNew)
+    {
+        ETISCustomerFindOrCreateResponse response = ETISCustomerFindOrCreateResponse::construct();
+        DirPartyTable party = DirPartyTable::findRec(_custTable.Party);
+
+        response.parmSuccess(true);
+        response.parmStatus(_status);
+        response.parmIsNewCustomer(_isNew);
+        response.parmCompany(_custTable.DataAreaId);
+        response.parmCustomerAccount(_custTable.AccountNum);
+        response.parmPartyNumber(party.PartyNumber);
+        response.parmPartyType(party.InstanceRelationType == tableNum(DirPerson) ? PartyTypePerson : PartyTypeOrganization);
+        response.parmName(_custTable.name());
+        response.parmCustomerGroup(_custTable.CustGroup);
+        response.parmCurrency(_custTable.Currency);
+        response.parmPhone(_custTable.phone());
+        response.parmEmail(_custTable.email());
+        response.parmAddress(_custTable.postalAddress().Address);
+        response.parmBlocked(enum2Str(_custTable.Blocked));
+        response.parmCreditLimit(_custTable.CreditMax);
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>errorResponse</Name>
+				<Source><![CDATA[
+    private static ETISCustomerFindOrCreateResponse errorResponse(DataAreaId _company, str _message)
+    {
+        ETISCustomerFindOrCreateResponse response = ETISCustomerFindOrCreateResponse::construct();
+
+        response.parmSuccess(false);
+        response.parmStatus(StatusError);
+        response.parmCompany(_company);
+        response.parmMessage(_message ? _message : "The request failed.");
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>infologText</Name>
+				<Source><![CDATA[
+    private static str infologText(int _fromLine)
+    {
+        str text;
+
+        for (int i = _fromLine + 1; i <= infologLine(); i++)
+        {
+            str line = strLRTrim(strRem(infolog.text(i), '\t'));
+            if (line)
+            {
+                text += (text ? ' | ' : '') + line;
+            }
+        }
+
+        return text;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoOutboundTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// End-to-end test of the Magento "order picked" notification in company erc: posts real packing slips
+/// (SO-000060 partly, SO-000062 fully), checks the queue rows, and sends them to a local stub
+/// (http://localhost:8765/: /pick answers 200, /fail answers 500).
+/// Commits: leaves the packing slips, queue rows and outbound log rows; the settings end disabled.
+/// Results go to C:\Temp\ETISMagentoOutboundTest.
+/// </summary>
+[SysTestTarget(classStr(ETISMagentoPickNotify), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISMagentoOutboundTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISMagentoOutboundTest';
+    public const str FullOrder    = 'SO-000062';
+    public const str PartialOrder = 'SO-000060';
+    public const str NoMagento    = 'SO-000059';
+    public const str PartialItem  = '5301AMUX';
+    public const str StubUrl      = 'http://localhost:8765/';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>write</Name>
+				<Source><![CDATA[
+    private static void write(str _fileName, str _text)
+    {
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllText(System.IO.Path::Combine(OutputFolder, _fileName), _text);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setParameters</Name>
+				<Source><![CDATA[
+    private static void setParameters(NoYes _enabled, str _url)
+    {
+        ETISMagentoOutboundParameters parameters;
+
+        ETISMagentoOutboundParameters::find();
+
+        ttsbegin;
+        parameters = ETISMagentoOutboundParameters::find(true);
+        parameters.Enabled                = _enabled;
+        parameters.PickConfirmEndpointUrl = _url;
+        parameters.AuthType               = ETISMagentoAuthType::BearerToken;
+        parameters.editSecret(true, 'stub-token-123');
+        parameters.TimeoutSeconds         = 10;
+        parameters.MaxRetries             = 3;
+        parameters.RetryDelayMinutes      = 1;
+        parameters.update();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>queueText</Name>
+				<Source><![CDATA[
+    private static str queueText(ETISMagentoOutboundQueue _queue)
+    {
+        return strFmt("Queue RecId=%1 | %2 | %3 | Slip=%4 | Date=%5 | Partial=%6 | Status=%7 | Attempts=%8 | Next=%9",
+            _queue.RecId, _queue.SalesId, _queue.MagentoOrderNumber, _queue.PackingSlipId, _queue.DeliveryDate, _queue.Partial,
+            _queue.Status, _queue.Attempts, _queue.NextAttemptDateTime)
+            + strFmt(" | Http=%1 | Sent=%2 | Error=%3\r\n", _queue.LastHttpStatus, _queue.SentDateTime, _queue.LastError);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>logText</Name>
+				<Source><![CDATA[
+    private static str logText(RefRecId _fromRecId)
+    {
+        ETISApiRequestLog log;
+        str text;
+
+        while select log order by RecId where log.RecId > _fromRecId
+        {
+            text += strFmt("Log RecId=%1 | %2 | %3 | %4 | ExtRef=%5 | Record=%6 (%7) | Corr=%8 | Http=%9",
+                log.RecId, log.Direction, log.ApiOperation, log.Status, log.ExternalReference, log.CreatedRecordId,
+                log.RecordRefRecId, log.CorrelationId, log.HttpStatus)
+                + strFmt(" | Ms=%1 | Retry=%2 | Req=%3 chars | Resp=%4 | Error=%5\r\n",
+                log.DurationMs, log.RetryCount, strLen(log.RequestPayload), subStr(log.ResponsePayload, 1, 200), log.ErrorMessage);
+        }
+
+        return text;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>reserve</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reserves the quantity to deliver now on available stock, so serial number and inventory status are filled.
+    /// </summary>
+    private static void reserve(SalesId _salesId, boolean _deliverNowOnly)
+    {
+        SalesLine salesLine;
+
+        ttsbegin;
+        while select forupdate salesLine
+            where salesLine.SalesId == _salesId
+               && salesLine.RemainInventPhysical > 0
+        {
+            InventQty qty = _deliverNowOnly ? salesLine.InventDeliverNow : salesLine.RemainInventPhysical;
+            if (qty > 0)
+            {
+                InventUpd_Reservation::newMovement(InventMovement::construct(salesLine), -qty, true).updateNow();
+            }
+        }
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>postPackingSlip</Name>
+				<Source><![CDATA[
+    private static CustPackingSlipJour postPackingSlip(SalesId _salesId, SalesUpdate _salesUpdate)
+    {
+        SalesFormLetter formLetter = SalesFormLetter::construct(DocumentStatus::PackingSlip);
+        int start = infologLine();
+
+        try
+        {
+            formLetter.update(SalesTable::find(_salesId), systemDateGet(), _salesUpdate, AccountOrder::None, NoYes::No, NoYes::No);
+        }
+        catch
+        {
+            str text;
+            for (int i = start + 1; i <= infologLine(); i++)
+            {
+                text += infolog.text(i) + '\r\n';
+            }
+            ETISMagentoOutboundTest::write('posting-error-' + _salesId + '.txt', text);
+            throw Exception::Error;
+        }
+
+        return formLetter.parmJournalRecord() as CustPackingSlipJour;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testPackingSlipQueueAndSend</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testPackingSlipQueueAndSend()
+    {
+        ETISMagentoOutboundQueue        queue, queuePartial;
+        ETISMagentoOutboundSendService  service = new ETISMagentoOutboundSendService();
+        ETISMagentoOutboundParameters   parameters;
+        ETISApiRequestLog               lastLog;
+        SalesTable                      salesTable;
+        SalesLine                       salesLine;
+        CustPackingSlipJour             jourFull, jourPartial;
+        str                             report;
+        str                             partialMagentoNo = 'MAG-TEST-PARTIAL-' + strRem(DateTimeUtil::toStr(DateTimeUtil::utcNow()), '-:T');
+
+        select maxof(RecId) from lastLog;
+        RefRecId fromLog = lastLog.RecId;
+
+        ETISMagentoOutboundTest::setParameters(NoYes::Yes, StubUrl + 'fail');
+
+        // Test data: SO-000060 becomes a Magento order; deliver 1 of the 2 units of its first line only.
+        ttsbegin;
+        salesTable = SalesTable::find(PartialOrder, true);
+        if (!salesTable.ETISMagentoOrderNumber)
+        {
+            salesTable.ETISMagentoOrderNumber = partialMagentoNo;
+            salesTable.update();
+        }
+        while select forupdate salesLine where salesLine.SalesId == PartialOrder
+        {
+            salesLine.SalesDeliverNow  = salesLine.ItemId == PartialItem ? 1 : 0;
+            salesLine.InventDeliverNow = salesLine.SalesDeliverNow;
+            salesLine.update();
+        }
+        ttscommit;
+
+        ETISMagentoOutboundTest::reserve(PartialOrder, true);
+        ETISMagentoOutboundTest::reserve(FullOrder, false);
+
+        // 1. Post the packing slips: each queues one row inside the posting transaction.
+        jourPartial = ETISMagentoOutboundTest::postPackingSlip(PartialOrder, SalesUpdate::DeliverNow);
+        report += strFmt('Packing slip %1 for %2 (%3)\r\n', jourPartial.PackingSlipId, PartialOrder, SalesTable::find(PartialOrder).ETISMagentoOrderNumber);
+        this.assertTrue(jourPartial.RecId != 0, 'Partial packing slip posted');
+
+        jourFull = ETISMagentoOutboundTest::postPackingSlip(FullOrder, SalesUpdate::All);
+        report += strFmt('Packing slip %1 for %2 (%3)\r\n', jourFull.PackingSlipId, FullOrder, SalesTable::find(FullOrder).ETISMagentoOrderNumber);
+        this.assertTrue(jourFull.RecId != 0, 'Full packing slip posted');
+
+        queuePartial = ETISMagentoOutboundQueue::findBySalesId(PartialOrder, jourPartial.PackingSlipId, ETISMagentoOutboundEvent::OrderPicked);
+        queue        = ETISMagentoOutboundQueue::findBySalesId(FullOrder, jourFull.PackingSlipId, ETISMagentoOutboundEvent::OrderPicked);
+        report += '1 queued: ' + ETISMagentoOutboundTest::queueText(queuePartial) + '1 queued: ' + ETISMagentoOutboundTest::queueText(queue);
+        this.assertTrue(queuePartial.RecId != 0, 'Partial packing slip queued');
+        this.assertEquals(NoYes::Yes, queuePartial.Partial, 'Partial flag set');
+        this.assertTrue(queue.RecId != 0, 'Full packing slip queued');
+        this.assertEquals(NoYes::No, queue.Partial, 'Full delivery not partial');
+        this.assertEquals(ETISMagentoOutboundStatus::Pending, queue.Status, 'Queued as pending');
+
+        // Duplicates and non-Magento orders are not queued.
+        this.assertFalse(ETISMagentoPickNotify::enqueuePackingSlip(jourFull), 'Same packing slip is not queued twice');
+        this.assertFalse(ETISMagentoPickNotify::enqueue(SalesTable::find(NoMagento)), 'Order without Magento number is skipped');
+
+        // 2. Stub answers 500: Failed, attempt counted, next attempt later.
+        parameters = ETISMagentoOutboundParameters::find();
+        ETISMagentoOutboundStatus status = service.sendOne(queue.RecId, parameters, ETISMagentoHttpSender::construct(parameters));
+        queue = ETISMagentoOutboundQueue::find(queue.RecId);
+        report += '2 stub 500: ' + ETISMagentoOutboundTest::queueText(queue);
+        this.assertEquals(ETISMagentoOutboundStatus::Failed, status, 'HTTP 500 fails');
+        this.assertEquals(500, queue.LastHttpStatus, 'HTTP status kept');
+        this.assertEquals(1, queue.Attempts, 'One attempt');
+        this.assertTrue(queue.NextAttemptDateTime > DateTimeUtil::utcNow(), 'Next attempt is later');
+        ETISMagentoOutboundTest::write('payload-full.json', queue.Payload);
+
+        // 3. Nothing listening: Failed with the network error.
+        ETISMagentoOutboundTest::setParameters(NoYes::Yes, 'http://localhost:1/pick');
+        parameters = ETISMagentoOutboundParameters::find();
+        status = service.sendOne(queue.RecId, parameters, ETISMagentoHttpSender::construct(parameters));
+        queue = ETISMagentoOutboundQueue::find(queue.RecId);
+        report += '3 no listener: ' + ETISMagentoOutboundTest::queueText(queue);
+        this.assertEquals(ETISMagentoOutboundStatus::Failed, status, 'Connection refused fails');
+        this.assertEquals(2, queue.Attempts, 'Two attempts');
+        this.assertTrue(queue.LastError != '', 'Error text kept');
+
+        // 4. Batch run with the stub answering 200: the partial row (due) is sent, the failed row is not due yet.
+        ETISMagentoOutboundTest::setParameters(NoYes::Yes, StubUrl + 'pick');
+        service.send();
+        queue        = ETISMagentoOutboundQueue::find(queue.RecId);
+        queuePartial = ETISMagentoOutboundQueue::find(queuePartial.RecId);
+        report += '4 batch run: ' + ETISMagentoOutboundTest::queueText(queuePartial) + '4 batch run: ' + ETISMagentoOutboundTest::queueText(queue);
+        this.assertEquals(ETISMagentoOutboundStatus::Sent, queuePartial.Status, 'Due row sent');
+        this.assertEquals(ETISMagentoOutboundStatus::Failed, queue.Status, 'Not due: not sent');
+        ETISMagentoOutboundTest::write('payload-partial.json', queuePartial.Payload);
+
+        // 5. Resend makes it due again.
+        ETISMagentoOutboundQueue::resend(queue.RecId);
+        service.send();
+        queue = ETISMagentoOutboundQueue::find(queue.RecId);
+        report += '5 resend + batch run: ' + ETISMagentoOutboundTest::queueText(queue);
+        this.assertEquals(ETISMagentoOutboundStatus::Sent, queue.Status, 'Sent after resend');
+        this.assertEquals(200, queue.LastHttpStatus, 'HTTP 200');
+
+        // 6. Cancel leaves sent rows alone; test connection works.
+        ETISMagentoOutboundQueue::cancel(queue.RecId);
+        this.assertEquals(ETISMagentoOutboundStatus::Sent, ETISMagentoOutboundQueue::find(queue.RecId).Status, 'Cancel leaves sent rows alone');
+        boolean testOk = ETISMagentoHttpSender::testConnection(ETISMagentoOutboundParameters::find());
+        report += strFmt('6 test connection: %1\r\n', testOk);
+        this.assertTrue(testOk, 'Test connection succeeds against the stub');
+
+        ETISMagentoOutboundTest::setParameters(NoYes::No, '');
+
+        report += '\r\n' + ETISMagentoOutboundTest::logText(fromLog);
+        ETISMagentoOutboundTest::write('report.txt', report);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

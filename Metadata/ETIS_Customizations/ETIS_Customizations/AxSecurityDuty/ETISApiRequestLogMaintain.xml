@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISApiRequestLogMaintain</Name>
+	<Description>@ETIS_Customizations:ETISApiRequestLogMaintainDesc</Description>
+	<Label>@ETIS_Customizations:ETISApiRequestLogMaintain</Label>
+	<Privileges>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISApiRequestLogView</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISApiRequestLogCleanup</Name>
+		</AxSecurityPrivilegeReference>
+	</Privileges>
+</AxSecurityDuty>

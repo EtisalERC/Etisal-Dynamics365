@@ -1,0 +1,12 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxServiceGroup xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCustomerServices</Name>
+	<AutoDeploy>Yes</AutoDeploy>
+	<Description>Etisal customer integration services.</Description>
+	<Services>
+		<AxServiceGroupService>
+			<Name>ETISCustomerService</Name>
+			<Service>ETISCustomerService</Service>
+		</AxServiceGroupService>
+	</Services>
+</AxServiceGroup>

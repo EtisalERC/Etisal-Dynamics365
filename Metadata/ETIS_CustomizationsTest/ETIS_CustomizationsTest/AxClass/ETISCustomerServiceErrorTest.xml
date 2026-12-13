@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCustomerServiceErrorTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Error handling tests of ETISCustomerService. They run outside a transaction, as a real
+/// service call does, so that the service's own error handling is exercised. They write no data.
+/// </summary>
+[SysTestTarget(classStr(ETISCustomerService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISCustomerServiceErrorTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>testMissingPhone</Name>
+				<Source><![CDATA[
+    public void testMissingPhone()
+    {
+        ETISCustomerFindOrCreateRequest request = new ETISCustomerFindOrCreateRequest();
+        request.parmCompany(ETISCustomerServiceTest::TestCompany);
+        request.parmName('No phone');
+
+        ETISCustomerFindOrCreateResponse response = new ETISCustomerService().findOrCreateCustomer(request);
+
+        this.assertFalse(response.parmSuccess());
+        this.assertEquals(ETISCustomerService::StatusError, response.parmStatus());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testUnknownCustomerGroup</Name>
+				<Source><![CDATA[
+    public void testUnknownCustomerGroup()
+    {
+        ETISCustomerFindOrCreateRequest request = new ETISCustomerFindOrCreateRequest();
+        request.parmCompany(ETISCustomerServiceTest::TestCompany);
+        request.parmPhone(ETISCustomerServiceTest::unusedPhone());
+        request.parmName('Bad group');
+        request.parmCustomerGroup('NO-SUCH-GRP');
+
+        ETISCustomerFindOrCreateResponse response = new ETISCustomerService().findOrCreateCustomer(request);
+        ETISCustomerServiceTest::writeJson('4-error.response.json', response);
+
+        this.assertFalse(response.parmSuccess());
+        this.assertEquals(ETISCustomerService::StatusError, response.parmStatus());
+        this.assertTrue(strScan(response.parmMessage(), 'does not exist', 1, 1000) > 0, response.parmMessage());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testMissingName</Name>
+				<Source><![CDATA[
+    public void testMissingName()
+    {
+        ETISCustomerFindOrCreateRequest request = new ETISCustomerFindOrCreateRequest();
+        request.parmCompany(ETISCustomerServiceTest::TestCompany);
+        request.parmPhone(ETISCustomerServiceTest::unusedPhone());
+
+        ETISCustomerFindOrCreateResponse response = new ETISCustomerService().findOrCreateCustomer(request);
+
+        this.assertFalse(response.parmSuccess());
+        this.assertTrue(strScan(response.parmMessage(), 'Name is required', 1, 1000) > 0, response.parmMessage());
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISApiRequestLogTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests of the API request log and the duplicate check, in company erc.
+/// Commits, as real calls do: leaves one sales order and log rows. Results go to C:\Temp\ETISApiRequestLogTest.
+/// </summary>
+[SysTestTarget(classStr(ETISApiRequestLogger), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISApiRequestLogTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISApiRequestLogTest';
+    public const str Customer = 'B2C-86136';
+    public const str Store = 'E-Comm';
+    public const str Item = '5301AQDK';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>write</Name>
+				<Source><![CDATA[
+    private static void write(str _fileName, str _text)
+    {
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllText(System.IO.Path::Combine(OutputFolder, _fileName), _text);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>logText</Name>
+				<Source><![CDATA[
+    private static str logText(RefRecId _fromRecId)
+    {
+        ETISApiRequestLog log;
+        str text;
+
+        while select log order by RecId where log.RecId > _fromRecId
+        {
+            text += strFmt("RecId=%1 | %2 | %3 | RequestId=%4 | ExtRef=%5 | Company=%6 | Record=%7 (%8) | Retry=%9",
+                log.RecId, log.ApiOperation, log.Status, log.RequestId, log.ExternalReference, log.LegalEntity,
+                log.CreatedRecordId, log.RecordRefRecId, log.RetryCount)
+                + strFmt(" | Http=%1 | Ms=%2 | User=%3 | Req=%4 chars | Resp=%5 chars | Error=%6\r\n",
+                log.HttpStatus, log.DurationMs, log.CallingUser, strLen(log.RequestPayload), strLen(log.ResponsePayload), log.ErrorMessage);
+        }
+
+        return text;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>order</Name>
+				<Source><![CDATA[
+    private static ETISSalesOrderCreateContract order(str _magentoNo, ItemId _itemId)
+    {
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+        request.parmCompany('erc');
+        request.parmCustomerAccount(Customer);
+        request.parmStoreCode(Store);
+        request.parmMagentoOrderNumber(_magentoNo);
+        request.parmCorrelationId('TEST-' + _magentoNo);
+        request.parmLines(new List(Types::Class));
+
+        ETISSalesOrderLineContract line = new ETISSalesOrderLineContract();
+        line.parmItemId(_itemId);
+        line.parmQuantity(1);
+        line.parmSalesPrice(1000);
+        request.parmLines().addEnd(line);
+
+        return request;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testLogAndDuplicates</Name>
+				<Source><![CDATA[
+    public void testLogAndDuplicates()
+    {
+        ETISApiRequestLog   last;
+        SalesTable          salesTable;
+        str                 report;
+
+        select firstonly RecId from last order by RecId desc;
+        RefRecId startRecId = last.RecId;
+
+        str stamp = strRem(strRem(strRem(DateTimeUtil::toStr(DateTimeUtil::utcNow()), '-'), ':'), 'T');
+        str magentoNo = 'MAG-TEST-' + stamp;
+
+        // 1. Customer: existing phone, with a Magento customer ID; then the same ID again.
+        ETISCustomerFindOrCreateRequest custRequest = new ETISCustomerFindOrCreateRequest();
+        custRequest.parmCompany('erc');
+        custRequest.parmPhone(CustTable::find(Customer).phone());
+        custRequest.parmName('API log test');
+        custRequest.parmMagentoCustomerId('MAGCUST-' + stamp);
+        ETISCustomerFindOrCreateResponse cust1 = new ETISCustomerService().findOrCreateCustomer(custRequest);
+        report += 'Customer 1: ' + FormJsonSerializer::serializeClass(cust1) + '\r\n';
+        this.assertTrue(cust1.parmSuccess(), cust1.parmMessage());
+        this.assertFalse(cust1.parmIsDuplicate());
+
+        custRequest.parmPhone('01099999999'); // a different phone: the Magento ID still finds the same customer
+        ETISCustomerFindOrCreateResponse cust2 = new ETISCustomerService().findOrCreateCustomer(custRequest);
+        report += 'Customer 2: ' + FormJsonSerializer::serializeClass(cust2) + '\r\n';
+        this.assertTrue(cust2.parmIsDuplicate(), cust2.parmMessage());
+        this.assertEquals(cust1.parmCustomerAccount(), cust2.parmCustomerAccount());
+
+        // 2. Sales order, then the same Magento order number again.
+        ETISSalesOrderCreateResponse so1 = new ETISSalesOrderService().createSalesOrder(ETISApiRequestLogTest::order(magentoNo, Item));
+        report += 'Order 1: ' + FormJsonSerializer::serializeClass(so1) + '\r\n';
+        this.assertTrue(so1.parmSuccess(), so1.parmMessage());
+        this.assertEquals(magentoNo, SalesTable::find(so1.parmSalesId()).ETISMagentoOrderNumber);
+
+        select count(RecId) from salesTable;
+        int64 ordersBefore = salesTable.RecId;
+
+        ETISSalesOrderCreateResponse so2 = new ETISSalesOrderService().createSalesOrder(ETISApiRequestLogTest::order(magentoNo, Item));
+        report += 'Order 2 (repeat): ' + FormJsonSerializer::serializeClass(so2) + '\r\n';
+        this.assertTrue(so2.parmSuccess(), so2.parmMessage());
+        this.assertTrue(so2.parmIsDuplicate());
+        this.assertEquals(ETISSalesOrderService::StatusExisting, so2.parmStatus());
+        this.assertEquals(so1.parmSalesId(), so2.parmSalesId());
+
+        select count(RecId) from salesTable;
+        this.assertEquals(ordersBefore, salesTable.RecId, 'The repeat created an order');
+
+        // 3. Failing call: unknown item. Nothing is created, the log row stays.
+        ETISSalesOrderCreateResponse so3 = new ETISSalesOrderService().createSalesOrder(ETISApiRequestLogTest::order(magentoNo + '-BAD', 'NO-SUCH-ITEM'));
+        report += 'Order 3 (bad item): ' + FormJsonSerializer::serializeClass(so3) + '\r\n';
+        this.assertFalse(so3.parmSuccess());
+
+        select count(RecId) from salesTable;
+        this.assertEquals(ordersBefore, salesTable.RecId, 'The failed call left an order');
+
+        // 4. Log rows.
+        ETISApiRequestLog log;
+        select count(RecId) from log where log.RecId > startRecId;
+        this.assertEquals(5, any2Int(log.RecId), 'Expected 5 log rows');
+
+        select firstonly log order by RecId desc where log.RecId > startRecId;
+        this.assertEquals(ETISApiLogStatus::Error, log.Status);
+        this.assertTrue(log.ErrorMessage != '');
+        this.assertTrue(log.RequestPayload != '');
+
+        select firstonly log where log.RecId > startRecId && log.Status == ETISApiLogStatus::Received;
+        this.assertEquals(0, log.RecId, 'A row was left as Received');
+
+        report += '\r\nLog rows:\r\n' + ETISApiRequestLogTest::logText(startRecId);
+        ETISApiRequestLogTest::write('result.txt', report);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCleanupKeepsRecentRows</Name>
+				<Source><![CDATA[
+    public void testCleanupKeepsRecentRows()
+    {
+        ETISApiRequestLog log;
+        select count(RecId) from log;
+        int64 before = log.RecId;
+
+        ETISApiRequestLogCleanupContract contract = new ETISApiRequestLogCleanupContract();
+        this.assertEquals(90, contract.parmRetentionDays());
+        this.assertEquals(180, contract.parmKeepErrorsDays());
+        new ETISApiRequestLogCleanupService().cleanup(contract);
+
+        select count(RecId) from log;
+        this.assertEquals(before, log.RecId, 'Recent rows were deleted');
+
+        contract.parmRetentionDays(0);
+        this.assertFalse(contract.validate());
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

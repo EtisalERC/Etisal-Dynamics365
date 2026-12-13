@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxFormExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>EcoResProductPerCompanyListPage.ETIS_Customizations</Name>
+	<ControlModifications />
+	<Controls>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISProductModelListExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>InventTable_ETISProductModel</Name>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISProductModel</DataField>
+				<DataSource>InventTable</DataSource>
+			</FormControl>
+			<Parent>ListPageGrid</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>EcoResProduct_SearchName</PreviousSibling>
+		</AxFormExtensionControl>
+	</Controls>
+	<DataSourceModifications />
+	<DataSourceReferences />
+	<DataSources />
+	<Parts />
+	<PropertyModifications />
+</AxFormExtension>

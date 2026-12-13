@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxLabelFile xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETIS_Customizations_en-US</Name>
+	<LabelContentFileName>ETIS_Customizations.en-US.label.txt</LabelContentFileName>
+	<LabelFileId>ETIS_Customizations</LabelFileId>
+	<Language>en-US</Language>
+	<RelativeUriInModelStore>ETIS_Customizations\ETIS_Customizations\AxLabelFile\LabelResources\en-US\ETIS_Customizations.en-US.label.txt</RelativeUriInModelStore>
+</AxLabelFile>

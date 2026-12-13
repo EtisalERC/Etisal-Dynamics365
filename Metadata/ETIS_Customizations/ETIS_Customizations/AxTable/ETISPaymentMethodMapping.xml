@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPaymentMethodMapping</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Payment journal and bank account per Magento payment method, used by the Magento sales order integration.
+/// </summary>
+public class ETISPaymentMethodMapping extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>initValue</Name>
+				<Source><![CDATA[
+    public void initValue()
+    {
+        super();
+
+        this.Active = NoYes::Yes;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validateWrite</Name>
+				<Source><![CDATA[
+    public boolean validateWrite()
+    {
+        boolean ret = super();
+
+        if (ret && LedgerJournalName::find(this.JournalName).JournalType != LedgerJournalType::CustPayment)
+        {
+            ret = checkFailed(strFmt("@ETIS_Customizations:ETISPaymentMethodMappingJournalInvalid", this.JournalName));
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds a payment method mapping.
+    /// </summary>
+    /// <param name="_paymentMethod">The Magento payment method.</param>
+    /// <param name="_storeCode">The store code; empty for the mapping of all the stores.</param>
+    /// <param name="_forUpdate">true to select the record for update.</param>
+    /// <returns>The mapping, whether it is active or not, or an empty buffer.</returns>
+    public static ETISPaymentMethodMapping find(ETISMagentoPaymentMethod _paymentMethod, ETISStoreCode _storeCode = '', boolean _forUpdate = false)
+    {
+        ETISPaymentMethodMapping mapping;
+
+        mapping.selectForUpdate(_forUpdate);
+
+        if (_paymentMethod)
+        {
+            select firstonly mapping
+                where mapping.MagentoPaymentMethod == _paymentMethod
+                   && mapping.StoreCode            == _storeCode;
+        }
+
+        return mapping;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>exist</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether a payment method mapping exists.
+    /// </summary>
+    /// <param name="_paymentMethod">The Magento payment method.</param>
+    /// <param name="_storeCode">The store code; empty for the mapping of all the stores.</param>
+    /// <returns>true if the mapping exists; otherwise, false.</returns>
+    public static boolean exist(ETISMagentoPaymentMethod _paymentMethod, ETISStoreCode _storeCode = '')
+    {
+        return ETISPaymentMethodMapping::find(_paymentMethod, _storeCode).RecId != 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findByPaymentMethod</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the active mapping to use for a payment: the one of the store, else the one of all the stores.
+    /// </summary>
+    /// <param name="_paymentMethod">The Magento payment method.</param>
+    /// <param name="_storeCode">The store code.</param>
+    /// <returns>The active mapping, or an empty buffer.</returns>
+    public static ETISPaymentMethodMapping findByPaymentMethod(ETISMagentoPaymentMethod _paymentMethod, ETISStoreCode _storeCode)
+    {
+        ETISPaymentMethodMapping mapping = ETISPaymentMethodMapping::find(_paymentMethod, _storeCode);
+
+        if (!mapping.Active && _storeCode)
+        {
+            mapping = ETISPaymentMethodMapping::find(_paymentMethod);
+        }
+
+        if (!mapping.Active)
+        {
+            mapping.clear();
+        }
+
+        return mapping;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETIS_Customizations:ETISPaymentMethodMappingDev</DeveloperDocumentation>
+	<FormRef>ETISPaymentMethodMapping</FormRef>
+	<Label>@ETIS_Customizations:ETISPaymentMethodMapping</Label>
+	<TableGroup>Group</TableGroup>
+	<TitleField1>MagentoPaymentMethod</TitleField1>
+	<TitleField2>Description</TitleField2>
+	<CacheLookup>Found</CacheLookup>
+	<ClusteredIndex>PaymentMethodIdx</ClusteredIndex>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>PaymentMethodIdx</PrimaryIndex>
+	<ReplacementKey>PaymentMethodIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>MagentoPaymentMethod</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Description</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>StoreCode</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>JournalName</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>BankAccountId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Active</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>MagentoPaymentMethod</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>StoreCode</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Description</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>MagentoPaymentMethod</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>StoreCode</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>General</Name>
+			<Label>@SYS2952</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>Description</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Active</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Payment</Name>
+			<Label>@ETIS_Customizations:ETISPaymentMethodMappingPayment</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>JournalName</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>PaymMode</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>BankAccountId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>AutoPost</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>Active</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>NoYesId</ExtendedDataType>
+			<Label>@ETIS_Customizations:ETISStoreMappingActive</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>AutoPost</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>NoYesId</ExtendedDataType>
+			<HelpText>@ETIS_Customizations:ETISPaymentMethodMappingAutoPostHelp</HelpText>
+			<Label>@ETIS_Customizations:ETISPaymentMethodMappingAutoPost</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>BankAccountId</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CompanyBankAccountId</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Description</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Description</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>JournalName</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>LedgerJournalNameId</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>MagentoPaymentMethod</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISMagentoPaymentMethod</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>PaymMode</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CustPaymMode</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>StoreCode</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISStoreCode</ExtendedDataType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>PaymentMethodIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>MagentoPaymentMethod</DataField>
+				</AxTableIndexField>
+				<AxTableIndexField>
+					<DataField>StoreCode</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>BankAccountTable</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<OnDelete>Restricted</OnDelete>
+			<RelatedTable>BankAccountTable</RelatedTable>
+			<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>BankAccountId</Name>
+					<Field>BankAccountId</Field>
+					<RelatedField>AccountID</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+		</AxTableRelation>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>CustPaymModeTable</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<OnDelete>Restricted</OnDelete>
+			<RelatedTable>CustPaymModeTable</RelatedTable>
+			<RelatedTableCardinality>ZeroOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>PaymMode</Name>
+					<Field>PaymMode</Field>
+					<RelatedField>PaymMode</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+		</AxTableRelation>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>ETISStoreMapping</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<OnDelete>Restricted</OnDelete>
+			<RelatedTable>ETISStoreMapping</RelatedTable>
+			<RelatedTableCardinality>ZeroOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>StoreCode</Name>
+					<Field>StoreCode</Field>
+					<RelatedField>StoreCode</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+		</AxTableRelation>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>LedgerJournalName</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<OnDelete>Restricted</OnDelete>
+			<RelatedTable>LedgerJournalName</RelatedTable>
+			<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>JournalName</Name>
+					<Field>JournalName</Field>
+					<RelatedField>JournalName</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+		</AxTableRelation>
+	</Relations>
+	<StateMachines />
+</AxTable>

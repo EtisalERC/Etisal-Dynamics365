@@ -1,0 +1,83 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderInvoiceResponse</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Invoice of ETISSalesOrderCreateResponse.
+/// </summary>
+[DataContractAttribute]
+public final class ETISSalesOrderInvoiceResponse
+{
+    str invoiceId;
+    str invoiceDate;
+    real invoiceAmount;
+    real taxAmount;
+    str voucher;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmInvoiceId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('InvoiceId')]
+    public str parmInvoiceId(str _value = invoiceId)
+    {
+        invoiceId = _value;
+        return invoiceId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmInvoiceDate</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('InvoiceDate')]
+    public str parmInvoiceDate(str _value = invoiceDate)
+    {
+        invoiceDate = _value;
+        return invoiceDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmInvoiceAmount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('InvoiceAmount')]
+    public real parmInvoiceAmount(real _value = invoiceAmount)
+    {
+        invoiceAmount = _value;
+        return invoiceAmount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmTaxAmount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('TaxAmount')]
+    public real parmTaxAmount(real _value = taxAmount)
+    {
+        taxAmount = _value;
+        return taxAmount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmVoucher</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Voucher')]
+    public str parmVoucher(str _value = voucher)
+    {
+        voucher = _value;
+        return voucher;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

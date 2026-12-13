@@ -1,0 +1,29 @@
+# Build output (D365 F&O / X++)
+bin/
+obj/
+XppMetadata/
+Resources/*.dll
+Resources/**/*.dll
+*.delete
+*.xref
+*.netmodule
+BuildModelResult*
+BuildProjectResult*
+*.err.xml
+
+# Packages
+*.zip
+*.nupkg
+AXDeployable*/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Secrets
+*.pfx
+*.pem
+*.key
+.env
+*.local.json

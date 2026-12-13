@@ -1,0 +1,161 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderPaymentResponse</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Payment of ETISSalesOrderCreateResponse.
+/// </summary>
+[DataContractAttribute]
+public final class ETISSalesOrderPaymentResponse
+{
+    str journalNum;
+    str journalName;
+    str voucher;
+    str paymentDate;
+    real amount;
+    str currencyCode;
+    str bankAccount;
+    str methodOfPayment;
+    str paymentReference;
+    boolean posted;
+    boolean settled;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmJournalNum</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('JournalNum')]
+    public str parmJournalNum(str _value = journalNum)
+    {
+        journalNum = _value;
+        return journalNum;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmJournalName</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('JournalName')]
+    public str parmJournalName(str _value = journalName)
+    {
+        journalName = _value;
+        return journalName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmVoucher</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Voucher')]
+    public str parmVoucher(str _value = voucher)
+    {
+        voucher = _value;
+        return voucher;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPaymentDate</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PaymentDate')]
+    public str parmPaymentDate(str _value = paymentDate)
+    {
+        paymentDate = _value;
+        return paymentDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmAmount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Amount')]
+    public real parmAmount(real _value = amount)
+    {
+        amount = _value;
+        return amount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCurrencyCode</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CurrencyCode')]
+    public str parmCurrencyCode(str _value = currencyCode)
+    {
+        currencyCode = _value;
+        return currencyCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmBankAccount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('BankAccount')]
+    public str parmBankAccount(str _value = bankAccount)
+    {
+        bankAccount = _value;
+        return bankAccount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMethodOfPayment</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('MethodOfPayment')]
+    public str parmMethodOfPayment(str _value = methodOfPayment)
+    {
+        methodOfPayment = _value;
+        return methodOfPayment;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPaymentReference</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PaymentReference')]
+    public str parmPaymentReference(str _value = paymentReference)
+    {
+        paymentReference = _value;
+        return paymentReference;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPosted</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Posted')]
+    public boolean parmPosted(boolean _value = posted)
+    {
+        posted = _value;
+        return posted;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSettled</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Settled')]
+    public boolean parmSettled(boolean _value = settled)
+    {
+        settled = _value;
+        return settled;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

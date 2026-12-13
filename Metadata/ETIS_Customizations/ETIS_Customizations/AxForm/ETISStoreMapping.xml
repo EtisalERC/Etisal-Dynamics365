@@ -1,0 +1,392 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>ETISStoreMapping</Name>
+	<SourceCode>
+		<Methods xmlns="">
+			<Method>
+				<Name>classDeclaration</Name>
+				<Source><![CDATA[
+[Form]
+public class ETISStoreMapping extends FormRun
+{
+}
+]]></Source>
+			</Method>
+		</Methods>
+		<DataSources xmlns="">
+			<DataSource>
+				<Name>ETISStoreMapping</Name>
+				<Methods />
+				<Fields>
+					<Field>
+						<DataField>InventLocationId</DataField>
+						<Methods>
+							<Method>
+								<Name>modified</Name>
+								<Source><![CDATA[
+        public void modified()
+        {
+            super();
+
+            // The table fills the site and may clear the default location.
+            ETISStoreMapping_ds.refresh();
+        }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+					<Field>
+						<DataField>WMSLocationId</DataField>
+						<Methods>
+							<Method>
+								<Name>lookup</Name>
+								<Source><![CDATA[
+        public void lookup(FormControl _formControl, str _filterStr)
+        {
+            // Only the locations of the selected warehouse.
+            WMSLocation::lookupLocationId(_formControl as FormStringControl, ETISStoreMapping.InventLocationId);
+        }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+				</Fields>
+			</DataSource>
+		</DataSources>
+		<DataControls xmlns="" />
+		<Members xmlns="" />
+	</SourceCode>
+	<DataSources>
+		<AxFormDataSource xmlns="">
+			<Name>ETISStoreMapping</Name>
+			<Table>ETISStoreMapping</Table>
+			<Fields>
+				<AxFormDataSourceField>
+					<DataField>Active</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>DefaultDimension</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InventLocationId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InventSiteId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Name</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>StoreCode</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>WMSLocationId</DataField>
+				</AxFormDataSourceField>
+			</Fields>
+			<ReferencedDataSources />
+			<InsertIfEmpty>No</InsertIfEmpty>
+			<DataSourceLinks />
+			<DerivedDataSources />
+		</AxFormDataSource>
+	</DataSources>
+	<Design>
+		<Caption xmlns="">@ETIS_Customizations:ETISStoreMapping</Caption>
+		<DataSource xmlns="">ETISStoreMapping</DataSource>
+		<Pattern xmlns="">SimpleListDetails-Grid</Pattern>
+		<PatternVersion xmlns="">1.4</PatternVersion>
+		<Style xmlns="">SimpleListDetails</Style>
+		<TitleDataSource xmlns="">ETISStoreMapping</TitleDataSource>
+		<Controls xmlns="">
+			<AxFormControl xmlns=""
+				i:type="AxFormActionPaneControl">
+				<Name>ActionPaneMain</Name>
+				<Type>ActionPane</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls />
+				<DataSource>ETISStoreMapping</DataSource>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>GridContainer</Name>
+				<HeightMode>SizeToAvailable</HeightMode>
+				<Type>Group</Type>
+				<Width>300</Width>
+				<WidthMode>Manual</WidthMode>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl>
+						<Name>QuickFilterControl</Name>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension>
+							<Name>QuickFilterControl</Name>
+							<ExtensionComponents />
+							<ExtensionProperties>
+								<AxFormControlExtensionProperty>
+									<Name>targetControlName</Name>
+									<Type>String</Type>
+									<Value>Grid</Value>
+								</AxFormControlExtensionProperty>
+								<AxFormControlExtensionProperty>
+									<Name>placeholderText</Name>
+									<Type>String</Type>
+								</AxFormControlExtensionProperty>
+								<AxFormControlExtensionProperty>
+									<Name>defaultColumnName</Name>
+									<Type>String</Type>
+									<Value>Grid_InventLocationId</Value>
+								</AxFormControlExtensionProperty>
+							</ExtensionProperties>
+						</FormControlExtension>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormGridControl">
+						<Name>Grid</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>Grid</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_InventLocationId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InventLocationId</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_StoreCode</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>StoreCode</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_Name</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Name</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_InventSiteId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InventSiteId</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormCheckBoxControl">
+	<Name>Grid_Active</Name>
+	<Type>CheckBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Active</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+						</Controls>
+						<DataSource>ETISStoreMapping</DataSource>
+						<MultiSelect>No</MultiSelect>
+						<ShowRowLabels>No</ShowRowLabels>
+						<Style>Tabular</Style>
+					</AxFormControl>
+				</Controls>
+				<FrameType>None</FrameType>
+				<Style>SidePanel</Style>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>ListDetailSplitter</Name>
+				<AutoDeclaration>Yes</AutoDeclaration>
+				<Type>Group</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls />
+				<HideIfEmpty>No</HideIfEmpty>
+				<Style>SplitterVerticalContainer</Style>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>DetailsHeader</Name>
+				<Pattern>FieldsFieldGroups</Pattern>
+				<PatternVersion>1.1</PatternVersion>
+				<Type>Group</Type>
+				<WidthMode>SizeToAvailable</WidthMode>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_InventLocationId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InventLocationId</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_StoreCode</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>StoreCode</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+				</Controls>
+				<ColumnsMode>Fill</ColumnsMode>
+				<FrameType>None</FrameType>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormTabControl">
+				<Name>Tab</Name>
+				<Type>Tab</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabGeneral</Name>
+						<Pattern>FieldsFieldGroups</Pattern>
+						<PatternVersion>1.1</PatternVersion>
+						<Type>TabPage</Type>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>General</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>General_Name</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Name</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>General_InventSiteId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InventSiteId</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormCheckBoxControl">
+	<Name>General_Active</Name>
+	<Type>CheckBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Active</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+	</Controls>
+	<DataGroup>General</DataGroup>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>Defaults</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Defaults_WMSLocationId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>WMSLocationId</DataField>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+	</Controls>
+	<DataGroup>Defaults</DataGroup>
+	<DataSource>ETISStoreMapping</DataSource>
+</AxFormControl>
+						</Controls>
+						<ColumnsMode>Fill</ColumnsMode>
+						<Caption>@SYS2952</Caption>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabFinancialDimensions</Name>
+						<AutoDeclaration>Yes</AutoDeclaration>
+						<Pattern>DimensionEntryControl</Pattern>
+						<PatternVersion>1.1</PatternVersion>
+						<Type>TabPage</Type>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormContainerControl">
+								<Name>DimensionEntryControl</Name>
+								<Type>Container</Type>
+								<WidthMode>SizeToAvailable</WidthMode>
+								<FormControlExtension>
+									<Name>DimensionEntryControl</Name>
+									<ExtensionComponents />
+									<ExtensionProperties>
+										<AxFormControlExtensionProperty>
+											<Name>parmControllerClassName</Name>
+											<Type>ExtendedDataType</Type>
+											<TypeName>ClassName</TypeName>
+										</AxFormControlExtensionProperty>
+										<AxFormControlExtensionProperty>
+											<Name>parmControlLabelText</Name>
+											<Type>String</Type>
+											<Value>@SYS138487</Value>
+										</AxFormControlExtensionProperty>
+										<AxFormControlExtensionProperty>
+											<Name>parmEnumerationName</Name>
+											<Type>String</Type>
+										</AxFormControlExtensionProperty>
+										<AxFormControlExtensionProperty>
+											<Name>parmDataSourceName</Name>
+											<Type>String</Type>
+											<Value>ETISStoreMapping</Value>
+										</AxFormControlExtensionProperty>
+										<AxFormControlExtensionProperty>
+											<Name>parmValueSetReferenceField</Name>
+											<Type>String</Type>
+											<Value>DefaultDimension</Value>
+										</AxFormControlExtensionProperty>
+										<AxFormControlExtensionProperty>
+											<Name>parmEnumValueSetReferenceField</Name>
+											<Type>String</Type>
+										</AxFormControlExtensionProperty>
+									</ExtensionProperties>
+								</FormControlExtension>
+								<Controls />
+							</AxFormControl>
+						</Controls>
+						<HideIfEmpty>No</HideIfEmpty>
+						<Caption>@SYS101181</Caption>
+					</AxFormControl>
+				</Controls>
+				<Style>FastTabs</Style>
+			</AxFormControl>
+		</Controls>
+	</Design>
+	<Parts />
+</AxForm>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxFormExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>SalesTable.ETIS_Customizations</Name>
+	<ControlModifications />
+	<Controls>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISMagentoOrderNumberExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>SalesTable_ETISMagentoOrderNumber</Name>
+				<AllowEdit>No</AllowEdit>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISMagentoOrderNumber</DataField>
+				<DataSource>SalesTable</DataSource>
+			</FormControl>
+			<Parent>Baseinfo</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>SalesTable_SalesName</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISCourierCodeExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>SalesTable_ETISCourierCode</Name>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISCourierCode</DataField>
+				<DataSource>SalesTable</DataSource>
+			</FormControl>
+			<Parent>Baseinfo</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>SalesTable_ETISMagentoOrderNumber</PreviousSibling>
+		</AxFormExtensionControl>
+	</Controls>
+	<DataSourceModifications />
+	<DataSourceReferences />
+	<DataSources />
+	<Parts />
+	<PropertyModifications />
+</AxFormExtension>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoOutboundMaintain</Name>
+	<Description>@ETISMagentoOutbound:ETISMagentoOutboundMaintainDesc</Description>
+	<Label>@ETISMagentoOutbound:ETISMagentoOutboundMaintain</Label>
+	<Privileges>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISMagentoOutboundParametersMaintain</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISMagentoOutboundQueueMaintain</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISMagentoOutboundSendRun</Name>
+		</AxSecurityPrivilegeReference>
+	</Privileges>
+</AxSecurityDuty>

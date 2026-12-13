@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoOrderPickedContract</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// JSON body of the "order picked" notification sent to Magento (built by ETISMagentoPickNotify::buildContract). packingSlipId, deliveryDate and partial come from the posted packing slip. Delivery and courier fields are to be added here by the shipping work stream, filled in ETISMagentoPickNotify::initDelivery.
+/// </summary>
+[DataContractAttribute]
+public class ETISMagentoOrderPickedContract
+{
+    str magentoOrderNumber;
+    str salesOrderId;
+    str eventName;
+    str pickedDateTime;
+    str company;
+    str site;
+    str warehouse;
+    str packingSlipId;
+    str deliveryDate;
+    boolean partial;
+    List lines;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmMagentoOrderNumber</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('magentoOrderNumber')]
+    public str parmMagentoOrderNumber(str _value = magentoOrderNumber)
+    {
+        magentoOrderNumber = _value;
+        return magentoOrderNumber;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesOrderId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('salesOrderId')]
+    public str parmSalesOrderId(str _value = salesOrderId)
+    {
+        salesOrderId = _value;
+        return salesOrderId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmEvent</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('event')]
+    public str parmEvent(str _value = eventName)
+    {
+        eventName = _value;
+        return eventName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPickedDateTime</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('pickedDateTime')]
+    public str parmPickedDateTime(str _value = pickedDateTime)
+    {
+        pickedDateTime = _value;
+        return pickedDateTime;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCompany</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('company')]
+    public str parmCompany(str _value = company)
+    {
+        company = _value;
+        return company;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSite</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('site')]
+    public str parmSite(str _value = site)
+    {
+        site = _value;
+        return site;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmWarehouse</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('warehouse')]
+    public str parmWarehouse(str _value = warehouse)
+    {
+        warehouse = _value;
+        return warehouse;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLines</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('lines'),
+     DataCollectionAttribute(Types::Class, classStr(ETISMagentoOrderPickedLineContract)),
+     AifCollectionTypeAttribute('_value', Types::Class, classStr(ETISMagentoOrderPickedLineContract)),
+     AifCollectionTypeAttribute('return', Types::Class, classStr(ETISMagentoOrderPickedLineContract))]
+    public List parmLines(List _value = lines)
+    {
+        lines = _value;
+        return lines;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPackingSlipId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('packingSlipId')]
+    public str parmPackingSlipId(str _value = packingSlipId)
+    {
+        packingSlipId = _value;
+        return packingSlipId;
+    }
+
+]]></Source>
+			</Method>			<Method>
+				<Name>parmDeliveryDate</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('deliveryDate')]
+    public str parmDeliveryDate(str _value = deliveryDate)
+    {
+        deliveryDate = _value;
+        return deliveryDate;
+    }
+
+]]></Source>
+			</Method>			<Method>
+				<Name>parmPartial</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('partial')]
+    public boolean parmPartial(boolean _value = partial)
+    {
+        partial = _value;
+        return partial;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

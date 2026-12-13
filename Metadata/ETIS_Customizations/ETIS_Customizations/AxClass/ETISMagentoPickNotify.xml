@@ -1,0 +1,464 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoPickNotify</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Queues and builds the notifications D365 sends to Magento about Magento orders ("order picked").
+/// </summary>
+/// <remarks>
+/// The trigger is the posting of a sales packing slip (SalesPackingSlipJournalPostETIS_Extension.endPost):
+/// one notification per posted packing slip of an order that has a Magento order number. enqueue runs inside
+/// the posting transaction, so the queue row disappears when the posting is rolled back. It only reads and
+/// inserts, never throws on purpose and never calls Magento: the batch job ETISMagentoOutboundSendController
+/// builds the JSON and sends it later, so a failing or slow Magento never blocks or slows the posting.
+/// </remarks>
+public final class ETISMagentoPickNotify
+{
+    /// Event name passed by the triggers for "order picked".
+    public const str EventOrderPicked = 'OrderPicked';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>enqueuePackingSlip</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Queues the "order picked" notification of a posted packing slip.
+    /// </summary>
+    /// <param name = "_custPackingSlipJour">The posted packing slip.</param>
+    /// <returns>true if a new row was queued.</returns>
+    public static boolean enqueuePackingSlip(CustPackingSlipJour _custPackingSlipJour)
+    {
+        if (!_custPackingSlipJour.RecId || !_custPackingSlipJour.SalesId)
+        {
+            return false;
+        }
+
+        return ETISMagentoPickNotify::enqueueInternal(_custPackingSlipJour.salesTable(), ETISMagentoPickNotify::EventOrderPicked, _custPackingSlipJour);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>enqueue</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Queues a notification for a sales order that is not tied to a packing slip, once per order and event.
+    /// </summary>
+    /// <param name = "_salesTable">The sales order. Orders without a Magento order number are skipped.</param>
+    /// <param name = "_eventType">The event: 'OrderPicked' (or 'picked').</param>
+    /// <returns>true if a new row was queued.</returns>
+    public static boolean enqueue(SalesTable _salesTable, str _eventType = ETISMagentoPickNotify::EventOrderPicked)
+    {
+        CustPackingSlipJour noPackingSlip;
+
+        return ETISMagentoPickNotify::enqueueInternal(_salesTable, _eventType, noPackingSlip);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>enqueueInternal</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Inserts the queue row, unless the order has no Magento order number, the event is unknown or the
+    /// row already exists (same order, packing slip and event).
+    /// </summary>
+    private static boolean enqueueInternal(SalesTable _salesTable, str _eventType, CustPackingSlipJour _custPackingSlipJour)
+    {
+        ETISMagentoOutboundQueue    queue;
+        ETISMagentoOutboundEvent    eventType;
+        boolean                     queued;
+        PackingSlipId               packingSlipId = _custPackingSlipJour.PackingSlipId;
+
+        if (!_salesTable.SalesId || !_salesTable.ETISMagentoOrderNumber || !ETISMagentoPickNotify::parseEvent(_eventType))
+        {
+            return false;
+        }
+
+        eventType = ETISMagentoPickNotify::eventFromName(_eventType);
+
+        try
+        {
+            changecompany(_salesTable.DataAreaId ? _salesTable.DataAreaId : curExt())
+            {
+                select firstonly RecId from queue
+                    where queue.SalesId       == _salesTable.SalesId
+                       && queue.PackingSlipId == packingSlipId
+                       && queue.EventType     == eventType;
+
+                if (!queue.RecId)
+                {
+                    queue.clear();
+                    queue.SalesId                  = _salesTable.SalesId;
+                    queue.SalesTableRecId          = _salesTable.RecId;
+                    queue.MagentoOrderNumber       = _salesTable.ETISMagentoOrderNumber;
+                    queue.PackingSlipId            = packingSlipId;
+                    queue.CustPackingSlipJourRecId = _custPackingSlipJour.RecId;
+                    queue.DeliveryDate             = _custPackingSlipJour.DeliveryDate;
+                    queue.Partial                  = ETISMagentoPickNotify::hasRemainingDelivery(_salesTable.SalesId) ? NoYes::Yes : NoYes::No;
+                    queue.EventType                = eventType;
+                    queue.Status                   = ETISMagentoOutboundStatus::Pending;
+                    queue.Attempts                 = 0;
+                    queue.NextAttemptDateTime      = DateTimeUtil::utcNow();
+
+                    ttsbegin;
+                    queue.insert();
+                    ttscommit;
+
+                    queued = true;
+                }
+            }
+        }
+        catch (Exception::DuplicateKeyException)
+        {
+            // Queued at the same moment by another process: nothing more to do.
+            queued = false;
+        }
+        catch
+        {
+            // Only reached outside a transaction: the notification is lost, the caller goes on.
+            queued = false;
+        }
+
+        return queued;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>hasRemainingDelivery</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether any line of the order still has quantity left to deliver.
+    /// </summary>
+    public static boolean hasRemainingDelivery(SalesId _salesId)
+    {
+        SalesLine salesLine;
+
+        select firstonly RecId from salesLine
+            where salesLine.SalesId == _salesId
+               && salesLine.RemainSalesPhysical > 0;
+
+        return salesLine.RecId != 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parseEvent</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether the event name names a value of ETISMagentoOutboundEvent ('picked' and '' mean OrderPicked).
+    /// </summary>
+    private static boolean parseEvent(str _eventType)
+    {
+        DictEnum    dictEnum = new DictEnum(enumNum(ETISMagentoOutboundEvent));
+        str         name = strLRTrim(_eventType);
+        int         i;
+
+        if (name == '' || name == 'picked')
+        {
+            return true;
+        }
+
+        for (i = 0; i < dictEnum.values(); i++)
+        {
+            if (dictEnum.index2Symbol(i) == name)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>eventFromName</Name>
+				<Source><![CDATA[
+    private static ETISMagentoOutboundEvent eventFromName(str _eventType)
+    {
+        str name = strLRTrim(_eventType);
+
+        if (name == '' || name == 'picked')
+        {
+            return ETISMagentoOutboundEvent::OrderPicked;
+        }
+
+        return symbol2Enum(enumNum(ETISMagentoOutboundEvent), name);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>eventName</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The event name sent to Magento in the "event" field.
+    /// </summary>
+    public static str eventName(ETISMagentoOutboundEvent _eventType)
+    {
+        switch (_eventType)
+        {
+            case ETISMagentoOutboundEvent::OrderPicked:
+                return 'picked';
+        }
+
+        return enum2Symbol(enumNum(ETISMagentoOutboundEvent), enum2int(_eventType));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildPayload</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Builds the JSON body of a queued notification.
+    /// </summary>
+    /// <param name = "_queue">The queued notification; the current company must be its company.</param>
+    /// <returns>The JSON.</returns>
+    public static str buildPayload(ETISMagentoOutboundQueue _queue)
+    {
+        return FormJsonSerializer::serializeClass(ETISMagentoPickNotify::buildContract(_queue));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildContract</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Builds the body of a queued notification: the order header, the packing slip and its lines.
+    /// </summary>
+    public static ETISMagentoOrderPickedContract buildContract(ETISMagentoOutboundQueue _queue)
+    {
+        SalesTable                      salesTable = SalesTable::find(_queue.SalesId);
+        ETISMagentoOrderPickedContract  contract = new ETISMagentoOrderPickedContract();
+
+        if (!salesTable.RecId)
+        {
+            throw error(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundOrderNotFound", _queue.SalesId, curExt()));
+        }
+
+        contract.parmMagentoOrderNumber(salesTable.ETISMagentoOrderNumber ? salesTable.ETISMagentoOrderNumber : _queue.MagentoOrderNumber);
+        contract.parmSalesOrderId(salesTable.SalesId);
+        contract.parmEvent(ETISMagentoPickNotify::eventName(_queue.EventType));
+        contract.parmPickedDateTime(ETISMagentoPickNotify::toIsoUtc(_queue.CreatedDateTime));
+        contract.parmCompany(salesTable.DataAreaId);
+        contract.parmSite(salesTable.InventSiteId);
+        contract.parmWarehouse(salesTable.InventLocationId);
+        contract.parmPackingSlipId(_queue.PackingSlipId);
+        contract.parmDeliveryDate(_queue.DeliveryDate ? date2Str(_queue.DeliveryDate, 321, DateDay::Digits2, DateSeparator::Hyphen, DateMonth::Digits2, DateSeparator::Hyphen, DateYear::Digits4) : '');
+        contract.parmPartial(_queue.Partial == NoYes::Yes);
+
+        if (_queue.PackingSlipId)
+        {
+            contract.parmLines(ETISMagentoPickNotify::packingSlipLines(_queue));
+        }
+        else
+        {
+            contract.parmLines(ETISMagentoPickNotify::orderLines(salesTable));
+        }
+
+        ETISMagentoPickNotify::initDelivery(contract, salesTable);
+
+        return contract;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>packingSlipLines</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The lines of the packing slip, one per sales order line (lines split by inventory dimension are added up),
+    /// with the serial numbers delivered.
+    /// </summary>
+    private static List packingSlipLines(ETISMagentoOutboundQueue _queue)
+    {
+        CustPackingSlipTrans                packingSlipTrans;
+        Map                                 linesByLot = new Map(Types::String, Types::Class);
+        List                                lines = new List(Types::Class);
+        ETISMagentoOrderPickedLineContract  line;
+
+        while select packingSlipTrans
+            order by LineNum, RecId
+            where packingSlipTrans.SalesId       == _queue.SalesId
+               && packingSlipTrans.PackingSlipId == _queue.PackingSlipId
+               && packingSlipTrans.DeliveryDate  == _queue.DeliveryDate
+        {
+            if (linesByLot.exists(packingSlipTrans.InventTransId))
+            {
+                line = linesByLot.lookup(packingSlipTrans.InventTransId);
+                line.parmPickedQuantity(line.parmPickedQuantity() + packingSlipTrans.Qty);
+            }
+            else
+            {
+                line = new ETISMagentoOrderPickedLineContract();
+                line.parmLineNumber(packingSlipTrans.LineNum);
+                line.parmInventTransId(packingSlipTrans.InventTransId);
+                line.parmItemId(packingSlipTrans.ItemId);
+                line.parmProductName(packingSlipTrans.Name);
+                line.parmOrderedQuantity(packingSlipTrans.Ordered);
+                line.parmPickedQuantity(packingSlipTrans.Qty);
+                line.parmUnit(packingSlipTrans.SalesUnit);
+                line.parmSerialNumbers(ETISMagentoPickNotify::packingSlipSerials(packingSlipTrans.InventTransId, _queue.PackingSlipId));
+
+                linesByLot.insert(packingSlipTrans.InventTransId, line);
+                lines.addEnd(line);
+            }
+        }
+
+        return lines;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>packingSlipSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The serial numbers issued by a packing slip for one sales order line.
+    /// </summary>
+    private static List packingSlipSerials(InventTransId _inventTransId, PackingSlipId _packingSlipId)
+    {
+        InventTrans         inventTrans;
+        InventTransOrigin   inventTransOrigin;
+        Set                 serialSet = new Set(Types::String);
+        List                serials = new List(Types::String);
+
+        while select InventDimId from inventTrans
+            where inventTrans.PackingSlipId == _packingSlipId
+               && inventTrans.StatusReceipt == StatusReceipt::None
+            exists join inventTransOrigin
+                where inventTransOrigin.RecId         == inventTrans.InventTransOrigin
+                   && inventTransOrigin.InventTransId == _inventTransId
+        {
+            InventSerialId serialId = InventDim::find(inventTrans.InventDimId).inventSerialId;
+            if (serialId && !serialSet.in(serialId))
+            {
+                serialSet.add(serialId);
+                serials.addEnd(serialId);
+            }
+        }
+
+        return serials;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>orderLines</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// For a notification without a packing slip: every order line with the quantity picked, delivered or
+    /// invoiced so far and the serial numbers registered.
+    /// </summary>
+    private static List orderLines(SalesTable _salesTable)
+    {
+        SalesLine   salesLine;
+        List        lines = new List(Types::Class);
+
+        while select salesLine
+            order by LineNum
+            where salesLine.SalesId == _salesTable.SalesId
+        {
+            lines.addEnd(ETISMagentoPickNotify::buildLine(salesLine));
+        }
+
+        return lines;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildLine</Name>
+				<Source><![CDATA[
+    private static ETISMagentoOrderPickedLineContract buildLine(SalesLine _salesLine)
+    {
+        ETISMagentoOrderPickedLineContract  line = new ETISMagentoOrderPickedLineContract();
+        InventTrans                         inventTrans;
+        InventTransOrigin                   inventTransOrigin;
+        Set                                 serialSet = new Set(Types::String);
+        List                                serials = new List(Types::String);
+        InventQty                           inventQty;
+        real                                pickedQty;
+
+        while select Qty, InventDimId from inventTrans
+            where (inventTrans.StatusIssue == StatusIssue::Picked
+                || inventTrans.StatusIssue == StatusIssue::Deducted
+                || inventTrans.StatusIssue == StatusIssue::Sold)
+               && inventTrans.StatusReceipt == StatusReceipt::None
+            exists join inventTransOrigin
+                where inventTransOrigin.RecId         == inventTrans.InventTransOrigin
+                   && inventTransOrigin.InventTransId == _salesLine.InventTransId
+        {
+            inventQty += -inventTrans.Qty;
+
+            InventSerialId serialId = InventDim::find(inventTrans.InventDimId).inventSerialId;
+            if (serialId && !serialSet.in(serialId))
+            {
+                serialSet.add(serialId);
+                serials.addEnd(serialId);
+            }
+        }
+
+        // Inventory transactions are in the inventory unit; Magento gets the sales unit of the line.
+        pickedQty = _salesLine.QtyOrdered ? inventQty * _salesLine.SalesQty / _salesLine.QtyOrdered : inventQty;
+
+        line.parmLineNumber(_salesLine.LineNum);
+        line.parmInventTransId(_salesLine.InventTransId);
+        line.parmItemId(_salesLine.ItemId);
+        line.parmProductName(_salesLine.itemName());
+        line.parmOrderedQuantity(_salesLine.SalesQty);
+        line.parmPickedQuantity(decRound(pickedQty, 6));
+        line.parmUnit(_salesLine.SalesUnit);
+        line.parmSerialNumbers(serials);
+
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initDelivery</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Hook for the delivery details of the order (courier, shipping address), which the shipping
+    /// work stream adds to ETISMagentoOrderPickedContract. Empty for now.
+    /// </summary>
+    /// <param name = "_contract">The body being built.</param>
+    /// <param name = "_salesTable">The sales order.</param>
+    public static void initDelivery(ETISMagentoOrderPickedContract _contract, SalesTable _salesTable)
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>toIsoUtc</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Formats a UTC date and time as ISO 8601, for example 2026-12-12T14:05:00Z.
+    /// </summary>
+    public static str toIsoUtc(utcdatetime _dateTime)
+    {
+        utcdatetime dateTime = _dateTime ? _dateTime : DateTimeUtil::utcNow();
+
+        return strFmt('%1-%2-%3T%4:%5:%6Z',
+            DateTimeUtil::year(dateTime),
+            strRFix(int2Str(DateTimeUtil::month(dateTime)), 2, '0'),
+            strRFix(int2Str(DateTimeUtil::day(dateTime)), 2, '0'),
+            strRFix(int2Str(DateTimeUtil::hour(dateTime)), 2, '0'),
+            strRFix(int2Str(DateTimeUtil::minute(dateTime)), 2, '0'),
+            strRFix(int2Str(DateTimeUtil::second(dateTime)), 2, '0'));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

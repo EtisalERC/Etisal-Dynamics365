@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>SalesPackingSlipJournalPostETIS_Extension</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Queues the Magento "order picked" notification when a packing slip of a Magento order is posted.
+/// </summary>
+/// <remarks>
+/// endPost runs inside the posting transaction, after the order lines are updated: the queue row is
+/// committed or rolled back with the packing slip. Nothing is sent here; the batch job sends it.
+/// Pro forma packing slips and cancellations are skipped.
+/// </remarks>
+[ExtensionOf(classStr(SalesPackingSlipJournalPost))]
+final class SalesPackingSlipJournalPostETIS_Extension
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>endPost</Name>
+				<Source><![CDATA[
+    protected void endPost()
+    {
+        next endPost();
+
+        if (!this.isProforma())
+        {
+            FormLetterContract contract = this.parmChainFormletterContract();
+
+            if (!contract || contract.parmVersioningUpdateType() != VersioningUpdateType::Cancel)
+            {
+                CustPackingSlipJour custPackingSlipJour = this.parmJournalTable() as CustPackingSlipJour;
+
+                if (custPackingSlipJour && custPackingSlipJour.RecId)
+                {
+                    ETISMagentoPickNotify::enqueuePackingSlip(custPackingSlipJour);
+                }
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

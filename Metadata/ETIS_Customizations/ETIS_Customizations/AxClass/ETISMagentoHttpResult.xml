@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoHttpResult</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Outcome of one HTTP call to Magento made by <c>ETISMagentoHttpSender</c>.
+/// </summary>
+public final class ETISMagentoHttpResult
+{
+    int         httpStatus;
+    str         body;
+    str         errorMessage;
+    int64       durationMs;
+    utcdatetime requestDateTime;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmHttpStatus</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The HTTP status code; 0 when no answer was received (timeout, network or authentication error).
+    /// </summary>
+    public int parmHttpStatus(int _value = httpStatus)
+    {
+        httpStatus = _value;
+        return httpStatus;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmBody</Name>
+				<Source><![CDATA[
+    public str parmBody(str _value = body)
+    {
+        body = _value;
+        return body;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmErrorMessage</Name>
+				<Source><![CDATA[
+    public str parmErrorMessage(str _value = errorMessage)
+    {
+        errorMessage = _value;
+        return errorMessage;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDurationMs</Name>
+				<Source><![CDATA[
+    public int64 parmDurationMs(int64 _value = durationMs)
+    {
+        durationMs = _value;
+        return durationMs;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRequestDateTime</Name>
+				<Source><![CDATA[
+    public utcdatetime parmRequestDateTime(utcdatetime _value = requestDateTime)
+    {
+        requestDateTime = _value;
+        return requestDateTime;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isSuccess</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// true when Magento answered with a 2xx status.
+    /// </summary>
+    public boolean isSuccess()
+    {
+        return httpStatus >= 200 && httpStatus < 300;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>errorText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The error to show and log: the exception text, or the HTTP status with the start of the answer.
+    /// </summary>
+    public str errorText()
+    {
+        if (errorMessage)
+        {
+            return errorMessage;
+        }
+
+        if (!this.isSuccess())
+        {
+            return strFmt("@ETISMagentoOutbound:ETISMagentoOutboundHttpError", httpStatus, subStr(body, 1, 1000));
+        }
+
+        return '';
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,402 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderServiceTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests of ETISSalesOrderService in company erc.
+/// testOpenOrder commits, as a real call does: it leaves a sales order and an unposted payment journal.
+/// The posting tests run in a transaction that is aborted, so no invoice or payment stays posted.
+/// Requests and responses are written to C:\Temp\ETISSalesOrderServiceTest.
+/// </summary>
+[SysTestTarget(classStr(ETISSalesOrderService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISSalesOrderServiceTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISSalesOrderServiceTest';
+    public const str Customer = 'B2C-86136';
+    public const str Store = 'E-Comm';
+    public const str SerialItem = '5301AMUX';
+    public const str PlainItem = 'M141w';
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>writeJson</Name>
+				<Source><![CDATA[
+    public static void writeJson(str _fileName, Object _contract)
+    {
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllText(System.IO.Path::Combine(OutputFolder, _fileName), FormJsonSerializer::serializeClass(_contract));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>line</Name>
+				<Source><![CDATA[
+    private static ETISSalesOrderLineContract line(ItemId _itemId, real _qty, real _price, List _serials = null)
+    {
+        ETISSalesOrderLineContract line = new ETISSalesOrderLineContract();
+        line.parmItemId(_itemId);
+        line.parmQuantity(_qty);
+        line.parmSalesPrice(_price);
+        line.parmSerialNumbers(_serials);
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>request</Name>
+				<Source><![CDATA[
+    private static ETISSalesOrderCreateContract request()
+    {
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+        request.parmCompany('ERC');
+        request.parmCustomerAccount(Customer);
+        request.parmLines(new List(Types::Class));
+        return request;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>payment</Name>
+				<Source><![CDATA[
+    private static ETISSalesOrderPaymentContract payment(real _amount)
+    {
+        ETISSalesOrderPaymentContract payment = new ETISSalesOrderPaymentContract();
+        payment.parmPaymentMethod('CASH');
+        payment.parmAmount(_amount);
+        payment.parmPaymentReference('POS-10001');
+        return payment;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>freeSerials</Name>
+				<Source><![CDATA[
+    private static List freeSerials(ItemId _itemId, int _count)
+    {
+        List        serials = new List(Types::String);
+        InventSum   inventSum;
+        InventDim   inventDim;
+
+        while select inventSum
+            where inventSum.ItemId == _itemId && inventSum.Closed == NoYes::No
+            join inventDim
+                order by inventSerialId
+                where inventDim.inventDimId == inventSum.InventDimId
+                   && inventDim.inventSerialId
+                   && inventDim.InventLocationId == 'E-Commerce'
+        {
+            if (inventSum.AvailPhysical >= 1 && serials.elements() < _count)
+            {
+                serials.addEnd(inventDim.inventSerialId);
+            }
+        }
+
+        return serials;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertFails</Name>
+				<Source><![CDATA[
+    private void assertFails(ETISSalesOrderCreateContract _order, str _expected, str _fileName = '')
+    {
+        SalesTable          salesTable;
+        LedgerJournalTable  journal;
+
+        select count(RecId) from salesTable;
+        Counter orders = any2Int(salesTable.RecId);
+        select count(RecId) from journal;
+        Counter journals = any2Int(journal.RecId);
+
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(_order);
+        if (_fileName)
+        {
+            ETISSalesOrderServiceTest::writeJson(_fileName, response);
+        }
+
+        this.assertFalse(response.parmSuccess());
+        this.assertEquals(ETISSalesOrderService::StatusError, response.parmStatus());
+        this.assertTrue(strScan(response.parmMessage(), _expected, 1, 1000) > 0, response.parmMessage());
+        info(response.parmMessage());
+
+        select count(RecId) from salesTable;
+        this.assertEquals(orders, any2Int(salesTable.RecId), 'An order was left behind');
+        select count(RecId) from journal;
+        this.assertEquals(journals, any2Int(journal.RecId), 'A journal was left behind');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testOpenOrder</Name>
+				<Source><![CDATA[
+    public void testOpenOrder()
+    {
+        SalesTable existing;
+        select firstonly RecId from existing where existing.CustomerRef == 'API-TEST-1';
+        if (existing.RecId)
+        {
+            return; // Created by an earlier run.
+        }
+
+        ETISSalesOrderCreateContract request = ETISSalesOrderServiceTest::request();
+        request.parmStoreCode(Store);
+        request.parmDeliveryDate('2026-12-12');
+        request.parmCustomerReference('API-TEST-1');
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 2, 150));
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line('5301AQDK', 1, 250));
+        request.parmPayment(ETISSalesOrderServiceTest::payment(550));
+
+        ETISSalesOrderServiceTest::writeJson('1-open.request.json', request);
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(request);
+        ETISSalesOrderServiceTest::writeJson('1-open.response.json', response);
+
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        info(strFmt('%1 %2', response.parmSalesId(), response.parmPayment().parmJournalNum()));
+
+        SalesTable salesTable = SalesTable::find(response.parmSalesId());
+        this.assertEquals('EGP', salesTable.CurrencyCode);
+        this.assertEquals('Etisal', salesTable.InventSiteId);
+        this.assertEquals('E-Commerce', salesTable.InventLocationId);
+        this.assertEquals(2, response.parmLineCount());
+        this.assertEquals(550.0, response.parmLinesAmount());
+        this.assertFalse(response.parmPayment().parmPosted());
+        this.assertTrue(response.parmInvoice() == null);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSerialsOnOpenOrder</Name>
+				<Source><![CDATA[
+    public void testSerialsOnOpenOrder()
+    {
+        ETISSalesOrderCreateContract request = ETISSalesOrderServiceTest::request();
+        request.parmStoreCode(Store);
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 2, 150, ETISSalesOrderServiceTest::freeSerials(SerialItem, 2)));
+
+        ttsbegin;
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(request);
+        ETISSalesOrderServiceTest::writeJson('2-serials.response.json', response);
+
+        InventTrans         inventTrans;
+        InventTransOrigin   origin;
+        InventDim           inventDim;
+        SalesLine           salesLine;
+        int picked;
+        while select inventTrans
+            where inventTrans.StatusIssue == StatusIssue::Picked
+            join origin
+                where origin.RecId == inventTrans.InventTransOrigin
+            join salesLine
+                where salesLine.InventTransId == origin.InventTransId
+                   && salesLine.SalesId == response.parmSalesId()
+            join inventDim
+                where inventDim.inventDimId == inventTrans.inventDimId
+        {
+            picked++;
+            info(strFmt('%1 %2 %3 %4', inventTrans.Qty, inventDim.InventLocationId, inventDim.wMSLocationId, inventDim.inventSerialId));
+        }
+        ttsabort;
+
+        this.assertEquals(2, picked, 'Serials not picked');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testInvoiceSerials</Name>
+				<Source><![CDATA[
+    public void testInvoiceSerials()
+    {
+        ETISSalesOrderCreateContract request = ETISSalesOrderServiceTest::request();
+        request.parmStoreCode(Store);
+        request.parmPostingOption('Invoice');
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 2, 150, ETISSalesOrderServiceTest::freeSerials(SerialItem, 2)));
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line('5301AQDK', 1, 250, ETISSalesOrderServiceTest::freeSerials('5301AQDK', 1)));
+        ETISSalesOrderServiceTest::writeJson('3-invoice.request.json', request);
+
+        ETISSalesOrderCreateResponse response = this.runRolledBack(request, '3-invoice.response.json');
+        this.assertTrue(response.parmPricesIncludeTax());
+        this.assertEquals(550.0, response.parmInvoice().parmInvoiceAmount());
+        this.assertEquals(67.54, decRound(response.parmInvoice().parmTaxAmount(), 2));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testInvoiceAndPostedPayment</Name>
+				<Source><![CDATA[
+    public void testInvoiceAndPostedPayment()
+    {
+        ETISSalesOrderCreateContract request = ETISSalesOrderServiceTest::request();
+        request.parmCustomerAccount('B2C-86134');
+        request.parmStoreCode(Store);
+        request.parmPostingOption('Invoice');
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 1, 250, ETISSalesOrderServiceTest::freeSerials(SerialItem, 1)));
+        request.parmPayment(ETISSalesOrderServiceTest::payment(250));
+        request.parmPayment().parmPost(true);
+
+        ETISSalesOrderCreateResponse response = this.runRolledBack(request, '4-invoice-payment.response.json');
+        this.assertTrue(response.parmPayment().parmPosted());
+        this.assertTrue(response.parmPayment().parmSettled(), 'Not settled');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runRolledBack</Name>
+				<Source><![CDATA[
+    /// Calls the service in a transaction that is then aborted.
+    private ETISSalesOrderCreateResponse runRolledBack(ETISSalesOrderCreateContract _order, str _fileName)
+    {
+        ETISSalesOrderCreateResponse response;
+
+        int infologStart = infologLine();
+
+        try
+        {
+            ttsbegin;
+            response = new ETISSalesOrderService().createSalesOrder(_order);
+            ETISSalesOrderServiceTest::writeJson(_fileName, response);
+            ttsabort;
+        }
+        catch
+        {
+            str reason;
+            for (int i = infologStart + 1; i <= infologLine(); i++)
+            {
+                reason += infolog.text(i) + ' | ';
+            }
+            this.fail(reason);
+        }
+
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertTrue(response.parmInvoice() != null && response.parmInvoice().parmInvoiceId() != '', 'No invoice');
+        this.assertFalse(SalesTable::exist(response.parmSalesId()), 'Not rolled back');
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testErrors</Name>
+				<Source><![CDATA[
+    public void testErrors()
+    {
+        ETISSalesOrderCreateContract request = ETISSalesOrderServiceTest::request();
+        request.parmCustomerAccount('NO-SUCH');
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 1, 1));
+        this.assertFails(request, 'Customer NO-SUCH does not exist', '5-error.response.json');
+
+        request = ETISSalesOrderServiceTest::request();
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 1, 1));
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line('NO-SUCH-ITEM', 1, 1));
+        this.assertFails(request, 'item NO-SUCH-ITEM does not exist');
+
+        request = ETISSalesOrderServiceTest::request();
+        request.parmStoreCode('NO-SUCH');
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 1, 1));
+        this.assertFails(request, 'Store code NO-SUCH');
+
+        request = ETISSalesOrderServiceTest::request();
+        request.parmStoreCode(Store);
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 1, 1));
+        request.parmPayment(ETISSalesOrderServiceTest::payment(1));
+        request.parmPayment().parmPaymentMethod('NO-SUCH');
+        this.assertFails(request, 'method NO-SUCH is not active');
+
+        // The sample of the request: journal CUSTPAY and bank MAIN do not exist in erc.
+        request.parmPayment().parmJournalName('CUSTPAY');
+        request.parmPayment().parmOffsetBankAccount('MAIN');
+        this.assertFails(request, 'CUSTPAY does not exist');
+
+        request = ETISSalesOrderServiceTest::request();
+        request.parmStoreCode(Store);
+        request.parmPostingOption('Invoice');
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 2, 1));
+        this.assertFails(request, 'serial number(s)', '6-missing-serials.response.json');
+
+        List serials = new List(Types::String);
+        serials.addEnd('NO-SUCH-SERIAL');
+        request = ETISSalesOrderServiceTest::request();
+        request.parmStoreCode(Store);
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 2, 1, serials));
+        this.assertFails(request, 'NO-SUCH-SERIAL');
+
+        request = ETISSalesOrderServiceTest::request();
+        request.parmDeliveryDate('12/10/2026');
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(SerialItem, 1, 1));
+        this.assertFails(request, 'not a valid date');
+
+        // Enough serials, but more of the plain item than there is: the invoice fails.
+        request = ETISSalesOrderServiceTest::request();
+        request.parmStoreCode(Store);
+        request.parmPostingOption('Invoice');
+        request.parmLines().addEnd(ETISSalesOrderServiceTest::line(PlainItem, 500, 1));
+        this.assertFails(request, 'M141w', '7-invoice-no-stock.response.json');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testPaymentMappingForm</Name>
+				<Source><![CDATA[
+    public void testPaymentMappingForm()
+    {
+        FormRun formRun = classFactory.formRunClass(new Args(formStr(ETISPaymentMethodMapping)));
+        formRun.init();
+        formRun.run();
+        info(formRun.design().caption());
+        formRun.close();
+
+        this.assertTrue(ETISPaymentMethodMapping::findByPaymentMethod('CASH', 'ANY-STORE').RecId != 0, 'No fallback to the mapping of all stores');
+        this.assertFalse(ETISPaymentMethodMapping::exist('NO-SUCH'));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setUpTestCase</Name>
+				<Source><![CDATA[
+    /// Creates the demo mapping CASH when it does not exist.
+    public void setUpTestCase()
+    {
+        ETISPaymentMethodMapping mapping;
+
+        super();
+
+        if (!ETISPaymentMethodMapping::exist('CASH'))
+        {
+            ttsbegin;
+            mapping.initValue();
+            mapping.MagentoPaymentMethod = 'CASH';
+            mapping.Description   = 'Cash (demo)';
+            mapping.JournalName   = 'CPHO';
+            mapping.BankAccountId = 'MISR-POS';
+            if (!mapping.validateWrite())
+            {
+                throw error('Demo mapping rejected');
+            }
+            mapping.insert();
+            ttscommit;
+        }
+    }
+
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

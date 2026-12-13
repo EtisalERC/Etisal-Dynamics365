@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxService xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCustomerService</Name>
+	<Class>ETISCustomerService</Class>
+	<Description>Find a customer by phone number, or create it.</Description>
+	<ExternalName>ETISCustomerService</ExternalName>
+	<ServiceOperations>
+		<AxServiceOperation>
+			<Name>findOrCreateCustomer</Name>
+			<Method>findOrCreateCustomer</Method>
+		</AxServiceOperation>
+	</ServiceOperations>
+</AxService>

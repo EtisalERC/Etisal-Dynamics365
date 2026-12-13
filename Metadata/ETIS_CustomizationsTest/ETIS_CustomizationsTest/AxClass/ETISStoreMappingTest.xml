@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStoreMappingTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Checks the ETISStoreMapping table in erc. Everything written is rolled back.
+/// </summary>
+[SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISStoreMappingTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>testCreateAndFind</Name>
+				<Source><![CDATA[
+    public void testCreateAndFind()
+    {
+        ETISStoreMapping            mapping;
+        InventLocation              warehouse, other;
+        WMSLocation                 location;
+        DimensionAttributeValueSet  valueSet;
+        const ETISStoreCode         storeCode = 'ETIS-UNITTEST';
+
+        // A warehouse with a location and no mapping yet
+        select firstonly warehouse
+            exists join location
+                where location.inventLocationId == warehouse.InventLocationId
+            notexists join mapping
+                where mapping.InventLocationId == warehouse.InventLocationId;
+        select firstonly location
+            where location.inventLocationId == warehouse.InventLocationId;
+        select firstonly valueSet order by RecId desc;
+        this.assertTrue(warehouse.RecId && location.RecId && valueSet.RecId, 'No test data');
+
+        ttsbegin;
+        mapping.clear();
+        mapping.initValue();
+        this.assertEquals(NoYes::Yes, mapping.Active);
+        this.assertFalse(mapping.validateWrite(), 'Mandatory fields not enforced');
+
+        mapping.InventLocationId = warehouse.InventLocationId;
+        mapping.modifiedField(fieldNum(ETISStoreMapping, InventLocationId));
+        this.assertEquals(warehouse.InventSiteId, mapping.InventSiteId);
+
+        mapping.StoreCode        = storeCode;
+        mapping.Name             = 'Unit test store';
+        mapping.DefaultDimension = valueSet.RecId;
+
+        mapping.WMSLocationId    = 'NOSUCHLOC';
+        this.assertFalse(mapping.validateWrite(), 'Foreign location accepted');
+        mapping.WMSLocationId    = location.wMSLocationId;
+        this.assertTrue(mapping.validateWrite(), 'Valid record rejected');
+        mapping.insert();
+
+        this.assertTrue(ETISStoreMapping::exist(warehouse.InventLocationId));
+        this.assertEquals(location.wMSLocationId, ETISStoreMapping::find(warehouse.InventLocationId).WMSLocationId);
+        this.assertEquals(mapping.RecId, ETISStoreMapping::findByStoreCode(storeCode, true).RecId);
+        this.assertFalse(warehouse.validateDelete(), 'A mapped warehouse must not be deletable');
+        info(strFmt('%1 | %2 | %3 | %4', warehouse.InventLocationId, mapping.InventSiteId, mapping.WMSLocationId, mapping.DefaultDimension));
+
+        // Changing the warehouse clears a location of the old one
+        select firstonly other
+            where other.InventLocationId != warehouse.InventLocationId;
+        mapping.InventLocationId = other.InventLocationId;
+        mapping.modifiedField(fieldNum(ETISStoreMapping, InventLocationId));
+        this.assertEquals('', mapping.WMSLocationId);
+        ttsabort;
+
+        this.assertFalse(ETISStoreMapping::findByStoreCode(storeCode).RecId != 0, 'Test record was not rolled back');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testFormOpens</Name>
+				<Source><![CDATA[
+    public void testFormOpens()
+    {
+        Args args = new Args(formStr(ETISStoreMapping));
+        FormRun formRun = classFactory.formRunClass(args);
+        formRun.init();
+        formRun.run();
+
+        // Without a registered controller the dimension control hides itself
+        ExtendedDataTypeName edt = DimensionCache::getExtendedDataTypeForTableField(tableNum(ETISStoreMapping), fieldStr(ETISStoreMapping, DefaultDimension));
+        DimensionEntryController controller = DimensionEntryController::newForExtendedDataTypeName(edt);
+        this.assertTrue(controller != null, "No dimension controller for " + edt);
+        DimensionEntryControl control = formRun.design().controlName("DimensionEntryControl") as DimensionEntryControl;
+        this.assertTrue(control && control.visible(), "Dimension control hidden");
+        controller.parmCompany(curExt());
+        DimensionAttributeSetItem setItem;
+        select count(RecId) from setItem where setItem.DimensionAttributeSet == controller.parmDimensionsToDisplay();
+        this.assertTrue(setItem.RecId > 0, "No dimensions for erc");
+        info(strFmt("form caption: %1", formRun.design().caption()));
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

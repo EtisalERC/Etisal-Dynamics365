@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStoreMappingMaintain</Name>
+	<Description>@ETIS_Customizations:ETISStoreMappingMaintainDesc</Description>
+	<Label>@ETIS_Customizations:ETISStoreMappingMaintain</Label>
+	<Privileges>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISStoreMappingMaintain</Name>
+		</AxSecurityPrivilegeReference>
+	</Privileges>
+</AxSecurityDuty>

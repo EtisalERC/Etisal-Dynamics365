@@ -1,0 +1,314 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoHttpSender</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Posts JSON to Magento with System.Net.Http.HttpClient, authenticating as the Magento outbound settings say.
+/// </summary>
+/// <remarks>
+/// post never throws: every failure (timeout, network, authentication, non-2xx answer) comes back in the result.
+/// With "Magento admin token" the token is fetched once per sender and fetched again after a 401 answer.
+/// </remarks>
+public final class ETISMagentoHttpSender
+{
+    public const str ConnectionTestReference = 'CONNECTION-TEST';
+
+    ETISMagentoOutboundParameters   parameters;
+    str                             adminToken;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>new</Name>
+				<Source><![CDATA[
+    protected void new()
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISMagentoHttpSender construct(ETISMagentoOutboundParameters _parameters)
+    {
+        ETISMagentoHttpSender sender = new ETISMagentoHttpSender();
+        sender.parmParameters(_parameters);
+        return sender;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmParameters</Name>
+				<Source><![CDATA[
+    public ETISMagentoOutboundParameters parmParameters(ETISMagentoOutboundParameters _parameters = parameters)
+    {
+        parameters = _parameters;
+        return parameters;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>post</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts JSON to a URL.
+    /// </summary>
+    /// <param name = "_url">The URL.</param>
+    /// <param name = "_json">The body.</param>
+    /// <returns>The outcome; never throws.</returns>
+    public ETISMagentoHttpResult post(str _url, str _json)
+    {
+        ETISMagentoHttpResult           result = new ETISMagentoHttpResult();
+        System.Diagnostics.Stopwatch    stopwatch = System.Diagnostics.Stopwatch::StartNew();
+        int                             infologStart = infologLine();
+
+        result.parmRequestDateTime(DateTimeUtil::utcNow());
+
+        try
+        {
+            if (!_url)
+            {
+                throw error("@ETISMagentoOutbound:ETISMagentoOutboundUrlRequired");
+            }
+
+            this.send(_url, _json, this.authorization(), result);
+
+            if (result.parmHttpStatus() == 401 && parameters.AuthType == ETISMagentoAuthType::MagentoAdminToken)
+            {
+                // The cached admin token may have expired: fetch a new one and try once more.
+                adminToken = '';
+                this.send(_url, _json, this.authorization(), result);
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            result.parmErrorMessage(ETISMagentoHttpSender::clrErrorMessage());
+        }
+        catch
+        {
+            result.parmErrorMessage(ETISMagentoHttpSender::infologText(infologStart));
+            if (!result.parmErrorMessage())
+            {
+                result.parmErrorMessage("@ETISMagentoOutbound:ETISMagentoOutboundUnknownError");
+            }
+        }
+
+        // The error is kept in the result and the log, not in the infolog of the batch job.
+        if (infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        result.parmDurationMs(stopwatch.ElapsedMilliseconds);
+
+        return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>send</Name>
+				<Source><![CDATA[
+    private void send(str _url, str _json, System.Net.Http.Headers.AuthenticationHeaderValue _authorization, ETISMagentoHttpResult _result)
+    {
+        System.Net.Http.HttpClient          httpClient = new System.Net.Http.HttpClient();
+        System.Net.Http.HttpRequestMessage  request;
+        System.Net.Http.HttpResponseMessage response;
+
+        try
+        {
+            httpClient.set_Timeout(System.TimeSpan::FromSeconds(parameters.effectiveTimeoutSeconds()));
+
+            request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod::Post, _url);
+            request.set_Content(new System.Net.Http.StringContent(_json, System.Text.Encoding::UTF8, 'application/json'));
+            if (_authorization)
+            {
+                request.get_Headers().set_Authorization(_authorization);
+            }
+
+            response = httpClient.SendAsync(request).Result;
+
+            _result.parmHttpStatus(System.Convert::ToInt32(response.StatusCode));
+            _result.parmBody(response.Content.ReadAsStringAsync().Result);
+            _result.parmErrorMessage('');
+        }
+        finally
+        {
+            httpClient.Dispose();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>authorization</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The Authorization header for the authentication type of the settings; null for None.
+    /// </summary>
+    private System.Net.Http.Headers.AuthenticationHeaderValue authorization()
+    {
+        str secret = parameters.secret();
+
+        switch (parameters.AuthType)
+        {
+            case ETISMagentoAuthType::BearerToken:
+                return new System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', secret);
+
+            case ETISMagentoAuthType::Basic:
+                str basic = System.Convert::ToBase64String(System.Text.Encoding::UTF8.GetBytes(parameters.UserName + ':' + secret));
+                return new System.Net.Http.Headers.AuthenticationHeaderValue('Basic', basic);
+
+            case ETISMagentoAuthType::MagentoAdminToken:
+                if (!adminToken)
+                {
+                    adminToken = this.fetchAdminToken(secret);
+                }
+                return new System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', adminToken);
+        }
+
+        return null;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fetchAdminToken</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Gets a Magento admin token: POST {"username", "password"} to the token URL, which answers with the token as a JSON string.
+    /// </summary>
+    private str fetchAdminToken(str _password)
+    {
+        ETISMagentoHttpResult   result = new ETISMagentoHttpResult();
+        str                     token;
+        str                     body = strFmt('{"username":"%1","password":"%2"}',
+            ETISMagentoHttpSender::jsonEscape(parameters.UserName), ETISMagentoHttpSender::jsonEscape(_password));
+
+        if (!parameters.TokenEndpointUrl)
+        {
+            throw error("@ETISMagentoOutbound:ETISMagentoOutboundTokenUrlRequired");
+        }
+
+        this.send(parameters.TokenEndpointUrl, body, null, result);
+
+        token = strLRTrim(result.parmBody());
+        if (strStartsWith(token, '"') && strEndsWith(token, '"') && strLen(token) >= 2)
+        {
+            token = subStr(token, 2, strLen(token) - 2);
+        }
+
+        if (!result.isSuccess() || !token)
+        {
+            throw error(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundTokenFailed", result.parmHttpStatus(), subStr(result.parmBody(), 1, 500)));
+        }
+
+        return token;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testConnection</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts a test message to the "order picked" URL and shows the HTTP status. The call is logged in the API request log.
+    /// </summary>
+    /// <param name = "_parameters">The settings to test.</param>
+    /// <returns>true if Magento answered with a 2xx status.</returns>
+    public static boolean testConnection(ETISMagentoOutboundParameters _parameters)
+    {
+        ETISMagentoHttpSender   sender = ETISMagentoHttpSender::construct(_parameters);
+        str                     json = strFmt('{"event":"connectionTest","company":"%1","sentDateTime":"%2"}',
+            ETISMagentoHttpSender::jsonEscape(curExt()), ETISMagentoPickNotify::toIsoUtc(DateTimeUtil::utcNow()));
+        ETISMagentoHttpResult   result = sender.post(_parameters.PickConfirmEndpointUrl, json);
+
+        ETISApiRequestLogger::logOutbound(ETISApiOperation::MagentoOrderPicked, ETISMagentoHttpSender::ConnectionTestReference,
+            '', 0, '', json, result, 0);
+
+        if (result.isSuccess())
+        {
+            info(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundTestOk", result.parmHttpStatus(), result.parmDurationMs()));
+            return true;
+        }
+
+        return checkFailed(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundTestFailed", result.parmHttpStatus(), result.errorText()));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jsonEscape</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Escapes text for a JSON string value.
+    /// </summary>
+    public static str jsonEscape(str _text)
+    {
+        str text = strReplace(_text, '\\', '\\\\');
+
+        text = strReplace(text, '"', '\\"');
+        text = strReplace(text, '\r', '\\r');
+        text = strReplace(text, '\n', '\\n');
+        text = strReplace(text, '\t', '\\t');
+
+        return text;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>clrErrorMessage</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The messages of the last .NET exception and its inner exceptions (HttpClient wraps the real cause).
+    /// </summary>
+    private static str clrErrorMessage()
+    {
+        System.Exception    ex = CLRInterop::getLastException();
+        str                 text;
+        int                 depth;
+
+        while (ex && depth < 8)
+        {
+            if (!(ex is System.Reflection.TargetInvocationException) && !(ex is System.AggregateException))
+            {
+                text += (text ? ' -> ' : '') + ex.Message;
+            }
+            ex = ex.InnerException;
+            depth++;
+        }
+
+        return text ? text : "@ETISMagentoOutbound:ETISMagentoOutboundUnknownError";
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>infologText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The infolog lines added after a given line, joined.
+    /// </summary>
+    public static str infologText(int _fromLine)
+    {
+        str text;
+        int i;
+
+        for (i = _fromLine + 1; i <= infologLine(); i++)
+        {
+            text += (text ? ' ' : '') + infolog.text(i);
+        }
+
+        return strReplace(text, '\t', ' ');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

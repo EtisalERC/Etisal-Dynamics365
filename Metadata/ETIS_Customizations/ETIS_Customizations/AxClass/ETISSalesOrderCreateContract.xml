@@ -1,0 +1,260 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderCreateContract</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Request of the sales order service (ETISSalesOrderService.createSalesOrder). CustomerAccount and Lines are required. PostingOption is Open (default) or Invoice.
+/// </summary>
+[DataContractAttribute]
+public final class ETISSalesOrderCreateContract
+{
+    str company;
+    str customerAccount;
+    str currencyCode;
+    str deliveryDate;
+    str postingOption;
+    str storeCode;
+    str site;
+    str warehouse;
+    str customerReference;
+    str purchaseOrder;
+    str salesPoolId;
+    List lines;
+    ETISSalesOrderPaymentContract payment;
+    str requestId;
+    str correlationId;
+    str magentoOrderNumber;
+    str courierCode;
+    ETISSalesOrderShippingAddressContract shippingAddress;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmCompany</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Company')]
+    public str parmCompany(str _value = company)
+    {
+        company = _value;
+        return company;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCustomerAccount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CustomerAccount')]
+    public str parmCustomerAccount(str _value = customerAccount)
+    {
+        customerAccount = _value;
+        return customerAccount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCurrencyCode</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CurrencyCode')]
+    public str parmCurrencyCode(str _value = currencyCode)
+    {
+        currencyCode = _value;
+        return currencyCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDeliveryDate</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('DeliveryDate')]
+    public str parmDeliveryDate(str _value = deliveryDate)
+    {
+        deliveryDate = _value;
+        return deliveryDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPostingOption</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PostingOption')]
+    public str parmPostingOption(str _value = postingOption)
+    {
+        postingOption = _value;
+        return postingOption;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStoreCode</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('StoreCode')]
+    public str parmStoreCode(str _value = storeCode)
+    {
+        storeCode = _value;
+        return storeCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSite</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Site')]
+    public str parmSite(str _value = site)
+    {
+        site = _value;
+        return site;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmWarehouse</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Warehouse')]
+    public str parmWarehouse(str _value = warehouse)
+    {
+        warehouse = _value;
+        return warehouse;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCustomerReference</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CustomerReference')]
+    public str parmCustomerReference(str _value = customerReference)
+    {
+        customerReference = _value;
+        return customerReference;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPurchaseOrder</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PurchaseOrder')]
+    public str parmPurchaseOrder(str _value = purchaseOrder)
+    {
+        purchaseOrder = _value;
+        return purchaseOrder;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesPoolId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SalesPoolId')]
+    public str parmSalesPoolId(str _value = salesPoolId)
+    {
+        salesPoolId = _value;
+        return salesPoolId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLines</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Lines'),
+     DataCollectionAttribute(Types::Class, classStr(ETISSalesOrderLineContract)),
+     AifCollectionTypeAttribute('_value', Types::Class, classStr(ETISSalesOrderLineContract)),
+     AifCollectionTypeAttribute('return', Types::Class, classStr(ETISSalesOrderLineContract))]
+    public List parmLines(List _value = lines)
+    {
+        lines = _value;
+        return lines;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPayment</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Payment')]
+    public ETISSalesOrderPaymentContract parmPayment(ETISSalesOrderPaymentContract _value = payment)
+    {
+        payment = _value;
+        return payment;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRequestId</Name>
+				<Source><![CDATA[
+    /// <summary>Optional request key. A repeat of a request key already processed returns the order created then.</summary>
+    [DataMemberAttribute('RequestId')]
+    public str parmRequestId(str _value = requestId)
+    {
+        requestId = _value;
+        return requestId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCorrelationId</Name>
+				<Source><![CDATA[
+    /// <summary>Optional caller reference, stored in the API request log.</summary>
+    [DataMemberAttribute('CorrelationId')]
+    public str parmCorrelationId(str _value = correlationId)
+    {
+        correlationId = _value;
+        return correlationId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMagentoOrderNumber</Name>
+				<Source><![CDATA[
+    /// <summary>Optional Magento order number, saved on the order. An order number already used returns the existing order instead of creating a second one.</summary>
+    [DataMemberAttribute('MagentoOrderNumber')]
+    public str parmMagentoOrderNumber(str _value = magentoOrderNumber)
+    {
+        magentoOrderNumber = _value;
+        return magentoOrderNumber;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCourierCode</Name>
+				<Source><![CDATA[
+    /// <summary>Optional courier code from Etisal integrations > Setup > Couriers.</summary>
+    [DataMemberAttribute('CourierCode')]
+    public str parmCourierCode(str _value = courierCode)
+    {
+        courierCode = _value;
+        return courierCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmShippingAddress</Name>
+				<Source><![CDATA[
+    /// <summary>Optional delivery address. When not sent, the customer's default delivery address is used.</summary>
+    [DataMemberAttribute('ShippingAddress')]
+    public ETISSalesOrderShippingAddressContract parmShippingAddress(ETISSalesOrderShippingAddressContract _value = shippingAddress)
+    {
+        shippingAddress = _value;
+        return shippingAddress;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

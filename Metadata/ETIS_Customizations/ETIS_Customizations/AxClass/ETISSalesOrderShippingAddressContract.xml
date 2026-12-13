@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderShippingAddressContract</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Delivery address of a sales order sent by Magento (ShippingAddress in ETISSalesOrderCreateContract).
+/// It is saved as a native delivery address of the customer and set on the order.
+/// </summary>
+[DataContractAttribute]
+public final class ETISSalesOrderShippingAddressContract
+{
+    str recipientName;
+    str street;
+    str buildingNumber;
+    str city;
+    str district;
+    str state;
+    str zipCode;
+    str countryRegionId;
+    str recipientPhone;
+    str description;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmRecipientName</Name>
+				<Source><![CDATA[
+    /// <summary>Name of the person who receives the order; saved as the order's delivery name.</summary>
+    [DataMemberAttribute('RecipientName')]
+    public str parmRecipientName(str _value = recipientName)
+    {
+        recipientName = _value;
+        return recipientName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStreet</Name>
+				<Source><![CDATA[
+    /// <summary>Street and details (required).</summary>
+    [DataMemberAttribute('Street')]
+    public str parmStreet(str _value = street)
+    {
+        street = _value;
+        return street;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmBuildingNumber</Name>
+				<Source><![CDATA[
+    /// <summary>Optional building number.</summary>
+    [DataMemberAttribute('BuildingNumber')]
+    public str parmBuildingNumber(str _value = buildingNumber)
+    {
+        buildingNumber = _value;
+        return buildingNumber;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCity</Name>
+				<Source><![CDATA[
+    /// <summary>City (required).</summary>
+    [DataMemberAttribute('City')]
+    public str parmCity(str _value = city)
+    {
+        city = _value;
+        return city;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDistrict</Name>
+				<Source><![CDATA[
+    /// <summary>Optional district or area.</summary>
+    [DataMemberAttribute('District')]
+    public str parmDistrict(str _value = district)
+    {
+        district = _value;
+        return district;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmState</Name>
+				<Source><![CDATA[
+    /// <summary>Optional state code; must exist for the country.</summary>
+    [DataMemberAttribute('State')]
+    public str parmState(str _value = state)
+    {
+        state = _value;
+        return state;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmZipCode</Name>
+				<Source><![CDATA[
+    /// <summary>Optional postal code.</summary>
+    [DataMemberAttribute('ZipCode')]
+    public str parmZipCode(str _value = zipCode)
+    {
+        zipCode = _value;
+        return zipCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCountryRegionId</Name>
+				<Source><![CDATA[
+    /// <summary>Optional country/region; default EGY.</summary>
+    [DataMemberAttribute('CountryRegionId')]
+    public str parmCountryRegionId(str _value = countryRegionId)
+    {
+        countryRegionId = _value;
+        return countryRegionId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRecipientPhone</Name>
+				<Source><![CDATA[
+    /// <summary>Optional phone of the recipient; saved as contact information of the address.</summary>
+    [DataMemberAttribute('RecipientPhone')]
+    public str parmRecipientPhone(str _value = recipientPhone)
+    {
+        recipientPhone = _value;
+        return recipientPhone;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDescription</Name>
+				<Source><![CDATA[
+    /// <summary>Optional name of the address, for example Home or Work.</summary>
+    [DataMemberAttribute('Description')]
+    public str parmDescription(str _value = description)
+    {
+        description = _value;
+        return description;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

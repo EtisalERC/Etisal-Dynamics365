@@ -1,0 +1,290 @@
+﻿{
+    "info":  {
+                 "name":  "Etisal D365 dev - Sales Order API",
+                 "schema":  "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+                 "description":  "Creates sales orders with ETISSalesOrderService.createSalesOrder.\n\nUses the same environment variables as the customer API collection, so one environment works for both. Fill tenant_id, client_id and client_secret in the environment and select it; the token is fetched automatically.\n\nRequests 1 to 3 create real orders, and 2 posts a real invoice: send requests one at a time, do not run the whole collection. A serial number works only once: replace the sample serials after use."
+             },
+    "auth":  {
+                 "bearer":  [
+                                {
+                                    "key":  "token",
+                                    "type":  "string",
+                                    "value":  "{{access_token}}"
+                                }
+                            ],
+                 "type":  "bearer"
+             },
+    "event":  [
+                  {
+                      "script":  {
+                                     "exec":  [
+                                                  "pm.collectionVariables.set(\u0027deliveryDate\u0027, new Date(Date.now() + 2 * 86400000).toISOString().substring(0, 10));",
+                                                  "// Fetch a client-credentials token automatically when missing or expired.",
+                                                  "if (pm.info.requestName.startsWith(\u00270.\u0027)) { return; }",
+                                                  "const exp = Number(pm.environment.get(\u0027access_token_expiry\u0027) || 0);",
+                                                  "if (pm.environment.get(\u0027access_token\u0027) \u0026\u0026 Date.now() \u003c exp) { return; }",
+                                                  "pm.sendRequest({",
+                                                  "  url: \u0027https://login.microsoftonline.com/\u0027 + pm.environment.get(\u0027tenant_id\u0027) + \u0027/oauth2/v2.0/token\u0027,",
+                                                  "  method: \u0027POST\u0027,",
+                                                  "  header: { \u0027Content-Type\u0027: \u0027application/x-www-form-urlencoded\u0027 },",
+                                                  "  body: { mode: \u0027urlencoded\u0027, urlencoded: [",
+                                                  "    { key: \u0027grant_type\u0027, value: \u0027client_credentials\u0027 },",
+                                                  "    { key: \u0027client_id\u0027, value: pm.environment.get(\u0027client_id\u0027) },",
+                                                  "    { key: \u0027client_secret\u0027, value: pm.environment.get(\u0027client_secret\u0027) },",
+                                                  "    { key: \u0027scope\u0027, value: pm.environment.get(\u0027resource_url\u0027) + \u0027/.default\u0027 } ] }",
+                                                  "}, (err, res) =\u003e {",
+                                                  "  if (err || res.code !== 200) { console.error(\u0027Token request failed\u0027, err || res.text()); return; }",
+                                                  "  const t = res.json();",
+                                                  "  pm.environment.set(\u0027access_token\u0027, t.access_token);",
+                                                  "  pm.environment.set(\u0027access_token_expiry\u0027, Date.now() + (t.expires_in - 60) * 1000);",
+                                                  "});"
+                                              ],
+                                     "type":  "text/javascript"
+                                 },
+                      "listen":  "prerequest"
+                  }
+              ],
+    "variable":  [
+                     {
+                         "key":  "deliveryDate",
+                         "value":  ""
+                     }
+                 ],
+    "item":  [
+                 {
+                     "name":  "0. Get access token",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027Token received\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const t = pm.response.json();",
+                                                                   "pm.environment.set(\u0027access_token\u0027, t.access_token);",
+                                                                   "pm.environment.set(\u0027access_token_expiry\u0027, Date.now() + (t.expires_in - 60) * 1000);"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ],
+                     "request":  {
+                                     "auth":  {
+                                                  "type":  "noauth"
+                                              },
+                                     "method":  "POST",
+                                     "header":  [
+
+                                                ],
+                                     "body":  {
+                                                  "urlencoded":  [
+                                                                     {
+                                                                         "key":  "grant_type",
+                                                                         "value":  "client_credentials"
+                                                                     },
+                                                                     {
+                                                                         "key":  "client_id",
+                                                                         "value":  "{{client_id}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "client_secret",
+                                                                         "value":  "{{client_secret}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "scope",
+                                                                         "value":  "{{resource_url}}/.default"
+                                                                     }
+                                                                 ],
+                                                  "mode":  "urlencoded"
+                                              },
+                                     "url":  "https://login.microsoftonline.com/{{tenant_id}}/oauth2/v2.0/token",
+                                     "description":  "Optional: the other requests fetch a token by themselves."
+                                 }
+                 },
+                 {
+                     "name":  "1. Create order - Open (store, serials, payment)",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Order created\u0027, () =\u003e { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.SalesId).to.not.be.empty; });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ],
+                     "request":  {
+                                     "method":  "POST",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ],
+                                     "body":  {
+                                                  "raw":  "{\n  \"_contract\": {\n    \"Company\": \"{{company}}\",\n    \"CustomerAccount\": \"B2C-86136\",\n    \"CurrencyCode\": \"EGP\",\n    \"StoreCode\": \"E-Comm\",\n    \"PostingOption\": \"Open\",\n    \"DeliveryDate\": \"{{deliveryDate}}\",\n    \"CustomerReference\": \"WEB-{{$timestamp}}\",\n    \"Lines\": [\n      { \"ItemId\": \"5301AMUX\", \"Quantity\": 2, \"SalesPrice\": 150, \"SerialNumbers\": [\"866045070664790\", \"866045070664865\"] },\n      { \"ItemId\": \"5301AQDK\", \"Quantity\": 1, \"SalesPrice\": 250 }\n    ],\n    \"Payment\": { \"PaymentMethod\": \"CASH\", \"Amount\": 550, \"PaymentReference\": \"POS-10001\", \"Post\": false }\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "url":  "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+                                     "description":  "Creates a real open order and an unposted payment journal."
+                                 }
+                 },
+                 {
+                     "name":  "2. Create order - Invoice",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Order created\u0027, () =\u003e { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.SalesId).to.not.be.empty; });",
+                                                                   "pm.test(\u0027Invoiced\u0027, () =\u003e { pm.expect(r.SalesStatus).to.eql(\u0027Invoiced\u0027); pm.expect(r.Invoice.InvoiceId).to.not.be.empty; });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ],
+                     "request":  {
+                                     "method":  "POST",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ],
+                                     "body":  {
+                                                  "raw":  "{\n  \"_contract\": {\n    \"CustomerAccount\": \"B2C-86134\",\n    \"StoreCode\": \"E-Comm\",\n    \"PostingOption\": \"Invoice\",\n    \"Lines\": [\n      { \"ItemId\": \"5301AQDK\", \"Quantity\": 1, \"SalesPrice\": 250, \"SerialNumbers\": [\"AFHKUN6108H00165\"] }\n    ]\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "url":  "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+                                     "description":  "POSTS A REAL INVOICE, which cannot be undone."
+                                 }
+                 },
+                 {
+                     "name":  "3. Create order - minimal",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Order created\u0027, () =\u003e { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.SalesId).to.not.be.empty; });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ],
+                     "request":  {
+                                     "method":  "POST",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ],
+                                     "body":  {
+                                                  "raw":  "{\n  \"_contract\": {\n    \"CustomerAccount\": \"B2C-86136\",\n    \"Lines\": [ { \"ItemId\": \"5301AMUX\", \"Quantity\": 1, \"SalesPrice\": 150 } ]\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "url":  "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+                                     "description":  "Only the customer and one line. Creates a real open order."
+                                 }
+                 },
+                 {
+                     "name":  "4. Error - unknown customer",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Error returned\u0027, () =\u003e { pm.expect(r.Success).to.eql(false); pm.expect(r.Status).to.eql(\u0027Error\u0027); pm.expect(r.Message).to.include(\u0027NO-SUCH\u0027); });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ],
+                     "request":  {
+                                     "method":  "POST",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ],
+                                     "body":  {
+                                                  "raw":  "{\n  \"_contract\": {\n    \"CustomerAccount\": \"NO-SUCH\",\n    \"Lines\": [ { \"ItemId\": \"5301AMUX\", \"Quantity\": 1, \"SalesPrice\": 150 } ]\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "url":  "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+                                     "description":  "Success = false. Nothing is created."
+                                 }
+                 },
+                 {
+                     "name":  "5. Create order - Magento number, courier, shipping address",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Order created\u0027, () =\u003e { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.SalesId).to.not.be.empty; });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ],
+                     "request":  {
+                                     "method":  "POST",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ],
+                                     "body":  {
+                                                  "raw":  "{\n  \"_contract\": {\n    \"CustomerAccount\": \"B2C-86136\",\n    \"StoreCode\": \"E-Comm\",\n    \"MagentoOrderNumber\": \"100001234\",\n    \"CourierCode\": \"ARAMEX\",\n    \"ShippingAddress\": {\n      \"RecipientName\": \"Ahmed Ali\",\n      \"Street\": \"15 Abbas El Akkad St\",\n      \"BuildingNumber\": \"15\",\n      \"District\": \"Nasr City\",\n      \"City\": \"Cairo\",\n      \"RecipientPhone\": \"01011112222\",\n      \"Description\": \"Home\"\n    },\n    \"Lines\": [\n      { \"ItemId\": \"5301AQDK\", \"Quantity\": 1, \"SalesPrice\": 1000 }\n    ]\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "url":  "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+                                     "description":  "Only the customer and one line. Creates a real open order."
+                                 }
+                 }
+             ]
+}

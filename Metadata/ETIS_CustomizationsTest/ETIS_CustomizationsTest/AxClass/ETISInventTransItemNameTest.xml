@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISInventTransItemNameTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Checks the data behind the Item name column added to the InventTransItem form:
+/// InventTrans.itemName() returns the item's name for real erc transactions. Reads only.
+/// </summary>
+[SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISInventTransItemNameTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>testItemNameOnTransactions</Name>
+				<Source><![CDATA[
+    public void testItemNameOnTransactions()
+    {
+        InventTrans inventTrans;
+        int checked, withName;
+
+        while select firstonly10 inventTrans
+            order by RecId desc
+        {
+            str name = inventTrans.itemName();
+            str expected = InventTable::find(inventTrans.ItemId).itemName(inventTrans.inventDim());
+            this.assertEquals(expected, name);
+            info(strFmt('%1 | %2 | %3', inventTrans.ItemId, name, inventTrans.Voucher));
+            checked++;
+            if (name)
+            {
+                withName++;
+            }
+        }
+        this.assertTrue(checked > 0, 'No inventory transactions in erc');
+        this.assertTrue(withName > 0, 'No item names returned');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

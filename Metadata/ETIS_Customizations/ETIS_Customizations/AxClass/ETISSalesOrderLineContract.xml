@@ -1,0 +1,112 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderLineContract</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Order line of ETISSalesOrderCreateContract. ItemId and Quantity are required; without SalesPrice the standard price applies. LineDiscount is an amount per unit. Without SerialNumbers the storekeeper registers them.
+/// </summary>
+[DataContractAttribute]
+public final class ETISSalesOrderLineContract
+{
+    str itemId;
+    real quantity;
+    real salesPrice;
+    real lineDiscount;
+    str site;
+    str warehouse;
+    List serialNumbers;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmItemId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('ItemId')]
+    public str parmItemId(str _value = itemId)
+    {
+        itemId = _value;
+        return itemId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmQuantity</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Quantity')]
+    public real parmQuantity(real _value = quantity)
+    {
+        quantity = _value;
+        return quantity;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesPrice</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SalesPrice')]
+    public real parmSalesPrice(real _value = salesPrice)
+    {
+        salesPrice = _value;
+        return salesPrice;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLineDiscount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('LineDiscount')]
+    public real parmLineDiscount(real _value = lineDiscount)
+    {
+        lineDiscount = _value;
+        return lineDiscount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSite</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Site')]
+    public str parmSite(str _value = site)
+    {
+        site = _value;
+        return site;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmWarehouse</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Warehouse')]
+    public str parmWarehouse(str _value = warehouse)
+    {
+        warehouse = _value;
+        return warehouse;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSerialNumbers</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SerialNumbers'),
+     DataCollectionAttribute(Types::String),
+     AifCollectionTypeAttribute('_value', Types::String),
+     AifCollectionTypeAttribute('return', Types::String)]
+    public List parmSerialNumbers(List _value = serialNumbers)
+    {
+        serialNumbers = _value;
+        return serialNumbers;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

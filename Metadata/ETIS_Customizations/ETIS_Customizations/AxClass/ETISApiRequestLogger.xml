@@ -1,0 +1,525 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISApiRequestLogger</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Writes the calls of the custom APIs to ETISApiRequestLog and finds earlier calls with the same key.
+/// </summary>
+/// <remarks>
+/// Every write goes through its own UserConnection, so the log row is kept when the API transaction
+/// is rolled back. Logging never throws: a failure to log is swallowed and leaves nothing in the infolog.
+/// Usage: construct, set the keys, start(request), run the API, finish(...).
+/// </remarks>
+public final class ETISApiRequestLogger
+{
+    /// A call with the same key that started less than this many seconds ago and has not finished counts as in progress.
+    public const int InProgressSeconds = 120;
+
+    /// The services answer every call, failed or not, with HTTP 200: the outcome is in the response body.
+    public const int HttpOk = 200;
+
+    ETISApiOperation            operation;
+    ETISApiRequestId            requestId;
+    boolean                     requestIdGiven;
+    ETISApiExternalReference    externalReference;
+    ETISApiRequestId            correlationId;
+    DataAreaId                  legalEntity;
+    ETISStoreCode               storeCode;
+    int                         retryCount;
+    ETISApiDirection            direction;
+    int64                       durationMs;
+
+    RefRecId                    logRecId;
+    utcdatetime                 requestDateTime;
+    str                         requestPayload;
+    System.Diagnostics.Stopwatch stopwatch;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>new</Name>
+				<Source><![CDATA[
+    protected void new()
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates a logger for one call.
+    /// </summary>
+    /// <param name = "_operation">The API called.</param>
+    /// <returns>The logger.</returns>
+    public static ETISApiRequestLogger construct(ETISApiOperation _operation)
+    {
+        ETISApiRequestLogger logger = new ETISApiRequestLogger();
+        logger.parmOperation(_operation);
+        logger.parmLegalEntity(curExt());
+        return logger;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmOperation</Name>
+				<Source><![CDATA[
+    public ETISApiOperation parmOperation(ETISApiOperation _operation = operation)
+    {
+        operation = _operation;
+        return operation;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRequestId</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The request key sent by the caller. When none is sent, start() generates one.
+    /// </summary>
+    public ETISApiRequestId parmRequestId(ETISApiRequestId _requestId = requestId)
+    {
+        if (!prmIsDefault(_requestId))
+        {
+            requestId      = strLRTrim(_requestId);
+            requestIdGiven = requestId != '';
+        }
+        return requestId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmExternalReference</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The Magento reference: the Magento order number or the Magento customer ID.
+    /// </summary>
+    public ETISApiExternalReference parmExternalReference(ETISApiExternalReference _externalReference = externalReference)
+    {
+        externalReference = strLRTrim(_externalReference);
+        return externalReference;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCorrelationId</Name>
+				<Source><![CDATA[
+    public ETISApiRequestId parmCorrelationId(ETISApiRequestId _correlationId = correlationId)
+    {
+        correlationId = strLRTrim(_correlationId);
+        return correlationId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLegalEntity</Name>
+				<Source><![CDATA[
+    public DataAreaId parmLegalEntity(DataAreaId _legalEntity = legalEntity)
+    {
+        legalEntity = strLwr(_legalEntity);
+        return legalEntity;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStoreCode</Name>
+				<Source><![CDATA[
+    public ETISStoreCode parmStoreCode(ETISStoreCode _storeCode = storeCode)
+    {
+        storeCode = strLRTrim(_storeCode);
+        return storeCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRetryCount</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// How many times the same request was received before this one.
+    /// </summary>
+    public int parmRetryCount(int _retryCount = retryCount)
+    {
+        retryCount = _retryCount;
+        return retryCount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>logRecId</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The record ID of the log row of this call; 0 when it could not be written.
+    /// </summary>
+    public RefRecId logRecId()
+    {
+        return logRecId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>requestIdGiven</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether the caller sent the request key (rather than it being generated).
+    /// </summary>
+    public boolean requestIdGiven()
+    {
+        return requestIdGiven;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>start</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Writes the log row of the call with status Received.
+    /// </summary>
+    /// <param name = "_request">The request contract; it is stored as JSON.</param>
+    public void start(Object _request)
+    {
+        requestDateTime = DateTimeUtil::utcNow();
+
+        try
+        {
+            stopwatch = System.Diagnostics.Stopwatch::StartNew();
+        }
+        catch
+        {
+            stopwatch = null;
+        }
+
+        if (!requestId)
+        {
+            requestId = strRem(guid2Str(newGuid()), '{}');
+            requestIdGiven = false;
+        }
+
+        requestPayload = ETISApiRequestLogger::toJson(_request);
+
+        this.write(ETISApiLogStatus::Received, '', 0, '', '', 0);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>finish</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Writes the outcome of the call to its log row.
+    /// </summary>
+    /// <param name = "_status">Success, Existing or Error.</param>
+    /// <param name = "_createdRecordId">The customer account or the sales order number.</param>
+    /// <param name = "_recordRecId">The record ID of the customer or the sales order.</param>
+    /// <param name = "_response">The response contract; it is stored as JSON.</param>
+    /// <param name = "_errorMessage">The error text, when the call failed.</param>
+    /// <param name = "_httpStatus">The HTTP status of the answer.</param>
+    public void finish(ETISApiLogStatus _status, str _createdRecordId, RefRecId _recordRecId, Object _response, str _errorMessage, int _httpStatus = HttpOk)
+    {
+        this.write(_status, _createdRecordId, _recordRecId, ETISApiRequestLogger::toJson(_response), _errorMessage, _httpStatus);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>logOutbound</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Writes one complete log row for a call D365 made to Magento (Direction = Outbound); never throws.
+    /// </summary>
+    /// <param name = "_operation">The notification sent.</param>
+    /// <param name = "_externalReference">The Magento order number.</param>
+    /// <param name = "_recordId">The sales order number.</param>
+    /// <param name = "_recordRecId">The record ID of the sales order.</param>
+    /// <param name = "_correlationId">The record ID of the queue row.</param>
+    /// <param name = "_requestPayload">The JSON sent.</param>
+    /// <param name = "_result">The outcome of the call.</param>
+    /// <param name = "_retryCount">How many attempts were made before this one.</param>
+    /// <returns>The record ID of the log row; 0 when it could not be written.</returns>
+    public static RefRecId logOutbound(ETISApiOperation _operation, str _externalReference, str _recordId, RefRecId _recordRecId,
+        str _correlationId, str _requestPayload, ETISMagentoHttpResult _result, int _retryCount)
+    {
+        ETISApiRequestLogger logger = ETISApiRequestLogger::construct(_operation);
+
+        logger.direction = ETISApiDirection::Outbound;
+        logger.parmExternalReference(_externalReference);
+        logger.parmCorrelationId(_correlationId);
+        logger.parmRetryCount(_retryCount);
+        logger.requestId       = strRem(guid2Str(newGuid()), '{}');
+        logger.requestDateTime = _result.parmRequestDateTime() ? _result.parmRequestDateTime() : DateTimeUtil::utcNow();
+        logger.requestPayload  = _requestPayload;
+        logger.durationMs      = _result.parmDurationMs();
+
+        logger.write(_result.isSuccess() ? ETISApiLogStatus::Success : ETISApiLogStatus::Error,
+            _recordId, _recordRecId, _result.parmBody(), _result.errorText(), _result.parmHttpStatus());
+
+        return logger.logRecId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>write</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Inserts or updates the log row on a separate connection; never throws.
+    /// </summary>
+    private void write(ETISApiLogStatus _status, str _createdRecordId, RefRecId _recordRecId, str _responsePayload, str _errorMessage, int _httpStatus)
+    {
+        UserConnection      connection;
+        ETISApiRequestLog   log;
+        int                 infologStart = infologLine();
+        boolean             finished = _status != ETISApiLogStatus::Received;
+
+        try
+        {
+            connection = new UserConnection();
+            log.setConnection(connection);
+
+            connection.ttsbegin();
+
+            if (logRecId)
+            {
+                select forupdate firstonly log
+                    where log.RecId == logRecId;
+            }
+
+            log.RequestId         = requestId;
+            log.ApiOperation      = operation;
+            log.ExternalReference = externalReference;
+            log.CorrelationId     = correlationId;
+            log.LegalEntity       = legalEntity;
+            log.StoreCode         = storeCode;
+            log.RequestPayload    = requestPayload;
+            log.RequestDateTime   = requestDateTime;
+            log.CallingUser       = curUserId();
+            log.ClientId          = ETISApiRequestLogger::clientId();
+            log.Status            = _status;
+            log.RetryCount        = retryCount;
+            log.Direction         = direction;
+
+            if (finished)
+            {
+                log.CreatedRecordId  = _createdRecordId;
+                log.RecordRefRecId   = _recordRecId;
+                log.ResponsePayload  = _responsePayload;
+                log.ErrorMessage     = _errorMessage;
+                log.HttpStatus       = _httpStatus;
+                log.ResponseDateTime = DateTimeUtil::utcNow();
+                if (stopwatch)
+                {
+                    log.DurationMs = stopwatch.get_ElapsedMilliseconds();
+                }
+                else if (durationMs)
+                {
+                    log.DurationMs = durationMs;
+                }
+            }
+
+            if (log.RecId)
+            {
+                log.update();
+            }
+            else
+            {
+                log.insert();
+            }
+
+            connection.ttscommit();
+
+            logRecId = log.RecId;
+        }
+        catch (Exception::CLRError)
+        {
+            ETISApiRequestLogger::abort(connection);
+        }
+        catch
+        {
+            ETISApiRequestLogger::abort(connection);
+        }
+        finally
+        {
+            if (connection)
+            {
+                connection.finalize();
+            }
+        }
+
+        // Logging must not change what the caller sees.
+        if (infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>abort</Name>
+				<Source><![CDATA[
+    private static void abort(UserConnection _connection)
+    {
+        try
+        {
+            if (_connection)
+            {
+                _connection.ttsabort();
+            }
+        }
+        catch
+        {
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findPrevious</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the last successful call of the same API, in the same company, with the same request key
+    /// (when the caller sent one) or the same Magento reference.
+    /// </summary>
+    /// <returns>The log row, or an empty buffer.</returns>
+    public ETISApiRequestLog findPrevious()
+    {
+        ETISApiRequestLog log;
+
+        if (!requestIdGiven && !externalReference)
+        {
+            return log;
+        }
+
+        select firstonly log
+            order by RequestDateTime desc, RecId desc
+            where log.ApiOperation == operation
+               && log.LegalEntity  == legalEntity
+               && (log.Status == ETISApiLogStatus::Success || log.Status == ETISApiLogStatus::Existing)
+               && log.RecId != logRecId
+               && log.CreatedRecordId != ''
+               && ((requestIdGiven && log.RequestId == requestId)
+                || (externalReference != '' && log.ExternalReference == externalReference));
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isInProgress</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether an earlier call with the same key started a short while ago and has not finished yet.
+    /// </summary>
+    /// <returns>true if such a call is still running; otherwise, false.</returns>
+    public boolean isInProgress()
+    {
+        ETISApiRequestLog log;
+
+        if (!requestIdGiven && !externalReference)
+        {
+            return false;
+        }
+
+        utcdatetime since = DateTimeUtil::addSeconds(requestDateTime ? requestDateTime : DateTimeUtil::utcNow(), -InProgressSeconds);
+
+        select firstonly RecId from log
+            where log.ApiOperation == operation
+               && log.LegalEntity  == legalEntity
+               && log.Status       == ETISApiLogStatus::Received
+               && log.RequestDateTime >= since
+               && (!logRecId || log.RecId < logRecId)
+               && ((requestIdGiven && log.RequestId == requestId)
+                || (externalReference != '' && log.ExternalReference == externalReference));
+
+        return log.RecId != 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>toJson</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Serializes a data contract to JSON; returns an empty string when it cannot.
+    /// </summary>
+    public static str toJson(Object _object)
+    {
+        str json;
+
+        if (_object)
+        {
+            try
+            {
+                json = FormJsonSerializer::serializeClass(_object);
+            }
+            catch (Exception::CLRError)
+            {
+                json = '';
+            }
+            catch
+            {
+                json = '';
+            }
+        }
+
+        return json;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>clientId</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The Microsoft Entra application (client) ID of the caller, when the call came with an OAuth token.
+    /// </summary>
+    private static str clientId()
+    {
+        str id;
+
+        try
+        {
+            System.Security.Claims.ClaimsPrincipal principal = System.Security.Claims.ClaimsPrincipal::get_Current();
+            if (principal)
+            {
+                System.Security.Claims.Claim claim = principal.FindFirst('appid');
+                if (!claim)
+                {
+                    claim = principal.FindFirst('azp');
+                }
+                if (claim)
+                {
+                    id = claim.get_Value();
+                }
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            id = '';
+        }
+        catch
+        {
+            id = '';
+        }
+
+        return subStr(id, 1, 100);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

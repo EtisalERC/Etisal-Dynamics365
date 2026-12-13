@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxFormExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>EcoResProductDetailsExtended.ETIS_Customizations</Name>
+	<ControlModifications />
+	<Controls>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISProductModelDetailsExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>InventTable_ETISProductModel</Name>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISProductModel</DataField>
+				<DataSource>InventTable</DataSource>
+			</FormControl>
+			<Parent>GeneralIdentification</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>InventTable_Product_DisplayProductNumber</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISProductModelGridExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>InventTable_ETISProductModelGrid</Name>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISProductModel</DataField>
+				<DataSource>InventTable</DataSource>
+			</FormControl>
+			<Parent>HeaderGrid</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>EcoResProduct_SearchNameGrid</PreviousSibling>
+		</AxFormExtensionControl>
+	</Controls>
+	<DataSourceModifications />
+	<DataSourceReferences />
+	<DataSources />
+	<Parts />
+	<PropertyModifications />
+</AxFormExtension>

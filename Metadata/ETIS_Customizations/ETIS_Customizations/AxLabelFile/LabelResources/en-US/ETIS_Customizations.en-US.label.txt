@@ -1,0 +1,200 @@
+ETISProductModel=Model
+ ;Free-text model of a released product
+ETISProductModelHelp=The model of the product.
+ ;Help text for the released product Model field
+ETISStoreCode=Store code
+ ;Magento store identifier mapped to a warehouse
+ETISStoreCodeHelp=The external (Magento) store identifier that is mapped to the warehouse.
+ ;Help text for the store code
+ETISStoreMapping=Store mapping
+ ;Store mapping table, form and menu item
+ETISStoreMappingDev=Default values per warehouse, used by the Magento sales order integration.
+ ;Developer documentation of the store mapping table
+ETISStoreMappingActive=Active
+ ;Whether the store mapping is in use
+ETISStoreMappingName=Store name
+ ;Name of the store
+ETISStoreMappingLocation=Default location
+ ;Default warehouse location of the store
+ETISStoreMappingDefaults=Defaults
+ ;Field group caption
+ETISStoreMappingLocationInvalid=Location %1 does not exist in warehouse %2.
+ ;%1 is the location, %2 is the warehouse
+ETISStoreMappingMaintain=Maintain store mapping
+ ;Security privilege and duty
+ETISStoreMappingMaintainDesc=Create, update and delete the default values per warehouse in store mapping.
+ ;Security description
+ETISStoreMappingView=View store mapping
+ ;Security privilege
+ETISStoreMappingViewDesc=View the default values per warehouse in store mapping.
+ ;Security description
+ETISMagentoPaymentMethod=Magento payment method
+ ;Payment method code sent by Magento
+ETISMagentoPaymentMethodHelp=The payment method code that Magento sends with the order.
+ ;Help text for the Magento payment method
+ETISPaymentMethodMapping=Payment method mapping
+ ;Payment method mapping table, form and menu item
+ETISPaymentMethodMappingDev=Payment journal and bank account per Magento payment method, used by the Magento sales order integration.
+ ;Developer documentation of the payment method mapping table
+ETISPaymentMethodMappingAutoPost=Post payment
+ ;Whether the payment journal is posted automatically
+ETISPaymentMethodMappingAutoPostHelp=Post the payment journal when the order is created. Otherwise the journal is left for review.
+ ;Help text
+ETISPaymentMethodMappingPayment=Payment
+ ;Field group caption
+ETISPaymentMethodMappingJournalInvalid=Journal name %1 is not a customer payment journal.
+ ;%1 is the journal name
+ETISPaymentMethodMappingMaintain=Maintain payment method mapping
+ ;Security privilege and duty
+ETISPaymentMethodMappingMaintainDesc=Create, update and delete the payment journal and bank account per Magento payment method.
+ ;Security description
+ETISPaymentMethodMappingView=View payment method mapping
+ ;Security privilege
+ETISPaymentMethodMappingViewDesc=View the payment journal and bank account per Magento payment method.
+ ;Security description
+ETISApiCallingUser=Calling user
+ ;User the API call ran as
+ETISApiClientId=Client ID
+ ;Microsoft Entra application ID of the caller
+ETISApiClientIdHelp=The Microsoft Entra application (client) ID that called the API, when it is known.
+ ;Help text
+ETISApiCorrelationId=Correlation ID
+ ;Caller reference linking several calls
+ETISApiCorrelationIdHelp=Reference sent by the caller to link several calls, for example the calls of one Magento checkout.
+ ;Help text
+ETISApiDurationMs=Duration (ms)
+ ;How long the call took, in milliseconds
+ETISApiDurationMsHelp=How long the call took, in milliseconds.
+ ;Help text
+ETISApiErrorMessage=Error message
+ ;Error text of a failed API call
+ETISApiExternalReference=Magento reference
+ ;Magento order number or Magento customer ID
+ETISApiExternalReferenceHelp=The Magento order number (sales orders) or the Magento customer ID (customers) sent with the call.
+ ;Help text
+ETISApiHttpStatus=HTTP status
+ ;HTTP status code of the answer
+ETISApiHttpStatusHelp=The HTTP status code returned to the caller. The services return 200 and put the outcome in the response.
+ ;Help text
+ETISApiLogStatus=Status
+ ;Outcome of an API call
+ETISApiLogStatusHelp=The outcome of the call.
+ ;Help text
+ETISApiLogStatusReceived=Received
+ ;The call was received and has not finished
+ETISApiLogStatusSuccess=Success
+ ;The call created a record
+ETISApiLogStatusExisting=Existing
+ ;The call returned an existing record and created nothing
+ETISApiLogStatusError=Error
+ ;The call failed
+ETISApiOperation=API
+ ;Which API was called
+ETISApiOperationHelp=The API that was called.
+ ;Help text
+ETISApiOperationCustomer=Customer find or create
+ ;Customer API
+ETISApiOperationSalesOrder=Sales order create
+ ;Sales order API
+ETISApiRecordId=Record
+ ;Customer account or sales order number created or returned
+ETISApiRecordIdHelp=The customer account or the sales order created or returned by the call.
+ ;Help text
+ETISApiRecordRefRecId=Record ID
+ ;Record ID of the customer or sales order
+ETISApiRequestDateTime=Request time
+ ;When the call was received
+ETISApiRequestId=Request ID
+ ;Request key of the call
+ETISApiRequestIdHelp=The request key sent by the caller, or a generated one when none was sent. A request key already processed is not processed again.
+ ;Help text
+ETISApiRequestLog=API request log
+ ;Table, form and menu item
+ETISApiRequestLogDev=One row per call of the customer and sales order APIs, with the request, the response and the outcome.
+ ;Developer documentation
+ETISApiRequestLogCleanup=Clean up API request log
+ ;Periodic task
+ETISApiRequestLogCleanupDesc=Delete old rows of the API request log.
+ ;Security description
+ETISApiRequestLogCleanupHelp=Deletes the API request log rows older than the retention period. Failed calls are kept longer.
+ ;Help text
+ETISApiRequestLogCleanupDone=%1 API request log rows deleted, %2 of them failed calls.
+ ;%1 total rows deleted, %2 error rows deleted
+ETISApiRequestLogGroupRequest=Request
+ ;Field group
+ETISApiRequestLogGroupResult=Result
+ ;Field group
+ETISApiRequestLogGroupTiming=Timing
+ ;Field group
+ETISApiRequestLogKeepErrorsDays=Keep failed calls (days)
+ ;Parameter
+ETISApiRequestLogKeepErrorsDaysHelp=Failed calls are kept for this many days, or for the retention period when it is longer.
+ ;Help text
+ETISApiRequestLogKeepErrorsInvalid=Keep failed calls cannot be negative.
+ ;Validation message
+ETISApiRequestLogMaintain=Maintain API request log
+ ;Security duty
+ETISApiRequestLogMaintainDesc=View the API request log and clean it up.
+ ;Security description
+ETISApiRequestLogNoRecord=This call did not create or return a record.
+ ;Message of the Open record button
+ETISApiRequestLogOpenRecord=Open record
+ ;Button that opens the customer or sales order
+ETISApiRequestLogOpenRecordHelp=Open the customer or the sales order created or returned by the call.
+ ;Help text
+ETISApiRequestLogRecordGone=Record %1 no longer exists in company %2.
+ ;%1 record, %2 company
+ETISApiRequestLogRetentionDays=Retention (days)
+ ;Parameter
+ETISApiRequestLogRetentionDaysHelp=Log rows older than this many days are deleted.
+ ;Help text
+ETISApiRequestLogRetentionInvalid=Retention must be at least one day.
+ ;Validation message
+ETISApiRequestLogView=View API request log
+ ;Security privilege
+ETISApiRequestLogViewDesc=View the calls of the customer and sales order APIs.
+ ;Security description
+ETISApiRequestPayload=Request
+ ;Request JSON
+ETISApiResponseDateTime=Response time
+ ;When the call finished
+ETISApiResponsePayload=Response
+ ;Response JSON
+ETISApiRetryCount=Repeat count
+ ;How many times the request was received before
+ETISApiRetryCountHelp=How many times the same request was received before this call.
+ ;Help text
+ETISMagentoOrderNumber=Magento order number
+ ;Magento order number on the sales order
+ETISMagentoOrderNumberHelp=The Magento order number sent with the order. The same number is not accepted twice.
+ ;Help text
+ETISIntegrations=Etisal integrations
+ ;Main menu module for the Magento integration screens
+ETISIntegrationsInquiries=Inquiries
+ ;Submenu
+ETISIntegrationsPeriodic=Periodic tasks
+ ;Submenu
+ETISIntegrationsSetup=Setup
+ ;Submenu
+ETISIntegrationAdmin=Etisal integration administrator
+ ;Security role
+ETISIntegrationAdminDesc=Sets up the Magento integration (store mapping, payment method mapping) and reviews and cleans up the API request log.
+ ;Security role description
+ETISCourier=Couriers
+ ;Courier setup table, form and menu item
+ETISCourierDev=Couriers (shipping companies) that deliver sales orders to customers.
+ ;Developer documentation
+ETISCourierCode=Courier
+ ;Courier code on the sales order
+ETISCourierCodeHelp=The courier (shipping company) that delivers the order to the customer.
+ ;Help text
+ETISCourierName=Name
+ ;Courier name
+ETISCourierMaintain=Maintain couriers
+ ;Security privilege and duty
+ETISCourierMaintainDesc=Create, update and delete couriers.
+ ;Security description
+ETISCourierView=View couriers
+ ;Security privilege
+ETISCourierViewDesc=View couriers.
+ ;Security description

@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoOutboundSendService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Sends the queued Magento notifications of the current company.
+/// </summary>
+/// <remarks>
+/// Takes the Pending and Failed rows that are due (NextAttemptDateTime has passed) and have attempts left
+/// (Attempts below MaxRetries). Each row is sent outside any transaction: a 2xx answer marks it Sent; any other
+/// outcome marks it Failed and moves NextAttemptDateTime by RetryDelayMinutes, doubled at each attempt
+/// (at most one day). Every attempt is written to the API request log.
+/// </remarks>
+public class ETISMagentoOutboundSendService extends SysOperationServiceBase
+{
+    public const int MaxDelayMinutes = 1440;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>send</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends the notifications that are due.
+    /// </summary>
+    public void send()
+    {
+        ETISMagentoOutboundParameters   parameters = ETISMagentoOutboundParameters::find();
+        ETISMagentoOutboundQueue        queue;
+        ETISMagentoHttpSender           sender;
+        List                            recIds = new List(Types::Int64);
+        ListEnumerator                  enumerator;
+        utcdatetime                     now = DateTimeUtil::utcNow();
+        int                             sent, failed;
+
+        if (!parameters.Enabled)
+        {
+            info(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundNotEnabled", curExt()));
+            return;
+        }
+
+        if (!parameters.PickConfirmEndpointUrl)
+        {
+            warning("@ETISMagentoOutbound:ETISMagentoOutboundUrlRequired");
+            return;
+        }
+
+        while select RecId from queue
+            order by NextAttemptDateTime, RecId
+            where (queue.Status == ETISMagentoOutboundStatus::Pending || queue.Status == ETISMagentoOutboundStatus::Failed)
+               && queue.NextAttemptDateTime <= now
+               && queue.Attempts < parameters.MaxRetries
+        {
+            recIds.addEnd(queue.RecId);
+        }
+
+        sender = ETISMagentoHttpSender::construct(parameters);
+
+        enumerator = recIds.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            switch (this.sendOne(enumerator.current(), parameters, sender))
+            {
+                case ETISMagentoOutboundStatus::Sent:
+                    sent++;
+                    break;
+
+                case ETISMagentoOutboundStatus::Failed:
+                    failed++;
+                    break;
+            }
+        }
+
+        info(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundSendDone", sent, failed, curExt()));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendOne</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends one queued notification.
+    /// </summary>
+    /// <returns>The new status of the row; Pending when it was not sent (no longer due, or taken by another run).</returns>
+    public ETISMagentoOutboundStatus sendOne(RefRecId _recId, ETISMagentoOutboundParameters _parameters, ETISMagentoHttpSender _sender)
+    {
+        ETISMagentoOutboundQueue    queue;
+        ETISMagentoHttpResult       result;
+        str                         payload;
+        int                         attempts;
+        int                         infologStart = infologLine();
+        ETISMagentoOutboundStatus   newStatus = ETISMagentoOutboundStatus::Pending;
+
+        try
+        {
+            // 1. Take the row: count the attempt and build the JSON once.
+            ttsbegin;
+
+            select forupdate firstonly queue
+                where queue.RecId == _recId
+                   && (queue.Status == ETISMagentoOutboundStatus::Pending || queue.Status == ETISMagentoOutboundStatus::Failed)
+                   && queue.Attempts < _parameters.MaxRetries;
+
+            if (!queue.RecId)
+            {
+                ttscommit;
+                return newStatus;
+            }
+
+            if (!queue.Payload)
+            {
+                queue.Payload = ETISMagentoPickNotify::buildPayload(queue);
+            }
+
+            queue.Attempts++;
+            queue.NextAttemptDateTime = this.nextAttempt(_parameters, queue.Attempts);
+            queue.update();
+
+            payload  = queue.Payload;
+            attempts = queue.Attempts;
+
+            ttscommit;
+        }
+        catch
+        {
+            // The JSON could not be built (for example the order was deleted).
+            str error = ETISMagentoHttpSender::infologText(infologStart);
+            this.markFailed(_recId, _parameters, error, 0);
+            ETISApiRequestLogger::logOutbound(ETISApiOperation::MagentoOrderPicked, queue.MagentoOrderNumber, queue.SalesId,
+                queue.SalesTableRecId, int642Str(_recId), '', ETISMagentoOutboundSendService::errorResult(error), queue.Attempts);
+            return ETISMagentoOutboundStatus::Failed;
+        }
+
+        // 2. Send, outside any transaction.
+        result = _sender.post(_parameters.PickConfirmEndpointUrl, payload);
+
+        ETISApiRequestLogger::logOutbound(ETISApiOperation::MagentoOrderPicked, queue.MagentoOrderNumber, queue.SalesId,
+            queue.SalesTableRecId, int642Str(_recId), payload, result, attempts - 1);
+
+        // 3. Write the outcome.
+        if (result.isSuccess())
+        {
+            ttsbegin;
+            queue = ETISMagentoOutboundQueue::find(_recId, true);
+            if (queue.RecId)
+            {
+                queue.Status         = ETISMagentoOutboundStatus::Sent;
+                queue.SentDateTime   = DateTimeUtil::utcNow();
+                queue.LastHttpStatus = result.parmHttpStatus();
+                queue.LastError      = '';
+                queue.update();
+            }
+            ttscommit;
+
+            newStatus = ETISMagentoOutboundStatus::Sent;
+        }
+        else
+        {
+            this.markFailed(_recId, _parameters, result.errorText(), result.parmHttpStatus());
+            newStatus = ETISMagentoOutboundStatus::Failed;
+        }
+
+        return newStatus;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>markFailed</Name>
+				<Source><![CDATA[
+    private void markFailed(RefRecId _recId, ETISMagentoOutboundParameters _parameters, str _error, int _httpStatus)
+    {
+        ETISMagentoOutboundQueue queue;
+
+        try
+        {
+            ttsbegin;
+            queue = ETISMagentoOutboundQueue::find(_recId, true);
+            if (queue.RecId && queue.Status != ETISMagentoOutboundStatus::Cancelled)
+            {
+                if (queue.Status == ETISMagentoOutboundStatus::Pending && !queue.Attempts)
+                {
+                    queue.Attempts = 1;
+                }
+                queue.Status              = ETISMagentoOutboundStatus::Failed;
+                queue.LastError           = _error;
+                queue.LastHttpStatus      = _httpStatus;
+                queue.NextAttemptDateTime = this.nextAttempt(_parameters, queue.Attempts);
+                queue.update();
+            }
+            ttscommit;
+        }
+        catch
+        {
+            // Keep going with the other rows; this one stays as it is and is tried again later.
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>nextAttempt</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// When to try again after the given number of attempts: the retry delay, doubled at each attempt, at most one day.
+    /// </summary>
+    public utcdatetime nextAttempt(ETISMagentoOutboundParameters _parameters, int _attempts)
+    {
+        real minutes = max(_parameters.RetryDelayMinutes, 1) * power(2, max(_attempts - 1, 0));
+
+        minutes = min(minutes, ETISMagentoOutboundSendService::MaxDelayMinutes);
+
+        return DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), real2int(minutes));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>errorResult</Name>
+				<Source><![CDATA[
+    private static ETISMagentoHttpResult errorResult(str _error)
+    {
+        ETISMagentoHttpResult result = new ETISMagentoHttpResult();
+        result.parmRequestDateTime(DateTimeUtil::utcNow());
+        result.parmErrorMessage(_error ? _error : "@ETISMagentoOutbound:ETISMagentoOutboundUnknownError");
+        return result;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

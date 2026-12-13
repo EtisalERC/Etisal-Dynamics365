@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCustomerFindOrCreateRequest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Request of the customer find-or-create service (ETISCustomerService.findOrCreateCustomer).
+/// Only Phone is always required. The other fields are used when the customer has to be created.
+/// </summary>
+[DataContractAttribute]
+public final class ETISCustomerFindOrCreateRequest
+{
+    str     phone;
+    str     company;
+    str     partyType;
+    str     name;
+    str     firstName;
+    str     middleName;
+    str     lastName;
+    str     nameAlias;
+    str     email;
+    str     customerGroup;
+    str     currency;
+    str     languageId;
+    str     street;
+    str     city;
+    str     state;
+    str     zipCode;
+    str     countryRegionId;
+    str     salesTaxGroup;
+    str     paymentTerms;
+    boolean isMobilePhone;
+    str     requestId;
+    str     correlationId;
+    str     magentoCustomerId;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmPhone</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Phone')]
+    public str parmPhone(str _value = phone)
+    {
+        phone = _value;
+        return phone;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCompany</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Company')]
+    public str parmCompany(str _value = company)
+    {
+        company = _value;
+        return company;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPartyType</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PartyType')]
+    public str parmPartyType(str _value = partyType)
+    {
+        partyType = _value;
+        return partyType;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmName</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Name')]
+    public str parmName(str _value = name)
+    {
+        name = _value;
+        return name;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmFirstName</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('FirstName')]
+    public str parmFirstName(str _value = firstName)
+    {
+        firstName = _value;
+        return firstName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMiddleName</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('MiddleName')]
+    public str parmMiddleName(str _value = middleName)
+    {
+        middleName = _value;
+        return middleName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLastName</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('LastName')]
+    public str parmLastName(str _value = lastName)
+    {
+        lastName = _value;
+        return lastName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmNameAlias</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SearchName')]
+    public str parmNameAlias(str _value = nameAlias)
+    {
+        nameAlias = _value;
+        return nameAlias;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmEmail</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Email')]
+    public str parmEmail(str _value = email)
+    {
+        email = _value;
+        return email;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCustomerGroup</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CustomerGroup')]
+    public str parmCustomerGroup(str _value = customerGroup)
+    {
+        customerGroup = _value;
+        return customerGroup;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCurrency</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Currency')]
+    public str parmCurrency(str _value = currency)
+    {
+        currency = _value;
+        return currency;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLanguageId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('LanguageId')]
+    public str parmLanguageId(str _value = languageId)
+    {
+        languageId = _value;
+        return languageId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStreet</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Street')]
+    public str parmStreet(str _value = street)
+    {
+        street = _value;
+        return street;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCity</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('City')]
+    public str parmCity(str _value = city)
+    {
+        city = _value;
+        return city;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmState</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('State')]
+    public str parmState(str _value = state)
+    {
+        state = _value;
+        return state;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmZipCode</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('ZipCode')]
+    public str parmZipCode(str _value = zipCode)
+    {
+        zipCode = _value;
+        return zipCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCountryRegionId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CountryRegionId')]
+    public str parmCountryRegionId(str _value = countryRegionId)
+    {
+        countryRegionId = _value;
+        return countryRegionId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesTaxGroup</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SalesTaxGroup')]
+    public str parmSalesTaxGroup(str _value = salesTaxGroup)
+    {
+        salesTaxGroup = _value;
+        return salesTaxGroup;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPaymentTerms</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PaymentTerms')]
+    public str parmPaymentTerms(str _value = paymentTerms)
+    {
+        paymentTerms = _value;
+        return paymentTerms;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmIsMobilePhone</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('IsMobilePhone')]
+    public boolean parmIsMobilePhone(boolean _value = isMobilePhone)
+    {
+        isMobilePhone = _value;
+        return isMobilePhone;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRequestId</Name>
+				<Source><![CDATA[
+    /// <summary>Optional request key. A repeat of a request key already processed returns the same customer.</summary>
+    [DataMemberAttribute('RequestId')]
+    public str parmRequestId(str _value = requestId)
+    {
+        requestId = _value;
+        return requestId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCorrelationId</Name>
+				<Source><![CDATA[
+    /// <summary>Optional caller reference that links calls of one Magento checkout, stored in the API request log.</summary>
+    [DataMemberAttribute('CorrelationId')]
+    public str parmCorrelationId(str _value = correlationId)
+    {
+        correlationId = _value;
+        return correlationId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMagentoCustomerId</Name>
+				<Source><![CDATA[
+    /// <summary>Optional Magento customer ID. A repeat returns the customer already returned for it.</summary>
+    [DataMemberAttribute('MagentoCustomerId')]
+    public str parmMagentoCustomerId(str _value = magentoCustomerId)
+    {
+        magentoCustomerId = _value;
+        return magentoCustomerId;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCustomerServiceTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests of ETISCustomerService. They commit, as a real service call does: the create tests leave test customers (name API Test Customer / Ahmed Hassan) in company erc.
+/// </summary>
+[SysTestTarget(classStr(ETISCustomerService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISCustomerServiceTest extends SysTestCase
+{
+    public const str TestCompany = 'erc';
+    public const str OutputFolder = @'C:\Temp\ETISCustomerServiceTest';
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>writeJson</Name>
+				<Source><![CDATA[
+    public static void writeJson(str _fileName, Object _contract)
+    {
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllText(System.IO.Path::Combine(OutputFolder, _fileName), FormJsonSerializer::serializeClass(_contract));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>unusedPhone</Name>
+				<Source><![CDATA[
+    public static str unusedPhone()
+    {
+        RandomGenerate random = RandomGenerate::construct();
+        str phone;
+
+        do
+        {
+            phone = '0109' + strRFix(int2Str(random.randomInt(0, 9999999)), 7, '0');
+        }
+        while (ETISCustomerService::findCustomersByPhone(phone).elements());
+
+        return phone;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testPhoneCore</Name>
+				<Source><![CDATA[
+    public void testPhoneCore()
+    {
+        this.assertEquals('1012345678', ETISCustomerService::phoneCore('01012345678'));
+        this.assertEquals('1012345678', ETISCustomerService::phoneCore('+20 101 234 5678'));
+        this.assertEquals('1012345678', ETISCustomerService::phoneCore('00201012345678'));
+        this.assertEquals('1012345678', ETISCustomerService::phoneCore('(010) 1234-5678'));
+        this.assertEquals('225551234', ETISCustomerService::phoneCore('02 2555 1234'));
+        this.assertEquals('225551234', ETISCustomerService::phoneCore('+20225551234'));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testFindExistingCustomer</Name>
+				<Source><![CDATA[
+    public void testFindExistingCustomer()
+    {
+        CustTable                   custTable;
+        DirPartyLocation            partyLocation;
+        LogisticsElectronicAddress  electronicAddress;
+
+        select firstonly Locator from electronicAddress
+            order by Locator
+            where electronicAddress.Type    == LogisticsElectronicAddressMethodType::Phone
+               && electronicAddress.Locator like '01?????????'
+            join TableId from partyLocation
+                where partyLocation.Location == electronicAddress.Location
+            join AccountNum from custTable
+                where custTable.Party == partyLocation.Party;
+
+        this.assertNotEqual('', custTable.AccountNum, 'No customer with a phone in this company.');
+
+        // Same number, sent in international format with separators.
+        str internationalPhone = '+20 ' + subStr(electronicAddress.Locator, 2, 3) + ' ' + subStr(electronicAddress.Locator, 5, 3) + ' ' + subStr(electronicAddress.Locator, 8, 4);
+
+        ETISCustomerFindOrCreateRequest request = new ETISCustomerFindOrCreateRequest();
+        request.parmCompany(TestCompany);
+        request.parmPhone(internationalPhone);
+        request.parmName('Should not be created');
+
+        ETISCustomerFindOrCreateResponse response = new ETISCustomerService().findOrCreateCustomer(request);
+        ETISCustomerServiceTest::writeJson('1-found.request.json', request);
+        ETISCustomerServiceTest::writeJson('1-found.response.json', response);
+
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals(ETISCustomerService::StatusFound, response.parmStatus());
+        this.assertFalse(response.parmIsNewCustomer());
+        this.assertTrue(ETISCustomerService::findCustomersByPhone(electronicAddress.Locator).in(response.parmCustomerAccount()));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCreateThenFindCustomer</Name>
+				<Source><![CDATA[
+    public void testCreateThenFindCustomer()
+    {
+        str phone = ETISCustomerServiceTest::unusedPhone();
+
+        ETISCustomerFindOrCreateRequest request = new ETISCustomerFindOrCreateRequest();
+        request.parmCompany(TestCompany);
+        request.parmPhone(phone);
+        request.parmName('API Test Customer');
+        request.parmEmail('api.test@example.com');
+        request.parmStreet('10 Tahrir Street');
+        request.parmCity('Cairo');
+
+        ETISCustomerFindOrCreateResponse created = new ETISCustomerService().findOrCreateCustomer(request);
+        ETISCustomerServiceTest::writeJson('2-created.request.json', request);
+        ETISCustomerServiceTest::writeJson('2-created.response.json', created);
+
+        this.assertTrue(created.parmSuccess(), created.parmMessage());
+        this.assertEquals(ETISCustomerService::StatusCreated, created.parmStatus());
+        this.assertTrue(created.parmIsNewCustomer());
+        this.assertNotEqual('', created.parmCustomerAccount());
+
+        CustTable custTable = CustTable::find(created.parmCustomerAccount());
+        this.assertEquals(ETISCustomerService::DefaultCustomerGroup, custTable.CustGroup);
+        this.assertEquals(Ledger::accountingCurrency(), custTable.Currency);
+        this.assertEquals(ETISCustomerService::DefaultSalesTaxGroup, custTable.TaxGroup);
+        this.assertEquals(NoYes::Yes, custTable.InclTax);
+        this.assertEquals('API Test Customer', custTable.name());
+        this.assertEquals(phone, custTable.phone());
+        this.assertEquals('api.test@example.com', custTable.email());
+
+        // Calling again with the same number in another format returns the new customer.
+        ETISCustomerFindOrCreateRequest again = new ETISCustomerFindOrCreateRequest();
+        again.parmCompany(TestCompany);
+        again.parmPhone('+20' + subStr(phone, 2, 10));
+        ETISCustomerFindOrCreateResponse found = new ETISCustomerService().findOrCreateCustomer(again);
+
+        this.assertEquals(ETISCustomerService::StatusFound, found.parmStatus());
+        this.assertEquals(created.parmCustomerAccount(), found.parmCustomerAccount());
+        this.assertEquals(1, found.parmMatchCount());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCreatePersonCustomer</Name>
+				<Source><![CDATA[
+    public void testCreatePersonCustomer()
+    {
+        ETISCustomerFindOrCreateRequest request = new ETISCustomerFindOrCreateRequest();
+        request.parmCompany(TestCompany);
+        request.parmPhone(ETISCustomerServiceTest::unusedPhone());
+        request.parmFirstName('Ahmed');
+        request.parmLastName('Hassan');
+
+        ETISCustomerFindOrCreateResponse created = new ETISCustomerService().findOrCreateCustomer(request);
+        ETISCustomerServiceTest::writeJson('3-person.response.json', created);
+
+        this.assertTrue(created.parmSuccess(), created.parmMessage());
+        this.assertEquals(ETISCustomerService::PartyTypePerson, created.parmPartyType());
+        this.assertEquals('Ahmed Hassan', created.parmName());
+        this.assertEquals(ETISCustomerService::DefaultSalesTaxGroup, CustTable::find(created.parmCustomerAccount()).TaxGroup);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

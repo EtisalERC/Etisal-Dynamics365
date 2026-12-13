@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderShippingTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests of the courier and the shipping address of the sales order API, in company erc.
+/// Commits, as real calls do: leaves sales orders, a delivery address of the customer and demo couriers.
+/// Results go to C:\Temp\ETISSalesOrderShippingTest.
+/// </summary>
+[SysTestTarget(classStr(ETISSalesOrderService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISSalesOrderShippingTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISSalesOrderShippingTest';
+    public const str Customer = 'B2C-86136';
+    public const str Store = 'E-Comm';
+    public const str Item = '5301AQDK';
+    public const str Courier = 'ARAMEX';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>seedCouriers</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Demo couriers, created only when the company has none.
+    /// </summary>
+    private static void seedCouriers()
+    {
+        ETISCourier etisCourier;
+
+        select firstonly RecId from etisCourier;
+        if (etisCourier.RecId)
+        {
+            return;
+        }
+
+        ttsbegin;
+        etisCourier.clear();
+        etisCourier.initValue();
+        etisCourier.CourierCode = 'ARAMEX';
+        etisCourier.Name = 'Aramex (demo)';
+        etisCourier.insert();
+
+        etisCourier.clear();
+        etisCourier.initValue();
+        etisCourier.CourierCode = 'BOSTA';
+        etisCourier.Name = 'Bosta (demo)';
+        etisCourier.insert();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>order</Name>
+				<Source><![CDATA[
+    private static ETISSalesOrderCreateContract order(str _magentoNo, str _courier, ETISSalesOrderShippingAddressContract _shipTo)
+    {
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+        request.parmCompany('erc');
+        request.parmCustomerAccount(Customer);
+        request.parmStoreCode(Store);
+        request.parmMagentoOrderNumber(_magentoNo);
+        request.parmCourierCode(_courier);
+        request.parmShippingAddress(_shipTo);
+        request.parmLines(new List(Types::Class));
+
+        ETISSalesOrderLineContract line = new ETISSalesOrderLineContract();
+        line.parmItemId(Item);
+        line.parmQuantity(1);
+        line.parmSalesPrice(1000);
+        request.parmLines().addEnd(line);
+
+        return request;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>partyAddressCount</Name>
+				<Source><![CDATA[
+    private static int partyAddressCount()
+    {
+        DirPartyLocation partyLocation;
+        LogisticsLocation location;
+
+        select count(RecId) from partyLocation
+            where partyLocation.Party == CustTable::find(Customer).Party
+            exists join location
+                where location.RecId == partyLocation.Location
+                   && location.IsPostalAddress == NoYes::Yes;
+
+        return any2Int(partyLocation.RecId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCourierAndAddress</Name>
+				<Source><![CDATA[
+    public void testCourierAndAddress()
+    {
+        str report;
+        SalesTable salesTable;
+        SalesLine salesLine;
+
+        ETISSalesOrderShippingTest::seedCouriers();
+
+        str stamp = strRem(strRem(strRem(DateTimeUtil::toStr(DateTimeUtil::utcNow()), '-'), ':'), 'T');
+
+        ETISSalesOrderShippingAddressContract shipTo = new ETISSalesOrderShippingAddressContract();
+        shipTo.parmRecipientName('Test Recipient');
+        shipTo.parmStreet('15 Test Street ' + stamp);
+        shipTo.parmBuildingNumber('15');
+        shipTo.parmDistrict('Nasr City');
+        shipTo.parmCity('Cairo');
+        shipTo.parmRecipientPhone('01011112222');
+        shipTo.parmDescription('Home');
+
+        int addressesBefore = ETISSalesOrderShippingTest::partyAddressCount();
+
+        // The default delivery address before any Magento address is added.
+        SalesTable expected;
+        expected.CustAccount = Customer;
+        expected.initFromCustTable();
+
+        // 1. Courier and a new address.
+        ETISSalesOrderCreateResponse so1 = new ETISSalesOrderService().createSalesOrder(
+            ETISSalesOrderShippingTest::order('MAG-SHIP-' + stamp + '-1', Courier, shipTo));
+        report += 'Order 1: ' + FormJsonSerializer::serializeClass(so1) + '\r\n';
+        this.assertTrue(so1.parmSuccess(), so1.parmMessage());
+
+        salesTable = SalesTable::find(so1.parmSalesId());
+        this.assertEquals(Courier, salesTable.ETISCourierCode);
+        this.assertEquals('Test Recipient', salesTable.DeliveryName);
+        LogisticsPostalAddress address = LogisticsPostalAddress::findRecId(salesTable.DeliveryPostalAddress);
+        this.assertEquals('15 Test Street ' + stamp, address.Street);
+        this.assertEquals('Nasr City', address.DistrictName);
+        this.assertEquals('EGY', address.CountryRegionId);
+        this.assertEquals(addressesBefore + 1, ETISSalesOrderShippingTest::partyAddressCount(), 'The address was not added to the customer');
+
+        select firstonly salesLine where salesLine.SalesId == salesTable.SalesId;
+        this.assertEquals(salesTable.DeliveryPostalAddress, salesLine.DeliveryPostalAddress, 'The line does not have the header address');
+
+        LogisticsLocation contactLocation;
+        LogisticsElectronicAddress phone;
+        select firstonly phone
+            where phone.Locator == '01011112222'
+            exists join contactLocation
+                where contactLocation.RecId == phone.Location
+                   && contactLocation.ParentLocation == address.Location;
+        this.assertTrue(phone.RecId != 0, 'The recipient phone is not on the address');
+
+        // 2. Same address again: reused.
+        ETISSalesOrderCreateResponse so2 = new ETISSalesOrderService().createSalesOrder(
+            ETISSalesOrderShippingTest::order('MAG-SHIP-' + stamp + '-2', 'BOSTA', shipTo));
+        report += 'Order 2: ' + FormJsonSerializer::serializeClass(so2) + '\r\n';
+        this.assertTrue(so2.parmSuccess(), so2.parmMessage());
+        this.assertEquals(salesTable.DeliveryPostalAddress, SalesTable::find(so2.parmSalesId()).DeliveryPostalAddress, 'The address was not reused');
+        this.assertEquals(addressesBefore + 1, ETISSalesOrderShippingTest::partyAddressCount(), 'The address was created twice');
+
+        // 3. No courier, no address: the customer's default address, as before.
+        ETISSalesOrderCreateResponse so3 = new ETISSalesOrderService().createSalesOrder(
+            ETISSalesOrderShippingTest::order('MAG-SHIP-' + stamp + '-3', '', null));
+        report += 'Order 3: ' + FormJsonSerializer::serializeClass(so3) + '\r\n';
+        this.assertTrue(so3.parmSuccess(), so3.parmMessage());
+        salesTable = SalesTable::find(so3.parmSalesId());
+        this.assertEquals('', salesTable.ETISCourierCode);
+        this.assertEquals(expected.DeliveryPostalAddress, salesTable.DeliveryPostalAddress);
+
+        // 4. Unknown courier: error, nothing created.
+        SalesTable counter;
+        select count(RecId) from counter;
+        int64 ordersBefore = counter.RecId;
+
+        ETISSalesOrderCreateResponse so4 = new ETISSalesOrderService().createSalesOrder(
+            ETISSalesOrderShippingTest::order('MAG-SHIP-' + stamp + '-4', 'NO-SUCH-COURIER', shipTo));
+        report += 'Order 4: ' + FormJsonSerializer::serializeClass(so4) + '\r\n';
+        this.assertFalse(so4.parmSuccess());
+        this.assertTrue(strScan(so4.parmMessage(), 'NO-SUCH-COURIER', 1, 1000) > 0, so4.parmMessage());
+
+        select count(RecId) from counter;
+        this.assertEquals(ordersBefore, counter.RecId, 'The failed call left an order');
+
+        ETISApiRequestLog log;
+        str badRef = 'MAG-SHIP-' + stamp + '-4';
+        select firstonly log order by RecId desc where log.ExternalReference == badRef;
+        this.assertEquals(ETISApiLogStatus::Error, log.Status);
+
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllText(System.IO.Path::Combine(OutputFolder, 'result.txt'), report);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

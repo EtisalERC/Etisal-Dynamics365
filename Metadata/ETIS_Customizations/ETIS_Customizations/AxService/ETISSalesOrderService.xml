@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxService xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderService</Name>
+	<Class>ETISSalesOrderService</Class>
+	<Description>Create sales orders, with an optional customer payment.</Description>
+	<ExternalName>ETISSalesOrderService</ExternalName>
+	<ServiceOperations>
+		<AxServiceOperation>
+			<Name>createSalesOrder</Name>
+			<Method>createSalesOrder</Method>
+		</AxServiceOperation>
+	</ServiceOperations>
+</AxService>

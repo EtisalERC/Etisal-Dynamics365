@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoOutboundSendController</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Sends the queued Magento notifications ("Send Magento notifications"), at once or in batch. Recommended: a batch job recurring every 5 minutes in each company that sends notifications.
+/// </summary>
+public class ETISMagentoOutboundSendController extends SysOperationServiceController
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISMagentoOutboundSendController construct()
+    {
+        ETISMagentoOutboundSendController controller = new ETISMagentoOutboundSendController(
+            classStr(ETISMagentoOutboundSendService),
+            methodStr(ETISMagentoOutboundSendService, send),
+            SysOperationExecutionMode::Synchronous);
+
+        controller.parmDialogCaption("@ETISMagentoOutbound:ETISMagentoOutboundSend");
+
+        return controller;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISMagentoOutboundSendController::construct().startOperation();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultCaption</Name>
+				<Source><![CDATA[
+    public ClassDescription defaultCaption()
+    {
+        return "@ETISMagentoOutbound:ETISMagentoOutboundSend";
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>canGoBatch</Name>
+				<Source><![CDATA[
+    public boolean canGoBatch()
+    {
+        return true;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,436 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISApiRequestLog</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// One row per call of the custom APIs (customer find-or-create, sales order create):
+/// the request and response JSON, the outcome and the record created.
+/// </summary>
+/// <remarks>
+/// Rows are written by <c>ETISApiRequestLogger</c> on a separate connection, so they are kept
+/// when the API transaction is rolled back. The table is shared by all companies; LegalEntity
+/// holds the company of the call.
+/// </remarks>
+public class ETISApiRequestLog extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds a log row.
+    /// </summary>
+    /// <param name = "_recId">The record ID of the row.</param>
+    /// <param name = "_forUpdate">true to select the row for update.</param>
+    /// <returns>The row, or an empty buffer.</returns>
+    public static ETISApiRequestLog find(RefRecId _recId, boolean _forUpdate = false)
+    {
+        ETISApiRequestLog log;
+
+        log.selectForUpdate(_forUpdate);
+
+        if (_recId)
+        {
+            select firstonly log
+                where log.RecId == _recId;
+        }
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openCreatedRecord</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Opens the customer or the sales order that the call created or returned.
+    /// </summary>
+    public void openCreatedRecord()
+    {
+        Args            args = new Args();
+        MenuFunction    menuFunction;
+        CustTable       custTable;
+        SalesTable      salesTable;
+
+        if (!this.CreatedRecordId)
+        {
+            throw error("@ETIS_Customizations:ETISApiRequestLogNoRecord");
+        }
+
+        changecompany(this.LegalEntity ? this.LegalEntity : curExt())
+        {
+            switch (this.ApiOperation)
+            {
+                case ETISApiOperation::CustomerFindOrCreate:
+                    custTable = CustTable::find(this.CreatedRecordId);
+                    if (!custTable.RecId)
+                    {
+                        throw error(strFmt("@ETIS_Customizations:ETISApiRequestLogRecordGone", this.CreatedRecordId, this.LegalEntity));
+                    }
+                    args.record(custTable);
+                    menuFunction = new MenuFunction(menuItemDisplayStr(CustTable), MenuItemType::Display);
+                    break;
+
+                case ETISApiOperation::SalesOrderCreate, ETISApiOperation::MagentoOrderPicked:
+                    salesTable = SalesTable::find(this.CreatedRecordId);
+                    if (!salesTable.RecId)
+                    {
+                        throw error(strFmt("@ETIS_Customizations:ETISApiRequestLogRecordGone", this.CreatedRecordId, this.LegalEntity));
+                    }
+                    args.record(salesTable);
+                    menuFunction = new MenuFunction(menuItemDisplayStr(SalesTable), MenuItemType::Display);
+                    break;
+            }
+
+            if (menuFunction)
+            {
+                menuFunction.run(args);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETIS_Customizations:ETISApiRequestLogDev</DeveloperDocumentation>
+	<FormRef>ETISApiRequestLog</FormRef>
+	<Label>@ETIS_Customizations:ETISApiRequestLog</Label>
+	<TableGroup>Transaction</TableGroup>
+	<TitleField1>RequestId</TitleField1>
+	<TitleField2>ExternalReference</TitleField2>
+	<ClusteredIndex>DateStatusIdx</ClusteredIndex>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<SaveDataPerCompany>No</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>Direction</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>RequestDateTime</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ApiOperation</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Status</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ExternalReference</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CreatedRecordId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>LegalEntity</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>RequestId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ApiOperation</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ExternalReference</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Status</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Request</Name>
+			<Label>@ETIS_Customizations:ETISApiRequestLogGroupRequest</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>Direction</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>RequestId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ApiOperation</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ExternalReference</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CorrelationId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>LegalEntity</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>StoreCode</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CallingUser</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ClientId</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Result</Name>
+			<Label>@ETIS_Customizations:ETISApiRequestLogGroupResult</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>Status</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CreatedRecordId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>HttpStatus</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>RetryCount</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Timing</Name>
+			<Label>@ETIS_Customizations:ETISApiRequestLogGroupTiming</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>RequestDateTime</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ResponseDateTime</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>DurationMs</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>RequestId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISApiRequestId</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ApiOperation</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISApiOperation</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ExternalReference</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISApiExternalReference</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CorrelationId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISApiRequestId</ExtendedDataType>
+			<HelpText>@ETIS_Customizations:ETISApiCorrelationIdHelp</HelpText>
+			<Label>@ETIS_Customizations:ETISApiCorrelationId</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>LegalEntity</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CompanyId</ExtendedDataType>
+			<Label>@SYS16939</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>StoreCode</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISStoreCode</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>Status</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISApiLogStatus</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CreatedRecordId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISApiRecordId</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt64">
+			<Name>RecordRefRecId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>RefRecId</ExtendedDataType>
+			<Label>@ETIS_Customizations:ETISApiRecordRefRecId</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ErrorMessage</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Notes</ExtendedDataType>
+			<Label>@ETIS_Customizations:ETISApiErrorMessage</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>HttpStatus</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<HelpText>@ETIS_Customizations:ETISApiHttpStatusHelp</HelpText>
+			<Label>@ETIS_Customizations:ETISApiHttpStatus</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>RequestPayload</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Notes</ExtendedDataType>
+			<Label>@ETIS_Customizations:ETISApiRequestPayload</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ResponsePayload</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Notes</ExtendedDataType>
+			<Label>@ETIS_Customizations:ETISApiResponsePayload</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>RequestDateTime</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<Label>@ETIS_Customizations:ETISApiRequestDateTime</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>ResponseDateTime</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<Label>@ETIS_Customizations:ETISApiResponseDateTime</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt64">
+			<Name>DurationMs</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<HelpText>@ETIS_Customizations:ETISApiDurationMsHelp</HelpText>
+			<Label>@ETIS_Customizations:ETISApiDurationMs</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CallingUser</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>UserId</ExtendedDataType>
+			<Label>@ETIS_Customizations:ETISApiCallingUser</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ClientId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISApiClientId</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>RetryCount</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<HelpText>@ETIS_Customizations:ETISApiRetryCountHelp</HelpText>
+			<Label>@ETIS_Customizations:ETISApiRetryCount</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>Direction</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>System Metadata</AssetClassification>
+			<EnumType>ETISApiDirection</EnumType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>RequestIdx</Name>
+			<AllowDuplicates>Yes</AllowDuplicates>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>RequestId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+		<AxTableIndex>
+			<Name>ExtRefIdx</Name>
+			<AllowDuplicates>Yes</AllowDuplicates>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>ApiOperation</DataField>
+				</AxTableIndexField>
+				<AxTableIndexField>
+					<DataField>ExternalReference</DataField>
+				</AxTableIndexField>
+				<AxTableIndexField>
+					<DataField>LegalEntity</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+		<AxTableIndex>
+			<Name>DateStatusIdx</Name>
+			<AllowDuplicates>Yes</AllowDuplicates>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>RequestDateTime</DataField>
+				</AxTableIndexField>
+				<AxTableIndexField>
+					<DataField>Status</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

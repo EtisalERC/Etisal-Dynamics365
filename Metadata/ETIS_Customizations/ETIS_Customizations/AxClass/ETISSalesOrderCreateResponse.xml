@@ -1,0 +1,477 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderCreateResponse</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Response of the sales order service (ETISSalesOrderService.createSalesOrder).
+/// </summary>
+[DataContractAttribute]
+public final class ETISSalesOrderCreateResponse
+{
+    boolean success;
+    str status;
+    str message;
+    str salesId;
+    str company;
+    str customerAccount;
+    str customerName;
+    str currencyCode;
+    str salesStatus;
+    str documentStatus;
+    str deliveryDate;
+    str site;
+    str warehouse;
+    str storeCode;
+    str customerReference;
+    str purchaseOrder;
+    str financialDimensions;
+    real linesAmount;
+    real discountAmount;
+    real taxAmount;
+    real orderTotal;
+    boolean pricesIncludeTax;
+    int lineCount;
+    List lines;
+    ETISSalesOrderInvoiceResponse invoice;
+    ETISSalesOrderPaymentResponse payment;
+    str requestId;
+    boolean isDuplicate;
+    str magentoOrderNumber;
+    str courierCode;
+    str deliveryName;
+    str deliveryAddress;
+    int64 deliveryPostalAddressRecId;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>new</Name>
+				<Source><![CDATA[
+    protected void new()
+    {
+        lines = new List(Types::Class);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISSalesOrderCreateResponse construct()
+    {
+        return new ETISSalesOrderCreateResponse();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSuccess</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Success')]
+    public boolean parmSuccess(boolean _value = success)
+    {
+        success = _value;
+        return success;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStatus</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Status')]
+    public str parmStatus(str _value = status)
+    {
+        status = _value;
+        return status;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMessage</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Message')]
+    public str parmMessage(str _value = message)
+    {
+        message = _value;
+        return message;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SalesId')]
+    public str parmSalesId(str _value = salesId)
+    {
+        salesId = _value;
+        return salesId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCompany</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Company')]
+    public str parmCompany(str _value = company)
+    {
+        company = _value;
+        return company;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCustomerAccount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CustomerAccount')]
+    public str parmCustomerAccount(str _value = customerAccount)
+    {
+        customerAccount = _value;
+        return customerAccount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCustomerName</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CustomerName')]
+    public str parmCustomerName(str _value = customerName)
+    {
+        customerName = _value;
+        return customerName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCurrencyCode</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CurrencyCode')]
+    public str parmCurrencyCode(str _value = currencyCode)
+    {
+        currencyCode = _value;
+        return currencyCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesStatus</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SalesStatus')]
+    public str parmSalesStatus(str _value = salesStatus)
+    {
+        salesStatus = _value;
+        return salesStatus;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDocumentStatus</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('DocumentStatus')]
+    public str parmDocumentStatus(str _value = documentStatus)
+    {
+        documentStatus = _value;
+        return documentStatus;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDeliveryDate</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('DeliveryDate')]
+    public str parmDeliveryDate(str _value = deliveryDate)
+    {
+        deliveryDate = _value;
+        return deliveryDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSite</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Site')]
+    public str parmSite(str _value = site)
+    {
+        site = _value;
+        return site;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmWarehouse</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Warehouse')]
+    public str parmWarehouse(str _value = warehouse)
+    {
+        warehouse = _value;
+        return warehouse;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStoreCode</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('StoreCode')]
+    public str parmStoreCode(str _value = storeCode)
+    {
+        storeCode = _value;
+        return storeCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCustomerReference</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CustomerReference')]
+    public str parmCustomerReference(str _value = customerReference)
+    {
+        customerReference = _value;
+        return customerReference;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPurchaseOrder</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PurchaseOrder')]
+    public str parmPurchaseOrder(str _value = purchaseOrder)
+    {
+        purchaseOrder = _value;
+        return purchaseOrder;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmFinancialDimensions</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('FinancialDimensions')]
+    public str parmFinancialDimensions(str _value = financialDimensions)
+    {
+        financialDimensions = _value;
+        return financialDimensions;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLinesAmount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('LinesAmount')]
+    public real parmLinesAmount(real _value = linesAmount)
+    {
+        linesAmount = _value;
+        return linesAmount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDiscountAmount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('DiscountAmount')]
+    public real parmDiscountAmount(real _value = discountAmount)
+    {
+        discountAmount = _value;
+        return discountAmount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmTaxAmount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('TaxAmount')]
+    public real parmTaxAmount(real _value = taxAmount)
+    {
+        taxAmount = _value;
+        return taxAmount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmOrderTotal</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('OrderTotal')]
+    public real parmOrderTotal(real _value = orderTotal)
+    {
+        orderTotal = _value;
+        return orderTotal;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPricesIncludeTax</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PricesIncludeTax')]
+    public boolean parmPricesIncludeTax(boolean _value = pricesIncludeTax)
+    {
+        pricesIncludeTax = _value;
+        return pricesIncludeTax;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLineCount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('LineCount')]
+    public int parmLineCount(int _value = lineCount)
+    {
+        lineCount = _value;
+        return lineCount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLines</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Lines'),
+     DataCollectionAttribute(Types::Class, classStr(ETISSalesOrderLineResponse)),
+     AifCollectionTypeAttribute('_value', Types::Class, classStr(ETISSalesOrderLineResponse)),
+     AifCollectionTypeAttribute('return', Types::Class, classStr(ETISSalesOrderLineResponse))]
+    public List parmLines(List _value = lines)
+    {
+        lines = _value;
+        return lines;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmInvoice</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Invoice')]
+    public ETISSalesOrderInvoiceResponse parmInvoice(ETISSalesOrderInvoiceResponse _value = invoice)
+    {
+        invoice = _value;
+        return invoice;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPayment</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Payment')]
+    public ETISSalesOrderPaymentResponse parmPayment(ETISSalesOrderPaymentResponse _value = payment)
+    {
+        payment = _value;
+        return payment;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRequestId</Name>
+				<Source><![CDATA[
+    /// <summary>The request key: the one sent, or the one generated when none was sent.</summary>
+    [DataMemberAttribute('RequestId')]
+    public str parmRequestId(str _value = requestId)
+    {
+        requestId = _value;
+        return requestId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmIsDuplicate</Name>
+				<Source><![CDATA[
+    /// <summary>true when the request repeats an order already created: no new order was created and the existing order is returned.</summary>
+    [DataMemberAttribute('IsDuplicate')]
+    public boolean parmIsDuplicate(boolean _value = isDuplicate)
+    {
+        isDuplicate = _value;
+        return isDuplicate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMagentoOrderNumber</Name>
+				<Source><![CDATA[
+    /// <summary>The Magento order number saved on the order.</summary>
+    [DataMemberAttribute('MagentoOrderNumber')]
+    public str parmMagentoOrderNumber(str _value = magentoOrderNumber)
+    {
+        magentoOrderNumber = _value;
+        return magentoOrderNumber;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCourierCode</Name>
+				<Source><![CDATA[
+    /// <summary>The courier on the order.</summary>
+    [DataMemberAttribute('CourierCode')]
+    public str parmCourierCode(str _value = courierCode)
+    {
+        courierCode = _value;
+        return courierCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDeliveryName</Name>
+				<Source><![CDATA[
+    /// <summary>The delivery name on the order.</summary>
+    [DataMemberAttribute('DeliveryName')]
+    public str parmDeliveryName(str _value = deliveryName)
+    {
+        deliveryName = _value;
+        return deliveryName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDeliveryAddress</Name>
+				<Source><![CDATA[
+    /// <summary>The delivery address on the order, as text.</summary>
+    [DataMemberAttribute('DeliveryAddress')]
+    public str parmDeliveryAddress(str _value = deliveryAddress)
+    {
+        deliveryAddress = _value;
+        return deliveryAddress;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDeliveryPostalAddressRecId</Name>
+				<Source><![CDATA[
+    /// <summary>The record ID of the delivery postal address.</summary>
+    [DataMemberAttribute('DeliveryPostalAddressRecId')]
+    public int64 parmDeliveryPostalAddressRecId(int64 _value = deliveryPostalAddressRecId)
+    {
+        deliveryPostalAddressRecId = _value;
+        return deliveryPostalAddressRecId;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

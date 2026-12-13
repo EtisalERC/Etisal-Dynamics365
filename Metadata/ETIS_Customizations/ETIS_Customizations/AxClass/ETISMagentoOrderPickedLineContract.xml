@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoOrderPickedLineContract</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// One sales order line of the "order picked" notification. Quantities are in the sales unit.
+/// </summary>
+[DataContractAttribute]
+public class ETISMagentoOrderPickedLineContract
+{
+    real lineNumber;
+    str inventTransId;
+    str itemId;
+    str productName;
+    real orderedQuantity;
+    real pickedQuantity;
+    str unit;
+    List serialNumbers;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmLineNumber</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('lineNumber')]
+    public real parmLineNumber(real _value = lineNumber)
+    {
+        lineNumber = _value;
+        return lineNumber;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmInventTransId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('inventTransId')]
+    public str parmInventTransId(str _value = inventTransId)
+    {
+        inventTransId = _value;
+        return inventTransId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmItemId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('itemId')]
+    public str parmItemId(str _value = itemId)
+    {
+        itemId = _value;
+        return itemId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmProductName</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('productName')]
+    public str parmProductName(str _value = productName)
+    {
+        productName = _value;
+        return productName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmOrderedQuantity</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('orderedQuantity')]
+    public real parmOrderedQuantity(real _value = orderedQuantity)
+    {
+        orderedQuantity = _value;
+        return orderedQuantity;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPickedQuantity</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('pickedQuantity')]
+    public real parmPickedQuantity(real _value = pickedQuantity)
+    {
+        pickedQuantity = _value;
+        return pickedQuantity;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmUnit</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('unit')]
+    public str parmUnit(str _value = unit)
+    {
+        unit = _value;
+        return unit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSerialNumbers</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('serialNumbers'),
+     DataCollectionAttribute(Types::String),
+     AifCollectionTypeAttribute('_value', Types::String),
+     AifCollectionTypeAttribute('return', Types::String)]
+    public List parmSerialNumbers(List _value = serialNumbers)
+    {
+        serialNumbers = _value;
+        return serialNumbers;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

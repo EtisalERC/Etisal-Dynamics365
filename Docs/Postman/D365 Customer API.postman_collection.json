@@ -1,0 +1,365 @@
+﻿{
+    "info":  {
+                 "name":  "D365 - Customer find-or-create API",
+                 "schema":  "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+                 "description":  "Tests ETISCustomerService.findOrCreateCustomer (ETIS_Customizations).\n\nSelect the environment \u0027D365 dev - Customer API\u0027, fill tenant_id, client_id and client_secret, then run the requests in order (or use Run collection).\n\nRequests 2 and 4 create real customers."
+             },
+    "auth":  {
+                 "bearer":  [
+                                {
+                                    "key":  "token",
+                                    "type":  "string",
+                                    "value":  "{{access_token}}"
+                                }
+                            ],
+                 "type":  "bearer"
+             },
+    "event":  [
+                  {
+                      "script":  {
+                                     "exec":  [
+                                                  "// Fetch a client-credentials token automatically when missing or expired.",
+                                                  "if (pm.info.requestName.startsWith(\u00270.\u0027)) { return; }",
+                                                  "const exp = Number(pm.environment.get(\u0027access_token_expiry\u0027) || 0);",
+                                                  "if (pm.environment.get(\u0027access_token\u0027) \u0026\u0026 Date.now() \u003c exp) { return; }",
+                                                  "pm.sendRequest({",
+                                                  "  url: \u0027https://login.microsoftonline.com/\u0027 + pm.environment.get(\u0027tenant_id\u0027) + \u0027/oauth2/v2.0/token\u0027,",
+                                                  "  method: \u0027POST\u0027,",
+                                                  "  header: { \u0027Content-Type\u0027: \u0027application/x-www-form-urlencoded\u0027 },",
+                                                  "  body: { mode: \u0027urlencoded\u0027, urlencoded: [",
+                                                  "    { key: \u0027grant_type\u0027, value: \u0027client_credentials\u0027 },",
+                                                  "    { key: \u0027client_id\u0027, value: pm.environment.get(\u0027client_id\u0027) },",
+                                                  "    { key: \u0027client_secret\u0027, value: pm.environment.get(\u0027client_secret\u0027) },",
+                                                  "    { key: \u0027scope\u0027, value: pm.environment.get(\u0027resource_url\u0027) + \u0027/.default\u0027 } ] }",
+                                                  "}, (err, res) =\u003e {",
+                                                  "  if (err || res.code !== 200) { console.error(\u0027Token request failed\u0027, err || res.text()); return; }",
+                                                  "  const t = res.json();",
+                                                  "  pm.environment.set(\u0027access_token\u0027, t.access_token);",
+                                                  "  pm.environment.set(\u0027access_token_expiry\u0027, Date.now() + (t.expires_in - 60) * 1000);",
+                                                  "});"
+                                              ],
+                                     "type":  "text/javascript"
+                                 },
+                      "listen":  "prerequest"
+                  }
+              ],
+    "item":  [
+                 {
+                     "request":  {
+                                     "body":  {
+                                                  "urlencoded":  [
+                                                                     {
+                                                                         "key":  "grant_type",
+                                                                         "value":  "client_credentials"
+                                                                     },
+                                                                     {
+                                                                         "key":  "client_id",
+                                                                         "value":  "{{client_id}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "client_secret",
+                                                                         "value":  "{{client_secret}}"
+                                                                     },
+                                                                     {
+                                                                         "key":  "scope",
+                                                                         "value":  "{{resource_url}}/.default"
+                                                                     }
+                                                                 ],
+                                                  "mode":  "urlencoded"
+                                              },
+                                     "description":  "Client credentials token from Microsoft Entra ID. Saves it to {{access_token}}. The other requests also fetch a token automatically when needed.",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/x-www-form-urlencoded"
+                                                    }
+                                                ],
+                                     "method":  "POST",
+                                     "auth":  {
+                                                  "type":  "noauth"
+                                              },
+                                     "url":  "https://login.microsoftonline.com/{{tenant_id}}/oauth2/v2.0/token"
+                                 },
+                     "name":  "0. Get access token",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027Token received\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const t = pm.response.json();",
+                                                                   "pm.environment.set(\u0027access_token\u0027, t.access_token);",
+                                                                   "pm.environment.set(\u0027access_token_expiry\u0027, Date.now() + (t.expires_in - 60) * 1000);"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ]
+                 },
+                 {
+                     "request":  {
+                                     "body":  {
+                                                  "raw":  "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"Phone\": \"+20 100 000 0001\"\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "method":  "POST",
+                                     "url":  "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+                                     "description":  "Phone of an existing customer, sent in international format. Expect Status = Found.",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ]
+                                 },
+                     "name":  "1. Find existing customer (phone in +20 format)",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Customer found\u0027, () =\u003e { pm.expect(r.Success).to.eql(true); pm.expect(r.Status).to.eql(\u0027Found\u0027); pm.expect(r.IsNewCustomer).to.eql(false); pm.expect(r.CustomerAccount).to.not.be.empty; });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ]
+                 },
+                 {
+                     "request":  {
+                                     "body":  {
+                                                  "raw":  "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"Phone\": \"{{new_phone}}\",\n    \"Name\": \"Postman Test Customer\",\n    \"SearchName\": \"POSTMAN\",\n    \"Email\": \"postman.test@example.com\",\n    \"CustomerGroup\": \"CUST-B2C\",\n    \"Currency\": \"EGP\",\n    \"Street\": \"10 Tahrir Street\",\n    \"City\": \"Cairo\",\n    \"CountryRegionId\": \"EGY\"\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "method":  "POST",
+                                     "url":  "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+                                     "description":  "A pre-request script generates a random unused-looking mobile number in {{new_phone}}. Expect Status = Created. NOTE: this creates a real customer.",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ]
+                                 },
+                     "name":  "2. Create customer (new phone)",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Customer created\u0027, () =\u003e { pm.expect(r.Success).to.eql(true); pm.expect(r.Status).to.eql(\u0027Created\u0027); pm.expect(r.IsNewCustomer).to.eql(true); pm.expect(r.CustomerAccount).to.not.be.empty; });",
+                                                                   "if (r.CustomerAccount) { pm.environment.set(\u0027created_account\u0027, r.CustomerAccount); }"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   },
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "// Random Egyptian mobile number 0109xxxxxxx for the create test.",
+                                                                   "const n = Math.floor(Math.random() * 10000000).toString().padStart(7, \u00270\u0027);",
+                                                                   "pm.environment.set(\u0027new_phone\u0027, \u00270109\u0027 + n);"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "prerequest"
+                                   }
+                               ]
+                 },
+                 {
+                     "request":  {
+                                     "body":  {
+                                                  "raw":  "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"Phone\": \"+20{{new_phone_core}}\",\n    \"Name\": \"Should not be created again\"\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "method":  "POST",
+                                     "url":  "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+                                     "description":  "Sends {{new_phone}} as +20... Expect Status = Found and the account created by request 2.",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ]
+                                 },
+                     "name":  "3. Call again with the same new phone (different format)",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Same customer found\u0027, () =\u003e { pm.expect(r.Status).to.eql(\u0027Found\u0027); pm.expect(r.CustomerAccount).to.eql(pm.environment.get(\u0027created_account\u0027)); });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   },
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "const p = pm.environment.get(\u0027new_phone\u0027) || \u0027\u0027;",
+                                                                   "pm.environment.set(\u0027new_phone_core\u0027, p.replace(/^0+/, \u0027\u0027));"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "prerequest"
+                                   }
+                               ]
+                 },
+                 {
+                     "request":  {
+                                     "body":  {
+                                                  "raw":  "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"Phone\": \"{{new_phone}}\",\n    \"PartyType\": \"Person\",\n    \"FirstName\": \"Ahmed\",\n    \"LastName\": \"Postman\"\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "method":  "POST",
+                                     "url":  "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+                                     "description":  "Only FirstName / LastName: the customer is created as a Person. NOTE: creates a real customer.",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ]
+                                 },
+                     "name":  "4. Create person customer",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Person created\u0027, () =\u003e { pm.expect(r.Success).to.eql(true); pm.expect(r.PartyType).to.eql(\u0027Person\u0027); });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   },
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "const n = Math.floor(Math.random() * 10000000).toString().padStart(7, \u00270\u0027);",
+                                                                   "pm.environment.set(\u0027new_phone\u0027, \u00270109\u0027 + n);"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "prerequest"
+                                   }
+                               ]
+                 },
+                 {
+                     "request":  {
+                                     "body":  {
+                                                  "raw":  "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"Phone\": \"01099999999\",\n    \"Name\": \"Bad group\",\n    \"CustomerGroup\": \"NOGROUP\"\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "method":  "POST",
+                                     "url":  "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+                                     "description":  "Expect Success = false, Status = Error. Nothing is created.",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ]
+                                 },
+                     "name":  "5. Error - unknown customer group",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Error returned\u0027, () =\u003e { pm.expect(r.Success).to.eql(false); pm.expect(r.Status).to.eql(\u0027Error\u0027); pm.expect(r.Message).to.not.be.empty; });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ]
+                 },
+                 {
+                     "request":  {
+                                     "body":  {
+                                                  "raw":  "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"Name\": \"No phone\"\n  }\n}",
+                                                  "options":  {
+                                                                  "raw":  {
+                                                                              "language":  "json"
+                                                                          }
+                                                              },
+                                                  "mode":  "raw"
+                                              },
+                                     "method":  "POST",
+                                     "url":  "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+                                     "description":  "Expect Success = false, Message = Phone is required.",
+                                     "header":  [
+                                                    {
+                                                        "key":  "Content-Type",
+                                                        "value":  "application/json"
+                                                    }
+                                                ]
+                                 },
+                     "name":  "6. Error - missing phone",
+                     "event":  [
+                                   {
+                                       "script":  {
+                                                      "exec":  [
+                                                                   "pm.test(\u0027HTTP 200\u0027, () =\u003e pm.response.to.have.status(200));",
+                                                                   "const r = pm.response.json();",
+                                                                   "console.log(r);",
+                                                                   "pm.test(\u0027Error returned\u0027, () =\u003e { pm.expect(r.Success).to.eql(false); pm.expect(r.Message).to.include(\u0027Phone\u0027); });"
+                                                               ],
+                                                      "type":  "text/javascript"
+                                                  },
+                                       "listen":  "test"
+                                   }
+                               ]
+                 },
+                 {
+                     "name":  "7. Get operation schema (GET)",
+                     "request":  {
+                                     "method":  "GET",
+                                     "url":  "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+                                     "description":  "Returns the input/output schema of the operation.",
+                                     "header":  [
+
+                                                ]
+                                 }
+                 }
+             ]
+}

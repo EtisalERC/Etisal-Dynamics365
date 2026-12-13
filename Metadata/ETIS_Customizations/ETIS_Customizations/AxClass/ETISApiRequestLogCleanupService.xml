@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISApiRequestLogCleanupService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Deletes old rows of the API request log.
+/// </summary>
+public class ETISApiRequestLogCleanupService extends SysOperationServiceBase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>cleanup</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Deletes the log rows older than the retention period. Failed calls are kept for
+    /// KeepErrorsDays, or for the retention period when that is longer.
+    /// </summary>
+    /// <param name = "_contract">The retention periods.</param>
+    public void cleanup(ETISApiRequestLogCleanupContract _contract)
+    {
+        ETISApiRequestLog log;
+
+        if (!_contract.validate())
+        {
+            throw Exception::Error;
+        }
+
+        utcdatetime now         = DateTimeUtil::utcNow();
+        utcdatetime cutoff      = DateTimeUtil::addDays(now, -_contract.parmRetentionDays());
+        utcdatetime errorCutoff = DateTimeUtil::addDays(now, -max(_contract.parmRetentionDays(), _contract.parmKeepErrorsDays()));
+
+        ttsbegin;
+
+        log.skipDataMethods(true);
+        log.skipDeleteActions(true);
+        log.skipEvents(true);
+
+        delete_from log
+            where log.RequestDateTime < cutoff
+               && log.Status != ETISApiLogStatus::Error;
+        int64 deleted = log.RowCount();
+
+        delete_from log
+            where log.RequestDateTime < errorCutoff
+               && log.Status == ETISApiLogStatus::Error;
+        int64 deletedErrors = log.RowCount();
+
+        ttscommit;
+
+        info(strFmt("@ETIS_Customizations:ETISApiRequestLogCleanupDone", deleted + deletedErrors, deletedErrors));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISApiOperation</Name>
+	<Help>@ETIS_Customizations:ETISApiOperationHelp</Help>
+	<Label>@ETIS_Customizations:ETISApiOperation</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>CustomerFindOrCreate</Name>
+			<Label>@ETIS_Customizations:ETISApiOperationCustomer</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>SalesOrderCreate</Name>
+			<Label>@ETIS_Customizations:ETISApiOperationSalesOrder</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>MagentoOrderPicked</Name>
+			<Label>@ETISMagentoOutbound:ETISApiOperationMagentoOrderPicked</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+	</EnumValues>
+	<IsExtensible>true</IsExtensible>
+</AxEnum>

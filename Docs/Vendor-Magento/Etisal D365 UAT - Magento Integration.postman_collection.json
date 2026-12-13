@@ -1,0 +1,838 @@
+{
+  "info": {
+    "_postman_id": "7a44acc7-5d6f-4619-bfb5-dc4dc8c7b6d4",
+    "name": "Etisal D365 UAT - Magento Integration",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Etisal Dynamics 365 Finance & Operations <-> Magento integration (UAT).\n\n1. Customers: find or create by phone (available in UAT).\n2. Sales orders: create with MagentoOrderNumber, courier, shipping address, payment; duplicates return Status Existing (next UAT deployment).\n3. Order picked: sample of the notification D365 sends to Magento's endpoint (Magento builds it).\n\nSetup: import with the environment 'Etisal D365 UAT - Magento Integration', fill tenant_id, client_id, client_secret (from Etisal, secure channel) and, for folder 3, magento_picked_url and magento_auth_token. Send requests one at a time; 1.1, 1.3, 2.1 and 2.3 create real UAT records.\n\nSee 'Etisal D365 - Magento Integration Guide.md' for the full contract."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Delivery date = today + 2 days.",
+          "pm.collectionVariables.set('delivery_date', new Date(Date.now() + 2 * 86400000).toISOString().substring(0, 10));",
+          "// Fetch a D365 client-credentials token automatically when missing or expired (not for the token request, the no-token test or the Magento endpoint).",
+          "const n = pm.info.requestName;",
+          "if (n.startsWith('0.') || n.includes('no token') || n.startsWith('3.')) { return; }",
+          "const exp = Number(pm.collectionVariables.get('access_token_expiry') || 0);",
+          "if (pm.collectionVariables.get('access_token') && Date.now() < exp) { return; }",
+          "pm.sendRequest({",
+          "  url: 'https://login.microsoftonline.com/' + pm.variables.get('tenant_id') + '/oauth2/v2.0/token',",
+          "  method: 'POST',",
+          "  header: { 'Content-Type': 'application/x-www-form-urlencoded' },",
+          "  body: { mode: 'urlencoded', urlencoded: [",
+          "    { key: 'grant_type', value: 'client_credentials' },",
+          "    { key: 'client_id', value: pm.variables.get('client_id') },",
+          "    { key: 'client_secret', value: pm.variables.get('client_secret') },",
+          "    { key: 'scope', value: pm.variables.get('resource_url') + '/.default' } ] }",
+          "}, (err, res) => {",
+          "  if (err || res.code !== 200) { console.error('Token request failed', err || res.text()); return; }",
+          "  const t = res.json();",
+          "  pm.collectionVariables.set('access_token', t.access_token);",
+          "  pm.collectionVariables.set('access_token_expiry', Date.now() + (t.expires_in - 60) * 1000);",
+          "});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Get access token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Token received', () => pm.response.to.have.status(200));",
+              "const t = pm.response.json();",
+              "pm.collectionVariables.set('access_token', t.access_token);",
+              "pm.collectionVariables.set('access_token_expiry', Date.now() + (t.expires_in - 60) * 1000);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": "https://login.microsoftonline.com/{{tenant_id}}/oauth2/v2.0/token",
+        "description": "OAuth 2.0 client-credentials token from Microsoft Entra ID; scope = D365 URL + /.default. Optional: the D365 requests fetch a token automatically when missing or expired (tokens last about 60 minutes).",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "key": "client_id",
+              "value": "{{client_id}}"
+            },
+            {
+              "key": "client_secret",
+              "value": "{{client_secret}}"
+            },
+            {
+              "key": "scope",
+              "value": "{{resource_url}}/.default"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "1. Customers (find or create)",
+      "description": "Customer find-or-create API. Available in UAT now, except MagentoCustomerId/RequestId/CorrelationId and Status Existing, which come with the next UAT deployment (requests 1.3 and 1.4).",
+      "item": [
+        {
+          "name": "1.1 Create customer (new phone)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Customer created', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Created'); pm.expect(r.CustomerAccount).to.not.be.empty; });",
+                  "if (r.CustomerAccount) { pm.collectionVariables.set('customer_account', r.CustomerAccount); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Random Egyptian mobile 0109xxxxxxx and Magento customer id, so the request always creates a new customer.",
+                  "const n = Math.floor(Math.random() * 10000000).toString().padStart(7, '0');",
+                  "pm.collectionVariables.set('new_phone', '0109' + n);",
+                  "pm.collectionVariables.set('new_phone_core', '109' + n);",
+                  "pm.collectionVariables.set('magento_customer_id', 'TEST-C-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+            "description": "New random phone. Expect Status = Created, IsNewCustomer = true. Saves CustomerAccount to {{customer_account}}, used by the sales order requests. Works in UAT today.\n\nCreates a real customer in UAT.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"Phone\": \"{{new_phone}}\",\n    \"Name\": \"Magento Test Customer\",\n    \"Email\": \"magento.test@example.com\",\n    \"Street\": \"10 Tahrir Street\",\n    \"City\": \"Cairo\",\n    \"CountryRegionId\": \"EGY\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "1.2 Find same customer (phone in +20 format)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Same customer found', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Found'); pm.expect(r.CustomerAccount).to.eql(pm.variables.get('customer_account')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+            "description": "Same number as 1.1 in +20 format. The phone is normalised, so expect Status = Found and the account from 1.1. Works in UAT today.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"Phone\": \"+20{{new_phone_core}}\",\n    \"Name\": \"Ignored for existing customers\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "1.3 Create customer with MagentoCustomerId",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Customer created', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Created'); pm.expect(r.CustomerAccount).to.not.be.empty; });",
+                  "if (r.CustomerAccount) { pm.collectionVariables.set('customer_account_m', r.CustomerAccount); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Random Egyptian mobile 0109xxxxxxx and Magento customer id, so the request always creates a new customer.",
+                  "const n = Math.floor(Math.random() * 10000000).toString().padStart(7, '0');",
+                  "pm.collectionVariables.set('new_phone', '0109' + n);",
+                  "pm.collectionVariables.set('new_phone_core', '109' + n);",
+                  "pm.collectionVariables.set('magento_customer_id', 'TEST-C-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+            "description": "Recommended call shape: with MagentoCustomerId (idempotency key) and CorrelationId. New random phone and id; expect Status = Created.\n\nNext UAT deployment: until then UAT may reject these two fields.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"MagentoCustomerId\": \"{{magento_customer_id}}\",\n    \"CorrelationId\": \"postman-{{$timestamp}}\",\n    \"Phone\": \"{{new_phone}}\",\n    \"Name\": \"Magento Test Customer 2\",\n    \"City\": \"Cairo\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "1.4 Repeat same MagentoCustomerId (duplicate)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Duplicate returns the same customer', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Existing'); pm.expect(r.IsDuplicate).to.eql(true); pm.expect(r.CustomerAccount).to.eql(pm.variables.get('customer_account_m')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+            "description": "Exact repeat of 1.3, as a retry would send. Expect Success = true, Status = Existing, IsDuplicate = true and the same account. Treat this as success.\n\nNext UAT deployment.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"MagentoCustomerId\": \"{{magento_customer_id}}\",\n    \"Phone\": \"{{new_phone}}\",\n    \"Name\": \"Magento Test Customer 2\",\n    \"City\": \"Cairo\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "1.5 Error - missing phone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Business error, nothing saved', () => { pm.expect(r.Success).to.eql(false); pm.expect(r.Status).to.eql('Error'); pm.expect(r.Message).to.not.be.empty; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer",
+            "description": "Expect HTTP 200 with Success = false, Status = Error. Nothing is created.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_request\": {\n    \"Company\": \"{{company}}\",\n    \"Name\": \"No phone\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Sales orders",
+      "description": "Sales order create API. NOT in UAT yet: arrives with the next UAT deployment (until then these return 404/500).\n\nRequests 2.1 and 2.3 create real orders. Run 1.1 first (or set customer_account in the environment). Prices include VAT.",
+      "item": [
+        {
+          "name": "2.1 Create order - full (courier, address, payment)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Order created', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Created'); pm.expect(r.SalesId).to.not.be.empty; });",
+                  "if (r.SalesId) pm.collectionVariables.set('sales_id', r.SalesId);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('magento_order_number', 'TEST-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "New random MagentoOrderNumber. Expect Status = Created and a SalesId, saved to {{sales_id}}. Creates a real order and an unposted payment journal.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"Company\": \"{{company}}\",\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number}}\",\n    \"CorrelationId\": \"postman-{{$timestamp}}\",\n    \"StoreCode\": \"{{store_code}}\",\n    \"DeliveryDate\": \"{{delivery_date}}\",\n    \"CustomerReference\": \"{{magento_order_number}}\",\n    \"CourierCode\": \"{{courier_code}}\",\n    \"ShippingAddress\": {\n      \"RecipientName\": \"Ahmed Ali\",\n      \"RecipientPhone\": \"01011112222\",\n      \"Street\": \"15 Abbas El Akkad St\",\n      \"BuildingNumber\": \"15\",\n      \"District\": \"Nasr City\",\n      \"City\": \"Cairo\",\n      \"CountryRegionId\": \"EGY\",\n      \"Description\": \"Home\"\n    },\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 2,\n        \"SalesPrice\": 150\n      },\n      {\n        \"ItemId\": \"{{item_2}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 250,\n        \"LineDiscount\": 10\n      }\n    ],\n    \"Payment\": {\n      \"PaymentMethod\": \"{{payment_method}}\",\n      \"Amount\": 540,\n      \"PaymentReference\": \"PAY-{{$timestamp}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.2 Repeat same MagentoOrderNumber (duplicate)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Duplicate returns the existing order', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Existing'); pm.expect(r.IsDuplicate).to.eql(true); pm.expect(r.SalesId).to.eql(pm.variables.get('sales_id')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "Same MagentoOrderNumber as 2.1, as a retry after a timeout would send. Nothing new is created. Expect Success = true, Status = Existing, IsDuplicate = true and the SalesId from 2.1. Magento treats this as success.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"Company\": \"{{company}}\",\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number}}\",\n    \"StoreCode\": \"{{store_code}}\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 2,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.3 Create order - minimal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Order created', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Created'); pm.expect(r.SalesId).to.not.be.empty; });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('magento_order_number_other', 'TEST-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "Smallest recommended order: customer, Magento number, store and one line. No courier, payment or shipping address (the customer's default address is used). Creates a real order.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"StoreCode\": \"{{store_code}}\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.4 Error - unknown courier",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Business error, nothing saved', () => { pm.expect(r.Success).to.eql(false); pm.expect(r.Status).to.eql('Error'); pm.expect(r.Message).to.not.be.empty; });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('magento_order_number_other', 'TEST-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "CourierCode not set up in D365. Expect Success = false, Status = Error. Nothing is created.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"StoreCode\": \"{{store_code}}\",\n    \"CourierCode\": \"NO-SUCH-COURIER\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.5 Error - unknown customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Business error, nothing saved', () => { pm.expect(r.Success).to.eql(false); pm.expect(r.Status).to.eql('Error'); pm.expect(r.Message).to.not.be.empty; });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('magento_order_number_other', 'TEST-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "Expect Success = false, Status = Error. Nothing is created.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"NO-SUCH\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"StoreCode\": \"{{store_code}}\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.6 Error - shipping address without city",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Business error, nothing saved', () => { pm.expect(r.Success).to.eql(false); pm.expect(r.Status).to.eql('Error'); pm.expect(r.Message).to.not.be.empty; });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('magento_order_number_other', 'TEST-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "Street and City are required when ShippingAddress is sent. Expect Success = false, Status = Error. Nothing is created.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"StoreCode\": \"{{store_code}}\",\n    \"ShippingAddress\": {\n      \"RecipientName\": \"Ahmed Ali\",\n      \"Street\": \"15 Abbas El Akkad St\"\n    },\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.7 Error - no token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401 without a token', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "No Authorization header. Expect HTTP 401. Authentication errors are HTTP errors; business errors are HTTP 200 with Success = false.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Order picked notification (Magento endpoint)",
+      "description": "Sample of the call D365 makes to MAGENTO after a packing slip is posted. Magento builds this endpoint; these requests let the Magento team test it with the exact payload.\n\nSet magento_picked_url and magento_auth_token in the environment (Bearer shown; change the auth type on the folder if you use Basic). Any 2xx = received; anything else makes D365 retry (10 min, doubling, max 5 attempts). The same packingSlipId can arrive twice and must not be processed twice.\n\nUses magento_order_number and sales_id from folder 2 when set, otherwise sample values.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{magento_auth_token}}",
+            "type": "string"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "3.1 Order picked - full shipment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Magento accepted (2xx)', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "try { console.log(pm.response.json()); } catch (e) { console.log(pm.response.text()); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('picked_datetime', new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z'));",
+                  "if (!pm.variables.get('sales_id')) pm.collectionVariables.set('sales_id', 'SO-000070');",
+                  "if (!pm.variables.get('magento_order_number')) pm.collectionVariables.set('magento_order_number', '100001234');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{magento_picked_url}}",
+            "description": "One packing slip covering the whole order (partial = false). Expect 2xx from your endpoint, ideally {\"success\": true}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"magentoOrderNumber\": \"{{magento_order_number}}\",\n  \"salesOrderId\": \"{{sales_id}}\",\n  \"event\": \"picked\",\n  \"pickedDateTime\": \"{{picked_datetime}}\",\n  \"company\": \"erc\",\n  \"site\": \"Etisal\",\n  \"warehouse\": \"E-Commerce\",\n  \"packingSlipId\": \"ERC-000007\",\n  \"deliveryDate\": \"{{delivery_date}}\",\n  \"partial\": false,\n  \"lines\": [\n    {\n      \"lineNumber\": 1,\n      \"inventTransId\": \"ERC-008265\",\n      \"itemId\": \"{{item_1}}\",\n      \"productName\": \"Example product\",\n      \"orderedQuantity\": 2,\n      \"pickedQuantity\": 2,\n      \"unit\": \"Pcs\",\n      \"serialNumbers\": [\n        \"SN0001\",\n        \"SN0002\"\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "3.2 Order picked - repeat (retry of 3.1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Magento accepted (2xx)', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "try { console.log(pm.response.json()); } catch (e) { console.log(pm.response.text()); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('picked_datetime', new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z'));",
+                  "if (!pm.variables.get('sales_id')) pm.collectionVariables.set('sales_id', 'SO-000070');",
+                  "if (!pm.variables.get('magento_order_number')) pm.collectionVariables.set('magento_order_number', '100001234');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{magento_picked_url}}",
+            "description": "Exactly the same notification again, as D365 sends on retry. Expect 2xx and no second processing (same magentoOrderNumber + packingSlipId).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"magentoOrderNumber\": \"{{magento_order_number}}\",\n  \"salesOrderId\": \"{{sales_id}}\",\n  \"event\": \"picked\",\n  \"pickedDateTime\": \"{{picked_datetime}}\",\n  \"company\": \"erc\",\n  \"site\": \"Etisal\",\n  \"warehouse\": \"E-Commerce\",\n  \"packingSlipId\": \"ERC-000007\",\n  \"deliveryDate\": \"{{delivery_date}}\",\n  \"partial\": false,\n  \"lines\": [\n    {\n      \"lineNumber\": 1,\n      \"inventTransId\": \"ERC-008265\",\n      \"itemId\": \"{{item_1}}\",\n      \"productName\": \"Example product\",\n      \"orderedQuantity\": 2,\n      \"pickedQuantity\": 2,\n      \"unit\": \"Pcs\",\n      \"serialNumbers\": [\n        \"SN0001\",\n        \"SN0002\"\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "3.3 Order picked - partial shipment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Magento accepted (2xx)', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "try { console.log(pm.response.json()); } catch (e) { console.log(pm.response.text()); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('picked_datetime', new Date().toISOString().replace(/\\.\\d{3}Z$/, 'Z'));",
+                  "if (!pm.variables.get('sales_id')) pm.collectionVariables.set('sales_id', 'SO-000070');",
+                  "if (!pm.variables.get('magento_order_number')) pm.collectionVariables.set('magento_order_number', '100001234');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{magento_picked_url}}",
+            "description": "First of two packing slips: partial = true, pickedQuantity 1 of orderedQuantity 2. The last packing slip of the order will have partial = false.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"magentoOrderNumber\": \"{{magento_order_number}}\",\n  \"salesOrderId\": \"{{sales_id}}\",\n  \"event\": \"picked\",\n  \"pickedDateTime\": \"{{picked_datetime}}\",\n  \"company\": \"erc\",\n  \"site\": \"Etisal\",\n  \"warehouse\": \"E-Commerce\",\n  \"packingSlipId\": \"ERC-000008\",\n  \"deliveryDate\": \"{{delivery_date}}\",\n  \"partial\": true,\n  \"lines\": [\n    {\n      \"lineNumber\": 1,\n      \"inventTransId\": \"ERC-008265\",\n      \"itemId\": \"{{item_1}}\",\n      \"productName\": \"Example product\",\n      \"orderedQuantity\": 2,\n      \"pickedQuantity\": 1,\n      \"unit\": \"Pcs\",\n      \"serialNumbers\": [\n        \"SN0003\"\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "access_token_expiry",
+      "value": ""
+    },
+    {
+      "key": "delivery_date",
+      "value": ""
+    },
+    {
+      "key": "new_phone",
+      "value": ""
+    },
+    {
+      "key": "new_phone_core",
+      "value": ""
+    },
+    {
+      "key": "magento_customer_id",
+      "value": ""
+    },
+    {
+      "key": "magento_order_number",
+      "value": ""
+    },
+    {
+      "key": "magento_order_number_other",
+      "value": ""
+    },
+    {
+      "key": "sales_id",
+      "value": ""
+    },
+    {
+      "key": "picked_datetime",
+      "value": ""
+    },
+    {
+      "key": "customer_account",
+      "value": ""
+    },
+    {
+      "key": "customer_account_m",
+      "value": ""
+    }
+  ]
+}

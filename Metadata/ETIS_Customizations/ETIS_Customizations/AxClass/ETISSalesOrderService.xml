@@ -1,0 +1,1374 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Custom service that creates a sales order and, when asked to, a customer payment journal for it.
+/// Exposed as /api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder.
+/// </summary>
+/// <remarks>
+/// The order and the payment are written in one transaction: when anything fails, neither is created.
+/// </remarks>
+public class ETISSalesOrderService
+{
+    /// Company used when the request does not give one.
+    public const str DefaultCompany = 'erc';
+
+    /// Currency used when the request does not give one.
+    public const str DefaultCurrency = 'EGP';
+
+    /// Payment journal name preferred when the request does not give one.
+    public const str DefaultPaymentJournalName = 'CUSTPAY';
+
+    /// Site used when neither the request, the store mapping nor the customer gives one.
+    public const str DefaultSite = 'Etisal';
+
+    /// Country of a shipping address that does not give one.
+    public const str DefaultCountry = 'EGY';
+
+    public const str PostingOptionOpen = 'Open';
+    public const str PostingOptionInvoice = 'Invoice';
+
+    public const str StatusCreated = 'Created';
+    public const str StatusExisting = 'Existing';
+    public const str StatusError = 'Error';
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>createSalesOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates a sales order.
+    /// </summary>
+    /// <param name = "_contract">The order.</param>
+    /// <returns>The created order, or the reason why it was not created.</returns>
+    public ETISSalesOrderCreateResponse createSalesOrder(ETISSalesOrderCreateContract _contract)
+    {
+        ETISSalesOrderCreateResponse response;
+        int         infologStart = infologLine();
+        DataAreaId  company = DefaultCompany;
+        RefRecId    salesTableRecId;
+
+        // Every call is logged in ETISApiRequestLog, on its own connection, before anything is created.
+        ETISApiRequestLogger logger = ETISApiRequestLogger::construct(ETISApiOperation::SalesOrderCreate);
+        if (_contract)
+        {
+            logger.parmRequestId(_contract.parmRequestId());
+            logger.parmCorrelationId(_contract.parmCorrelationId());
+            logger.parmExternalReference(_contract.parmMagentoOrderNumber());
+            logger.parmStoreCode(_contract.parmStoreCode());
+            if (strLRTrim(_contract.parmCompany()))
+            {
+                company = strLRTrim(_contract.parmCompany());
+            }
+        }
+        logger.parmLegalEntity(xDataArea::exist(company) ? xDataArea::find(company).Id : company);
+        logger.start(_contract);
+        company = DefaultCompany;
+
+        try
+        {
+            if (!_contract)
+            {
+                throw error("The request is empty: send the order in _contract.");
+            }
+
+            if (strLRTrim(_contract.parmCompany()))
+            {
+                company = strLRTrim(_contract.parmCompany());
+            }
+
+            if (!xDataArea::exist(company))
+            {
+                throw error(strFmt("Company %1 does not exist.", company));
+            }
+
+            // The company can be sent in any case.
+            company = xDataArea::find(company).Id;
+
+            changecompany(company)
+            {
+                // A Magento order number or request key already processed returns the existing order.
+                response = this.duplicateResponse(_contract, logger);
+
+                if (!response)
+                {
+                    response = this.process(_contract);
+                }
+
+                salesTableRecId = SalesTable::find(response.parmSalesId()).RecId;
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            System.Exception clrException = CLRInterop::getLastException();
+            str clrMessage = clrException ? clrException.get_Message() : '';
+            if (clrException && clrException.get_InnerException())
+            {
+                clrMessage = clrException.get_InnerException().get_Message();
+            }
+            response = ETISSalesOrderService::errorResponse(company, strLRTrim(ETISSalesOrderService::infologText(infologStart) + ' ' + clrMessage));
+        }
+        catch
+        {
+            response = ETISSalesOrderService::errorResponse(company, ETISSalesOrderService::infologText(infologStart));
+        }
+
+        // The outcome is in the response: do not leave the caught errors in the infolog.
+        if (!response.parmSuccess() && infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        response.parmRequestId(logger.parmRequestId());
+
+        ETISApiLogStatus logStatus = ETISApiLogStatus::Error;
+        if (response.parmSuccess())
+        {
+            logStatus = response.parmIsDuplicate() ? ETISApiLogStatus::Existing : ETISApiLogStatus::Success;
+        }
+
+        logger.finish(
+            logStatus,
+            response.parmSalesId(),
+            salesTableRecId,
+            response,
+            response.parmSuccess() ? '' : response.parmMessage());
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>duplicateResponse</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the order already created for the same Magento order number or request key.
+    /// </summary>
+    /// <param name = "_contract">The order.</param>
+    /// <param name = "_logger">The log of this call.</param>
+    /// <returns>The response for the existing order, or null when the order is new.</returns>
+    /// <remarks>
+    /// The Magento order number is checked against the orders themselves (field ETISMagentoOrderNumber),
+    /// so the check still works after the log has been cleaned up.
+    /// </remarks>
+    private ETISSalesOrderCreateResponse duplicateResponse(ETISSalesOrderCreateContract _contract, ETISApiRequestLogger _logger)
+    {
+        ETISSalesOrderCreateResponse response;
+        ETISMagentoOrderNumber  magentoOrderNumber = strLRTrim(_contract.parmMagentoOrderNumber());
+        SalesTable              salesTable;
+        str                     matchedOn;
+
+        ETISApiRequestLog previous = _logger.findPrevious();
+
+        if (previous.RecId)
+        {
+            salesTable = SalesTable::find(previous.CreatedRecordId);
+            if (salesTable.RecId)
+            {
+                _logger.parmRetryCount(previous.RetryCount + 1);
+                matchedOn = (magentoOrderNumber && previous.ExternalReference == magentoOrderNumber)
+                    ? strFmt("Magento order %1", magentoOrderNumber)
+                    : strFmt("request %1", _logger.parmRequestId());
+            }
+        }
+
+        if (!salesTable.RecId && magentoOrderNumber)
+        {
+            select firstonly salesTable
+                order by RecId
+                where salesTable.ETISMagentoOrderNumber == magentoOrderNumber;
+
+            if (salesTable.RecId)
+            {
+                _logger.parmRetryCount(1);
+                matchedOn = strFmt("Magento order %1", magentoOrderNumber);
+            }
+        }
+
+        if (salesTable.RecId)
+        {
+            CustInvoiceJour     custInvoiceJour;
+            LedgerJournalTable  paymentJournal;
+            LedgerJournalTrans  paymentTrans;
+
+            select firstonly custInvoiceJour
+                order by RecId desc
+                where custInvoiceJour.SalesId == salesTable.SalesId;
+
+            str paymentJournalName = strFmt("Payment for sales order %1", salesTable.SalesId);
+
+            // createPayment names the journal after the order.
+            select firstonly paymentTrans
+                order by RecId desc
+                exists join paymentJournal
+                    where paymentJournal.JournalNum == paymentTrans.JournalNum
+                       && paymentJournal.Name       == paymentJournalName;
+
+            response = this.buildResponse(
+                salesTable.SalesId,
+                previous.StoreCode ? previous.StoreCode : strLRTrim(_contract.parmStoreCode()),
+                new Map(Types::String, Types::Class),
+                custInvoiceJour,
+                paymentTrans);
+
+            response.parmStatus(StatusExisting);
+            response.parmIsDuplicate(true);
+            response.parmMessage(strFmt("Duplicate request: sales order %1 already exists for %2. No new order was created.", salesTable.SalesId, matchedOn));
+        }
+        else if (_logger.isInProgress())
+        {
+            throw error(strFmt("A request for %1 is still being processed. Try again in a few minutes.",
+                magentoOrderNumber ? strFmt("Magento order %1", magentoOrderNumber) : strFmt("request %1", _logger.parmRequestId())));
+        }
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>process</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCreateResponse process(ETISSalesOrderCreateContract _contract)
+    {
+        ETISSalesOrderCreateResponse response;
+        SalesTable          salesTable;
+        CustInvoiceJour     custInvoiceJour;
+        LedgerJournalTrans  paymentTrans;
+        Map                 serialsByLine = new Map(Types::String, Types::Class);
+
+        str postingOption = strLRTrim(_contract.parmPostingOption());
+        if (postingOption && postingOption != PostingOptionOpen && postingOption != PostingOptionInvoice)
+        {
+            throw error(strFmt("PostingOption %1 is not valid. Use %2 or %3.", postingOption, PostingOptionOpen, PostingOptionInvoice));
+        }
+
+        if (!_contract.parmLines() || !_contract.parmLines().elements())
+        {
+            throw error("At least one line is required in Lines.");
+        }
+
+        ETISStoreMapping storeMapping = this.findStoreMapping(_contract.parmStoreCode());
+
+        // The response is built before the commit: when it cannot be built, nothing is created.
+        ttsbegin;
+
+        salesTable = this.createHeader(_contract, storeMapping);
+
+        ListEnumerator enumerator = _contract.parmLines().getEnumerator();
+        int lineNo;
+        while (enumerator.moveNext())
+        {
+            lineNo++;
+            ETISSalesOrderLineContract line = enumerator.current();
+            SalesLine salesLine = this.createLine(salesTable, line, lineNo, storeMapping);
+
+            List serials = this.pickSerials(salesLine, line.parmSerialNumbers(), lineNo);
+            serialsByLine.insert(salesLine.InventTransId, serials);
+
+            if (postingOption == PostingOptionInvoice)
+            {
+                this.checkSerialsForInvoice(salesLine, serials, lineNo);
+            }
+        }
+
+        if (postingOption == PostingOptionInvoice)
+        {
+            custInvoiceJour = this.postInvoice(salesTable.SalesId);
+        }
+
+        if (_contract.parmPayment())
+        {
+            paymentTrans = this.createPayment(salesTable, _contract.parmPayment(), storeMapping, custInvoiceJour);
+        }
+
+        response = this.buildResponse(salesTable.SalesId, storeMapping.StoreCode, serialsByLine, custInvoiceJour, paymentTrans);
+
+        ttscommit;
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createHeader</Name>
+				<Source><![CDATA[
+    private SalesTable createHeader(ETISSalesOrderCreateContract _contract, ETISStoreMapping _storeMapping)
+    {
+        SalesTable salesTable;
+
+        CustAccount custAccount = strLRTrim(_contract.parmCustomerAccount());
+        if (!custAccount)
+        {
+            throw error("CustomerAccount is required.");
+        }
+
+        CustTable custTable = CustTable::find(custAccount);
+        if (!custTable.RecId)
+        {
+            throw error(strFmt("Customer %1 does not exist in company %2.", custAccount, curExt()));
+        }
+
+        if (custTable.Blocked == CustVendorBlocked::All)
+        {
+            throw error(strFmt("Customer %1 is blocked.", custAccount));
+        }
+
+        CurrencyCode currency = ETISSalesOrderService::currencyOrDefault(_contract.parmCurrencyCode(), DefaultCurrency);
+        TransDate deliveryDate = ETISSalesOrderService::isoDate(_contract.parmDeliveryDate(), 'DeliveryDate');
+
+        salesTable.SalesId = NumberSeq::newGetNum(SalesParameters::numRefSalesId()).num();
+        salesTable.initValue(SalesType::Sales);
+        salesTable.CustAccount = custTable.AccountNum;
+        salesTable.initFromCustTable();
+        salesTable.CurrencyCode = currency;
+
+        if (deliveryDate)
+        {
+            salesTable.ShippingDateRequested = deliveryDate;
+            salesTable.ReceiptDateRequested  = deliveryDate;
+        }
+
+        if (strLRTrim(_contract.parmCustomerReference()))
+        {
+            salesTable.CustomerRef = strLRTrim(_contract.parmCustomerReference());
+        }
+
+        salesTable.ETISMagentoOrderNumber = strLRTrim(_contract.parmMagentoOrderNumber());
+
+        if (strLRTrim(_contract.parmPurchaseOrder()))
+        {
+            salesTable.PurchOrderFormNum = strLRTrim(_contract.parmPurchaseOrder());
+        }
+
+        SalesPoolId salesPoolId = strLRTrim(_contract.parmSalesPoolId());
+        if (salesPoolId)
+        {
+            if (!SalesPool::exist(salesPoolId))
+            {
+                throw error(strFmt("Sales pool %1 does not exist in company %2.", salesPoolId, curExt()));
+            }
+            salesTable.SalesPoolId = salesPoolId;
+        }
+
+        // Courier: optional, but when sent it must be set up and active.
+        ETISCourierCode courierCode = strLRTrim(_contract.parmCourierCode());
+        if (courierCode)
+        {
+            ETISCourier courier = ETISCourier::find(courierCode);
+            if (!courier.RecId)
+            {
+                throw error(strFmt("Courier %1 does not exist in company %2. Set it up in Etisal integrations > Setup > Couriers.", courierCode, curExt()));
+            }
+            if (!courier.Active)
+            {
+                throw error(strFmt("Courier %1 is not active.", courierCode));
+            }
+            salesTable.ETISCourierCode = courier.CourierCode;
+        }
+
+        // Delivery address: saved as a native delivery address of the customer; the customer's default otherwise.
+        if (_contract.parmShippingAddress())
+        {
+            ETISSalesOrderShippingAddressContract shipTo = _contract.parmShippingAddress();
+            LogisticsPostalAddress postalAddress = this.deliveryAddress(custTable, shipTo);
+
+            salesTable.DeliveryPostalAddress = postalAddress.RecId;
+            salesTable.modifiedField(fieldNum(SalesTable, DeliveryPostalAddress));
+            salesTable.DeliveryPostalAddress = postalAddress.RecId;
+
+            str recipientName = strLRTrim(shipTo.parmRecipientName());
+            if (recipientName)
+            {
+                salesTable.DeliveryName = recipientName;
+            }
+        }
+
+        // Site and warehouse: the request, else the store mapping, else the customer, else the default site.
+        if (strLRTrim(_contract.parmSite()) || strLRTrim(_contract.parmWarehouse()))
+        {
+            [salesTable.InventSiteId, salesTable.InventLocationId] = ETISSalesOrderService::siteAndWarehouse(
+                _contract.parmSite(), _contract.parmWarehouse(), 'Order');
+        }
+        else if (_storeMapping.RecId)
+        {
+            salesTable.InventSiteId     = InventLocation::find(_storeMapping.InventLocationId).InventSiteId;
+            salesTable.InventLocationId = _storeMapping.InventLocationId;
+        }
+        else if (!salesTable.InventSiteId && InventSite::exist(DefaultSite))
+        {
+            salesTable.InventSiteId     = DefaultSite;
+            salesTable.InventLocationId = '';
+        }
+
+        // The store's dimension values win over the customer's.
+        salesTable.DefaultDimension = LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(
+            _storeMapping.DefaultDimension, salesTable.DefaultDimension);
+
+        if (!salesTable.validateWrite())
+        {
+            throw error("The sales order could not be validated.");
+        }
+
+        salesTable.insert();
+
+        return salesTable;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>deliveryAddress</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the customer's postal address with the same street, building number, district, city, zip code and country,
+    /// or creates it as a native delivery address of the customer (not primary: the primary address does not change).
+    /// The recipient phone is saved as contact information of the address.
+    /// </summary>
+    /// <returns>The postal address.</returns>
+    private LogisticsPostalAddress deliveryAddress(CustTable _custTable, ETISSalesOrderShippingAddressContract _shipTo)
+    {
+        LogisticsPostalAddress  postalAddress;
+        DirPartyLocation        partyLocation;
+
+        str street      = strLRTrim(_shipTo.parmStreet());
+        str building    = strLRTrim(_shipTo.parmBuildingNumber());
+        str city        = strLRTrim(_shipTo.parmCity());
+        str district    = strLRTrim(_shipTo.parmDistrict());
+        str state       = strUpr(strLRTrim(_shipTo.parmState()));
+        str zipCode     = strLRTrim(_shipTo.parmZipCode());
+        str country     = strLRTrim(_shipTo.parmCountryRegionId()) ? strUpr(strLRTrim(_shipTo.parmCountryRegionId())) : DefaultCountry;
+
+        if (!street || !city)
+        {
+            throw error("ShippingAddress: Street and City are required.");
+        }
+
+        if (!LogisticsAddressCountryRegion::exist(country))
+        {
+            throw error(strFmt("ShippingAddress: country/region %1 does not exist.", country));
+        }
+
+        if (state && !LogisticsAddressState::exist(country, state))
+        {
+            throw error(strFmt("ShippingAddress: state %1 does not exist for country/region %2.", state, country));
+        }
+
+        select firstonly postalAddress
+            order by RecId
+            where postalAddress.CountryRegionId == country
+               && postalAddress.Street          == street
+               && postalAddress.StreetNumber    == building
+               && postalAddress.City            == city
+               && postalAddress.DistrictName    == district
+               && postalAddress.ZipCode         == zipCode
+            exists join partyLocation
+                where partyLocation.Location == postalAddress.Location
+                   && partyLocation.Party    == _custTable.Party;
+
+        if (!postalAddress.RecId)
+        {
+            DirPartyPostalAddressView addressView;
+
+            addressView.Party           = _custTable.Party;
+            addressView.LocationName    = strLRTrim(_shipTo.parmDescription())
+                ? strLRTrim(_shipTo.parmDescription())
+                : (strLRTrim(_shipTo.parmRecipientName()) ? strLRTrim(_shipTo.parmRecipientName()) : "Delivery");
+            addressView.CountryRegionId = country;
+            addressView.Street          = street;
+            addressView.StreetNumber    = building;
+            addressView.City            = city;
+            addressView.DistrictName    = district;
+            addressView.State           = state;
+            addressView.ZipCode         = zipCode;
+            addressView.IsPrimary       = NoYes::No;
+
+            // No purpose (role): a Delivery address would become the default of all the customer's later orders.
+            addressView = DirParty::constructFromPartyRecId(_custTable.Party).createOrUpdatePostalAddress(addressView);
+
+            postalAddress = LogisticsPostalAddress::findByLocation(addressView.Location);
+
+            if (!postalAddress.RecId)
+            {
+                throw error("ShippingAddress: the address could not be created.");
+            }
+        }
+
+        this.addAddressPhone(postalAddress.Location, strLRTrim(_shipTo.parmRecipientPhone()));
+
+        return postalAddress;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addAddressPhone</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Adds a phone number as contact information of a postal address, unless the address already has it.
+    /// </summary>
+    private void addAddressPhone(LogisticsLocationRecId _addressLocation, str _phone)
+    {
+        LogisticsLocation           contactLocation;
+        LogisticsElectronicAddress  electronicAddress;
+
+        if (!_phone || !_addressLocation)
+        {
+            return;
+        }
+
+        select firstonly RecId from electronicAddress
+            where electronicAddress.Type    == LogisticsElectronicAddressMethodType::Phone
+               && electronicAddress.Locator == _phone
+            exists join contactLocation
+                where contactLocation.RecId          == electronicAddress.Location
+                   && contactLocation.ParentLocation == _addressLocation;
+
+        if (electronicAddress.RecId)
+        {
+            return;
+        }
+
+        contactLocation = LogisticsLocation::create("Recipient phone", NoYes::No, _addressLocation);
+
+        electronicAddress.clear();
+        electronicAddress.initValue();
+        electronicAddress.Location    = contactLocation.RecId;
+        electronicAddress.Type        = LogisticsElectronicAddressMethodType::Phone;
+        electronicAddress.Locator     = _phone;
+        electronicAddress.Description = "Recipient phone";
+        electronicAddress.IsPrimary   = NoYes::Yes;
+        electronicAddress.insert();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createLine</Name>
+				<Source><![CDATA[
+    private SalesLine createLine(SalesTable _salesTable, ETISSalesOrderLineContract _line, int _lineNo, ETISStoreMapping _storeMapping)
+    {
+        SalesLine salesLine;
+
+        ItemId itemId = strLRTrim(_line.parmItemId());
+        if (!itemId)
+        {
+            throw error(strFmt("Line %1: ItemId is required.", _lineNo));
+        }
+
+        InventTable inventTable = InventTable::find(itemId);
+        if (!inventTable.RecId)
+        {
+            throw error(strFmt("Line %1: item %2 does not exist in company %3.", _lineNo, itemId, curExt()));
+        }
+
+        if (InventItemSalesSetup::findDefault(inventTable.ItemId).Stopped)
+        {
+            throw error(strFmt("Line %1: item %2 is stopped for sales.", _lineNo, itemId));
+        }
+
+        if (_line.parmQuantity() <= 0)
+        {
+            throw error(strFmt("Line %1: Quantity must be greater than zero.", _lineNo));
+        }
+
+        if (_line.parmSalesPrice() < 0)
+        {
+            throw error(strFmt("Line %1: SalesPrice cannot be negative.", _lineNo));
+        }
+
+        if (_line.parmLineDiscount() < 0 || (_line.parmLineDiscount() && _line.parmLineDiscount() > _line.parmSalesPrice()))
+        {
+            throw error(strFmt("Line %1: LineDiscount must be between zero and SalesPrice.", _lineNo));
+        }
+
+        salesLine.SalesId = _salesTable.SalesId;
+        salesLine.initValue(_salesTable.SalesType);
+        salesLine.initFromSalesTable(_salesTable);
+        salesLine.ItemId = inventTable.ItemId;
+        salesLine.initFromInventTable(inventTable);
+
+        // The released product's dimension values win; the order (store, then customer) fills in the others.
+        salesLine.DefaultDimension = LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(
+            inventTable.DefaultDimension, _salesTable.DefaultDimension);
+
+        InventDim inventDim = this.lineInventDim(_salesTable, salesLine, _line, _lineNo, _storeMapping);
+        salesLine.InventDimId = inventDim.inventDimId;
+        salesLine.SalesQty    = _line.parmQuantity();
+
+        if (_line.parmSalesPrice())
+        {
+            // The price sent is final: no trade agreement discount on top of it.
+            salesLine.SalesPrice     = _line.parmSalesPrice();
+            salesLine.PriceUnit      = 1;
+            salesLine.SalesMarkup    = 0;
+            salesLine.LineDisc       = _line.parmLineDiscount();
+            salesLine.LinePercent    = 0;
+            salesLine.MultiLnDisc    = 0;
+            salesLine.MultiLnPercent = 0;
+            salesLine.setPriceDiscChangePolicy(PriceDiscSystemSource::ManualEntry, fieldNum(SalesLine, SalesPrice));
+        }
+        else
+        {
+            salesLine.setPriceDisc(inventDim);
+        }
+
+        salesLine.LineAmount = salesLine.calcLineAmount();
+
+        salesLine.createLine(
+            true,                           // validation
+            false,                          // initFromSalesTable: done above
+            false,                          // initFromInventTable: done above
+            true,                           // calcInventQty
+            !_line.parmSalesPrice(),        // searchMarkup
+            false);                         // searchPrice: done above
+
+        return salesLine;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lineInventDim</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the inventory dimensions of a line: the site and warehouse of the line, else those of the order.
+    /// </summary>
+    private InventDim lineInventDim(SalesTable _salesTable, SalesLine _salesLine, ETISSalesOrderLineContract _line, int _lineNo, ETISStoreMapping _storeMapping)
+    {
+        InventDim           inventDim   = _salesLine.inventDim();
+        InventSiteId        siteId      = _salesTable.InventSiteId;
+        InventLocationId    warehouseId = _salesTable.InventLocationId;
+        str                 lineSite    = strLRTrim(_line.parmSite());
+        str                 lineWarehouse = strLRTrim(_line.parmWarehouse());
+
+        if (lineWarehouse || (lineSite && lineSite != siteId))
+        {
+            [siteId, warehouseId] = ETISSalesOrderService::siteAndWarehouse(lineSite, lineWarehouse, strFmt("Line %1", _lineNo));
+        }
+
+        if (inventDim.InventLocationId != warehouseId)
+        {
+            inventDim.wMSLocationId = '';
+        }
+
+        inventDim.InventSiteId     = siteId;
+        inventDim.InventLocationId = warehouseId;
+
+        if (_storeMapping.WMSLocationId && _storeMapping.InventLocationId == warehouseId)
+        {
+            inventDim.wMSLocationId = _storeMapping.WMSLocationId;
+        }
+
+        return InventDim::findOrCreate(inventDim);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>siteAndWarehouse</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Validates a site and a warehouse.
+    /// </summary>
+    /// <returns>The site, taken from the warehouse when not given, and the warehouse.</returns>
+    private static container siteAndWarehouse(str _site, str _warehouse, str _where)
+    {
+        InventSiteId     siteId      = strLRTrim(_site);
+        InventLocationId warehouseId = strLRTrim(_warehouse);
+
+        if (siteId && !InventSite::exist(siteId))
+        {
+            throw error(strFmt("%1: site %2 does not exist in company %3.", _where, siteId, curExt()));
+        }
+
+        if (warehouseId)
+        {
+            InventLocation inventLocation = InventLocation::find(warehouseId);
+            if (!inventLocation.RecId)
+            {
+                throw error(strFmt("%1: warehouse %2 does not exist in company %3.", _where, warehouseId, curExt()));
+            }
+
+            if (siteId && siteId != inventLocation.InventSiteId)
+            {
+                throw error(strFmt("%1: warehouse %2 is not in site %3.", _where, warehouseId, siteId));
+            }
+
+            siteId = inventLocation.InventSiteId;
+        }
+
+        return [siteId, warehouseId];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findStoreMapping</Name>
+				<Source><![CDATA[
+    private ETISStoreMapping findStoreMapping(str _storeCode)
+    {
+        ETISStoreMapping storeMapping;
+        str storeCode = strLRTrim(_storeCode);
+
+        if (storeCode)
+        {
+            storeMapping = ETISStoreMapping::findByStoreCode(storeCode);
+
+            if (!storeMapping.RecId)
+            {
+                throw error(strFmt("Store code %1 is not in the store mapping of company %2.", storeCode, curExt()));
+            }
+
+            if (!storeMapping.Active)
+            {
+                throw error(strFmt("Store code %1 is not active in the store mapping.", storeCode));
+            }
+        }
+
+        return storeMapping;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pickSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Picks the given serial numbers for a line, so that the packing slip and the invoice consume them.
+    /// </summary>
+    /// <returns>The serial numbers picked; empty when the request gives none.</returns>
+    private List pickSerials(SalesLine _salesLine, List _serialNumbers, int _lineNo)
+    {
+        List serials = new List(Types::String);
+        Set  known   = new Set(Types::String);
+
+        if (!_serialNumbers || !_serialNumbers.elements())
+        {
+            return serials;
+        }
+
+        InventDimParm activeParm;
+        InventDimGroupSetup::newItemId(_salesLine.ItemId).inventDimParmActive(activeParm);
+        if (!activeParm.InventSerialIdFlag)
+        {
+            throw error(strFmt("Line %1: item %2 does not use serial numbers.", _lineNo, _salesLine.ItemId));
+        }
+
+        InventDim lineDim = _salesLine.inventDim();
+
+        InventMovement movement = InventMovement::construct(_salesLine);
+
+        ListEnumerator enumerator = _serialNumbers.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            InventSerialId serialId = strLRTrim(enumerator.current());
+            if (!serialId)
+            {
+                continue;
+            }
+
+            if (known.in(serialId))
+            {
+                throw error(strFmt("Line %1: serial number %2 is given twice.", _lineNo, serialId));
+            }
+            known.add(serialId);
+            serials.addEnd(serialId);
+
+            if (serials.elements() > _salesLine.QtyOrdered)
+            {
+                throw error(strFmt("Line %1: there are more serial numbers than the quantity %2.", _lineNo, _salesLine.QtyOrdered));
+            }
+
+            InventDim onHandDim = ETISSalesOrderService::findSerialOnHand(_salesLine.ItemId, serialId, lineDim);
+            if (!onHandDim.RecId)
+            {
+                throw error(strFmt("Line %1: serial number %2 of item %3 is not available in site %4, warehouse %5.",
+                    _lineNo, serialId, _salesLine.ItemId, lineDim.InventSiteId, lineDim.InventLocationId));
+            }
+
+            InventUpd_Picked::newParameters(movement, onHandDim, activeParm, onHandDim, activeParm, -1, '', 0).updateNow();
+        }
+
+        return serials;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findSerialOnHand</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds where a serial number is available.
+    /// </summary>
+    /// <returns>The inventory dimensions of the on-hand, or an empty buffer.</returns>
+    private static InventDim findSerialOnHand(ItemId _itemId, InventSerialId _serialId, InventDim _lineDim)
+    {
+        InventSum   inventSum;
+        InventDim   inventDim;
+
+        InventSiteId     siteId      = _lineDim.InventSiteId;
+        InventLocationId warehouseId = _lineDim.InventLocationId;
+        WMSLocationId    locationId  = _lineDim.wMSLocationId;
+
+        while select inventDim
+            where inventDim.inventSerialId == _serialId
+               && (!siteId      || inventDim.InventSiteId     == siteId)
+               && (!warehouseId || inventDim.InventLocationId == warehouseId)
+               && (!locationId  || inventDim.wMSLocationId    == locationId)
+            join inventSum
+                where inventSum.InventDimId == inventDim.inventDimId
+                   && inventSum.ItemId      == _itemId
+                   && inventSum.Closed      == NoYes::No
+        {
+            if (inventSum.AvailPhysical >= 1)
+            {
+                return inventDim;
+            }
+        }
+
+        inventDim.clear();
+
+        return inventDim;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkSerialsForInvoice</Name>
+				<Source><![CDATA[
+    private void checkSerialsForInvoice(SalesLine _salesLine, List _serials, int _lineNo)
+    {
+        InventDimParm issueParm;
+        InventDimGroupSetup::newItemId(_salesLine.ItemId).inventDimParmActiveIssueNotBlank(issueParm);
+
+        if (issueParm.InventSerialIdFlag && _serials.elements() != _salesLine.QtyOrdered)
+        {
+            throw error(strFmt("Line %1: item %2 needs %3 serial number(s) in SerialNumbers to be invoiced, %4 given. Send them, or use PostingOption %5.",
+                _lineNo, _salesLine.ItemId, _salesLine.QtyOrdered, _serials.elements(), PostingOptionOpen));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>postInvoice</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts the invoice of the whole order, dated today.
+    /// </summary>
+    private CustInvoiceJour postInvoice(SalesId _salesId)
+    {
+        CustInvoiceJour custInvoiceJour;
+
+        SalesFormLetter salesFormLetter = SalesFormLetter::construct(DocumentStatus::Invoice);
+        salesFormLetter.update(
+            SalesTable::find(_salesId),
+            DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone()),
+            SalesUpdate::All,
+            AccountOrder::None,
+            NoYes::No,      // proforma
+            NoYes::No);     // print
+
+        select firstonly custInvoiceJour
+            order by RecId desc
+            where custInvoiceJour.SalesId == _salesId;
+
+        if (!custInvoiceJour.RecId)
+        {
+            throw error("The invoice could not be posted.");
+        }
+
+        return custInvoiceJour;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createPayment</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates a customer payment journal with one line: credit the customer, debit the bank account.
+    /// The journal and bank account come from the payment method mapping; values in the request override them.
+    /// The journal is left unposted unless the mapping or the request asks to post it.
+    /// </summary>
+    private LedgerJournalTrans createPayment(SalesTable _salesTable, ETISSalesOrderPaymentContract _payment, ETISStoreMapping _storeMapping, CustInvoiceJour _custInvoiceJour)
+    {
+        LedgerJournalTable  ledgerJournalTable;
+        LedgerJournalTrans  ledgerJournalTrans;
+
+        if (_payment.parmAmount() <= 0)
+        {
+            throw error("Payment: Amount must be greater than zero.");
+        }
+
+        str paymentMethod = strLRTrim(_payment.parmPaymentMethod());
+        str journalNameId = strLRTrim(_payment.parmJournalName());
+        str bankAccountId = strLRTrim(_payment.parmOffsetBankAccount());
+
+        ETISPaymentMethodMapping mapping = ETISPaymentMethodMapping::findByPaymentMethod(paymentMethod, _storeMapping.StoreCode);
+
+        if (!mapping.RecId && !bankAccountId)
+        {
+            throw error(paymentMethod
+                ? strFmt("Payment: method %1 is not active in the payment method mapping of company %2.", paymentMethod, curExt())
+                : "Payment: PaymentMethod is required.");
+        }
+
+        LedgerJournalName journalName = this.findPaymentJournalName(journalNameId ? journalNameId : mapping.JournalName);
+        bankAccountId = bankAccountId ? bankAccountId : mapping.BankAccountId;
+
+        CustPaymModeTable paymModeTable = CustPaymModeTable::find(mapping.RecId ? mapping.PaymMode : paymentMethod);
+
+        CurrencyCode currency = ETISSalesOrderService::currencyOrDefault(_payment.parmCurrencyCode(), _salesTable.CurrencyCode);
+
+        TransDate paymentDate = ETISSalesOrderService::isoDate(_payment.parmPaymentDate(), 'Payment.PaymentDate');
+        if (!paymentDate)
+        {
+            paymentDate = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+        }
+
+        BankAccountTable bankAccountTable = BankAccountTable::find(bankAccountId);
+        if (!bankAccountTable.RecId)
+        {
+            throw error(strFmt("Payment: bank account %1 does not exist in company %2.", bankAccountId, curExt()));
+        }
+
+        if (bankAccountTable.CurrencyCode && !bankAccountTable.BankMultiCurrency && bankAccountTable.CurrencyCode != currency)
+        {
+            throw error(strFmt("Payment: bank account %1 only accepts %2.", bankAccountId, bankAccountTable.CurrencyCode));
+        }
+
+        ledgerJournalTable.JournalName = journalName.JournalName;
+        ledgerJournalTable.initFromLedgerJournalName();
+        ledgerJournalTable.Name = strFmt("Payment for sales order %1", _salesTable.SalesId);
+        ledgerJournalTable.insert();
+
+        ledgerJournalTrans.JournalNum   = ledgerJournalTable.JournalNum;
+        ledgerJournalTrans.CurrencyCode = currency;
+        ledgerJournalTrans.initValue();
+        ledgerJournalTrans.TransDate    = paymentDate;
+        ledgerJournalTrans.DocumentDate = paymentDate;
+        ledgerJournalTrans.Voucher      = NumberSeq::newGetVoucherFromId(journalName.NumberSequenceTable).voucher();
+
+        ExchangeRateHelper exchangeRateHelper = ExchangeRateHelper::newExchangeDate(Ledger::current(), currency, paymentDate);
+        ledgerJournalTrans.ExchRate       = exchangeRateHelper.getExchangeRate1();
+        ledgerJournalTrans.ExchRateSecond = exchangeRateHelper.getExchangeRate2();
+
+        ledgerJournalTrans.parmAccount(_salesTable.InvoiceAccount ? _salesTable.InvoiceAccount : _salesTable.CustAccount, LedgerJournalACType::Cust);
+        ledgerJournalTrans.parmOffsetAccount(bankAccountTable.AccountID, LedgerJournalACType::Bank);
+        ledgerJournalTrans.DefaultDimension       = _salesTable.DefaultDimension;
+        ledgerJournalTrans.OffsetDefaultDimension = LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(
+            _storeMapping.DefaultDimension, bankAccountTable.DefaultDimension);
+
+        ledgerJournalTrans.TransactionType = LedgerTransType::Payment;
+        ledgerJournalTrans.PostingProfile  = CustParameters::find().PostingProfile;
+        ledgerJournalTrans.SettleVoucher   = SettlementType::None;
+        ledgerJournalTrans.AmountCurCredit = _payment.parmAmount();
+        ledgerJournalTrans.PaymMode        = paymModeTable.PaymMode;
+        ledgerJournalTrans.BankTransType   = paymModeTable.BankTransType;
+        ledgerJournalTrans.PaymReference   = strLRTrim(_payment.parmPaymentReference());
+        ledgerJournalTrans.Txt             = strFmt("Payment for sales order %1 %2", _salesTable.SalesId, paymentMethod);
+        ledgerJournalTrans.markAsApprovedByCurrentUser();
+
+        if (!ledgerJournalTrans.validateWrite())
+        {
+            throw error("Payment: the journal line could not be validated.");
+        }
+
+        ledgerJournalTrans.insert();
+
+        if (_custInvoiceJour.RecId)
+        {
+            this.markInvoice(ledgerJournalTrans, _custInvoiceJour);
+        }
+
+        if (_payment.parmPost() || mapping.AutoPost)
+        {
+            LedgerJournalCheckPost::newLedgerJournalTable(ledgerJournalTable, NoYes::Yes).run();
+
+            if (!LedgerJournalTable::find(ledgerJournalTable.JournalNum).Posted)
+            {
+                throw error("Payment: the journal could not be posted.");
+            }
+        }
+
+        return ledgerJournalTrans;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>markInvoice</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Marks the invoice for settlement: it is settled when the payment journal is posted.
+    /// </summary>
+    private void markInvoice(LedgerJournalTrans _ledgerJournalTrans, CustInvoiceJour _custInvoiceJour)
+    {
+        CustTrans       custTrans;
+        CustTransOpen   custTransOpen;
+
+        select firstonly custTransOpen
+            join custTrans
+                where custTrans.RecId      == custTransOpen.RefRecId
+                   && custTrans.AccountNum == _custInvoiceJour.InvoiceAccount
+                   && custTrans.Invoice    == _custInvoiceJour.InvoiceId
+                   && custTrans.Voucher    == _custInvoiceJour.LedgerVoucher
+                   && custTrans.TransDate  == _custInvoiceJour.InvoiceDate;
+
+        // Only in the same currency: the payment is otherwise settled by the accountant.
+        if (custTransOpen.RecId && custTrans.CurrencyCode == _ledgerJournalTrans.CurrencyCode)
+        {
+            SpecTransManager::newFromSpec(_ledgerJournalTrans).insert(
+                custTransOpen.DataAreaId,
+                custTransOpen.TableId,
+                custTransOpen.RecId,
+                min(custTransOpen.AmountCur, _ledgerJournalTrans.AmountCurCredit),
+                custTrans.CurrencyCode);
+
+            _ledgerJournalTrans.selectForUpdate(true);
+            _ledgerJournalTrans.reread();
+            _ledgerJournalTrans.MarkedInvoice = _custInvoiceJour.InvoiceId;
+            _ledgerJournalTrans.SettleVoucher = SettlementType::SelectedTransact;
+            _ledgerJournalTrans.update();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dimensionText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Shows financial dimension values as text, for example Branch=E Commerce; Channel=E Commerce.
+    /// </summary>
+    private static str dimensionText(DimensionDefault _defaultDimension)
+    {
+        str text;
+
+        if (_defaultDimension)
+        {
+            DimensionAttributeValueSetStorage storage = DimensionAttributeValueSetStorage::find(_defaultDimension);
+
+            for (int i = 1; i <= storage.elements(); i++)
+            {
+                text += (text ? '; ' : '') + DimensionAttribute::find(storage.getAttributeByIndex(i)).Name + '=' + storage.getDisplayValueByIndex(i);
+            }
+        }
+
+        return text;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dateText</Name>
+				<Source><![CDATA[
+    private static str dateText(date _date)
+    {
+        return _date
+            ? date2Str(_date, 321, DateDay::Digits2, DateSeparator::Hyphen, DateMonth::Digits2, DateSeparator::Hyphen, DateYear::Digits4)
+            : '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildResponse</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCreateResponse buildResponse(SalesId _salesId, ETISStoreCode _storeCode, Map _serialsByLine, CustInvoiceJour _custInvoiceJour, LedgerJournalTrans _paymentTrans)
+    {
+        ETISSalesOrderCreateResponse response = ETISSalesOrderCreateResponse::construct();
+        SalesTable  salesTable = SalesTable::find(_salesId);
+        SalesLine   salesLine;
+        real        linesAmount;
+        real        linesDiscount;
+
+        while select salesLine
+            order by LineNum
+            where salesLine.SalesId == _salesId
+        {
+            InventDim inventDim = salesLine.inventDim();
+
+            ETISSalesOrderLineResponse lineResponse = new ETISSalesOrderLineResponse();
+            lineResponse.parmLineNum(salesLine.LineNum);
+            lineResponse.parmItemId(salesLine.ItemId);
+            lineResponse.parmProductName(salesLine.inventTable().defaultProductName());
+            lineResponse.parmQuantity(salesLine.SalesQty);
+            lineResponse.parmUnit(salesLine.SalesUnit);
+            lineResponse.parmSalesPrice(salesLine.SalesPrice);
+            lineResponse.parmLineDiscount(salesLine.LineDisc);
+            lineResponse.parmLineAmount(salesLine.LineAmount);
+            lineResponse.parmSite(inventDim.InventSiteId);
+            lineResponse.parmWarehouse(inventDim.InventLocationId);
+            lineResponse.parmLocation(inventDim.wMSLocationId);
+            lineResponse.parmSerialNumbers(_serialsByLine.exists(salesLine.InventTransId)
+                ? _serialsByLine.lookup(salesLine.InventTransId)
+                : ETISSalesOrderService::pickedSerials(salesLine));
+            lineResponse.parmInventTransId(salesLine.InventTransId);
+            lineResponse.parmFinancialDimensions(ETISSalesOrderService::dimensionText(salesLine.DefaultDimension));
+            response.parmLines().addEnd(lineResponse);
+
+            linesAmount   += salesLine.LineAmount;
+            linesDiscount += salesLine.LineDisc * salesLine.SalesQty;
+        }
+
+        response.parmSuccess(true);
+        response.parmStatus(StatusCreated);
+        response.parmMessage(_custInvoiceJour.RecId ? "Sales order created and invoiced." : "Sales order created.");
+        response.parmSalesId(salesTable.SalesId);
+        response.parmCompany(salesTable.DataAreaId);
+        response.parmCustomerAccount(salesTable.CustAccount);
+        response.parmCustomerName(salesTable.SalesName);
+        response.parmCurrencyCode(salesTable.CurrencyCode);
+        response.parmSalesStatus(enum2Symbol(enumNum(SalesStatus), enum2int(salesTable.SalesStatus)));
+        response.parmDocumentStatus(enum2Symbol(enumNum(DocumentStatus), enum2int(salesTable.DocumentStatus)));
+        response.parmDeliveryDate(ETISSalesOrderService::dateText(salesTable.ShippingDateRequested));
+        response.parmSite(salesTable.InventSiteId);
+        response.parmWarehouse(salesTable.InventLocationId);
+        response.parmStoreCode(_storeCode);
+        response.parmCustomerReference(salesTable.CustomerRef);
+        response.parmPurchaseOrder(salesTable.PurchOrderFormNum);
+        response.parmMagentoOrderNumber(salesTable.ETISMagentoOrderNumber);
+        response.parmCourierCode(salesTable.ETISCourierCode);
+        response.parmDeliveryName(salesTable.DeliveryName);
+        response.parmDeliveryPostalAddressRecId(salesTable.DeliveryPostalAddress);
+        response.parmDeliveryAddress(LogisticsPostalAddress::findRecId(salesTable.DeliveryPostalAddress).Address);
+        response.parmFinancialDimensions(ETISSalesOrderService::dimensionText(salesTable.DefaultDimension));
+        response.parmLineCount(response.parmLines().elements());
+        response.parmLinesAmount(linesAmount);
+        response.parmDiscountAmount(linesDiscount);
+        response.parmPricesIncludeTax(salesTable.InclTax);
+
+        if (_custInvoiceJour.RecId)
+        {
+            ETISSalesOrderInvoiceResponse invoice = new ETISSalesOrderInvoiceResponse();
+            invoice.parmInvoiceId(_custInvoiceJour.InvoiceId);
+            invoice.parmInvoiceDate(ETISSalesOrderService::dateText(_custInvoiceJour.InvoiceDate));
+            invoice.parmInvoiceAmount(_custInvoiceJour.InvoiceAmount);
+            invoice.parmTaxAmount(_custInvoiceJour.SumTax);
+            invoice.parmVoucher(_custInvoiceJour.LedgerVoucher);
+            response.parmInvoice(invoice);
+
+            response.parmTaxAmount(_custInvoiceJour.SumTax);
+            response.parmOrderTotal(_custInvoiceJour.InvoiceAmount);
+        }
+        else
+        {
+            SalesTotals salesTotals = SalesTotals::construct(salesTable, SalesUpdate::All);
+            salesTotals.calc();
+            response.parmTaxAmount(salesTotals.totalTaxAmount());
+            response.parmOrderTotal(salesTotals.totalAmount());
+        }
+
+        if (_paymentTrans.RecId)
+        {
+            ETISSalesOrderPaymentResponse payment = new ETISSalesOrderPaymentResponse();
+            payment.parmJournalNum(_paymentTrans.JournalNum);
+            payment.parmJournalName(LedgerJournalTable::find(_paymentTrans.JournalNum).JournalName);
+            payment.parmVoucher(_paymentTrans.Voucher);
+            payment.parmPaymentDate(ETISSalesOrderService::dateText(_paymentTrans.TransDate));
+            payment.parmAmount(_paymentTrans.AmountCurCredit);
+            payment.parmCurrencyCode(_paymentTrans.CurrencyCode);
+            payment.parmBankAccount(_paymentTrans.parmOffsetAccount());
+            payment.parmMethodOfPayment(_paymentTrans.PaymMode);
+            payment.parmPaymentReference(_paymentTrans.PaymReference);
+            payment.parmPosted(LedgerJournalTable::find(_paymentTrans.JournalNum).Posted);
+            payment.parmSettled(ETISSalesOrderService::isSettled(_custInvoiceJour));
+            response.parmPayment(payment);
+        }
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pickedSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The serial numbers already picked or issued for a line; used when an existing order is returned again.
+    /// </summary>
+    private static List pickedSerials(SalesLine _salesLine)
+    {
+        List                serials = new List(Types::String);
+        InventTrans         inventTrans;
+        InventDim           inventDim;
+        InventTransOrigin   inventTransOrigin;
+
+        while select inventDimId from inventTrans
+            join inventSerialId from inventDim
+                where inventDim.inventDimId    == inventTrans.inventDimId
+                   && inventDim.inventSerialId != ''
+            exists join inventTransOrigin
+                where inventTransOrigin.RecId         == inventTrans.InventTransOrigin
+                   && inventTransOrigin.InventTransId == _salesLine.InventTransId
+        {
+            serials.addEnd(inventDim.inventSerialId);
+        }
+
+        return serials;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isSettled</Name>
+				<Source><![CDATA[
+    private static boolean isSettled(CustInvoiceJour _custInvoiceJour)
+    {
+        CustTrans custTrans;
+
+        if (!_custInvoiceJour.RecId)
+        {
+            return false;
+        }
+
+        select firstonly Closed from custTrans
+            where custTrans.AccountNum == _custInvoiceJour.InvoiceAccount
+               && custTrans.Invoice    == _custInvoiceJour.InvoiceId
+               && custTrans.Voucher    == _custInvoiceJour.LedgerVoucher
+               && custTrans.TransDate  == _custInvoiceJour.InvoiceDate;
+
+        return custTrans.Closed != dateNull();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findPaymentJournalName</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the payment journal name: the one given, else CUSTPAY, else the first customer payment journal name of the company.
+    /// </summary>
+    private LedgerJournalName findPaymentJournalName(str _journalName)
+    {
+        LedgerJournalNameId journalNameId = strLRTrim(_journalName);
+        LedgerJournalName   journalName;
+
+        if (journalNameId)
+        {
+            journalName = LedgerJournalName::find(journalNameId);
+        }
+        else
+        {
+            journalName = LedgerJournalName::find(DefaultPaymentJournalName);
+
+            if (journalName.JournalType != LedgerJournalType::CustPayment)
+            {
+                select firstonly journalName
+                    order by JournalName
+                    where journalName.JournalType == LedgerJournalType::CustPayment;
+            }
+        }
+
+        if (!journalName.RecId)
+        {
+            throw error(strFmt("Payment: journal name %1 does not exist in company %2.", journalNameId ? journalNameId : DefaultPaymentJournalName, curExt()));
+        }
+
+        if (journalName.JournalType != LedgerJournalType::CustPayment)
+        {
+            throw error(strFmt("Payment: journal name %1 is not a customer payment journal.", journalName.JournalName));
+        }
+
+        return journalName;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>currencyOrDefault</Name>
+				<Source><![CDATA[
+    private static CurrencyCode currencyOrDefault(str _currency, CurrencyCode _default)
+    {
+        CurrencyCode currency = strLRTrim(_currency) ? strUpr(strLRTrim(_currency)) : _default;
+
+        if (!Currency::exist(currency))
+        {
+            throw error(strFmt("Currency %1 does not exist.", currency));
+        }
+
+        return currency;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isoDate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Converts a yyyy-MM-dd date, with or without a time, to a date.
+    /// </summary>
+    /// <returns>The date, or an empty date when the text is empty.</returns>
+    public static TransDate isoDate(str _text, str _fieldName)
+    {
+        TransDate result;
+        str text = strLRTrim(_text);
+
+        if (text)
+        {
+            if (strLen(text) >= 10 && subStr(text, 5, 1) == '-' && subStr(text, 8, 1) == '-')
+            {
+                result = str2Date(subStr(text, 1, 10), 321);
+            }
+
+            if (!result)
+            {
+                throw error(strFmt("%1 %2 is not a valid date. Use yyyy-MM-dd.", _fieldName, text));
+            }
+        }
+
+        return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>errorResponse</Name>
+				<Source><![CDATA[
+    private static ETISSalesOrderCreateResponse errorResponse(DataAreaId _company, str _message)
+    {
+        ETISSalesOrderCreateResponse response = ETISSalesOrderCreateResponse::construct();
+
+        response.parmSuccess(false);
+        response.parmStatus(StatusError);
+        response.parmCompany(_company);
+        response.parmMessage(_message ? _message : "The request failed.");
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>infologText</Name>
+				<Source><![CDATA[
+    private static str infologText(int _fromLine)
+    {
+        str text;
+
+        for (int i = _fromLine + 1; i <= infologLine(); i++)
+        {
+            str line = strLRTrim(strRem(infolog.text(i), '\t'));
+            if (line)
+            {
+                text += (text ? ' | ' : '') + line;
+            }
+        }
+
+        return text;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

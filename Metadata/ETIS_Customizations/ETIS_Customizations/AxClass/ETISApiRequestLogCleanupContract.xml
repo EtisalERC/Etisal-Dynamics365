@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISApiRequestLogCleanupContract</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Parameters of the API request log cleanup.
+/// </summary>
+[DataContractAttribute]
+public final class ETISApiRequestLogCleanupContract implements SysOperationValidatable
+{
+    public const int DefaultRetentionDays = 90;
+    public const int DefaultKeepErrorsDays = 180;
+
+    int retentionDays;
+    int keepErrorsDays;
+
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>new</Name>
+				<Source><![CDATA[
+    public void new()
+    {
+        retentionDays  = DefaultRetentionDays;
+        keepErrorsDays = DefaultKeepErrorsDays;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRetentionDays</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('RetentionDays'),
+     SysOperationLabelAttribute(literalStr("@ETIS_Customizations:ETISApiRequestLogRetentionDays")),
+     SysOperationHelpTextAttribute(literalStr("@ETIS_Customizations:ETISApiRequestLogRetentionDaysHelp")),
+     SysOperationDisplayOrderAttribute('1')]
+    public int parmRetentionDays(int _retentionDays = retentionDays)
+    {
+        retentionDays = _retentionDays;
+        return retentionDays;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmKeepErrorsDays</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('KeepErrorsDays'),
+     SysOperationLabelAttribute(literalStr("@ETIS_Customizations:ETISApiRequestLogKeepErrorsDays")),
+     SysOperationHelpTextAttribute(literalStr("@ETIS_Customizations:ETISApiRequestLogKeepErrorsDaysHelp")),
+     SysOperationDisplayOrderAttribute('2')]
+    public int parmKeepErrorsDays(int _keepErrorsDays = keepErrorsDays)
+    {
+        keepErrorsDays = _keepErrorsDays;
+        return keepErrorsDays;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validate</Name>
+				<Source><![CDATA[
+    public boolean validate()
+    {
+        boolean ret = true;
+
+        if (retentionDays < 1)
+        {
+            ret = checkFailed("@ETIS_Customizations:ETISApiRequestLogRetentionInvalid");
+        }
+
+        if (keepErrorsDays < 0)
+        {
+            ret = checkFailed("@ETIS_Customizations:ETISApiRequestLogKeepErrorsInvalid");
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

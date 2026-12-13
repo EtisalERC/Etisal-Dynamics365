@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEdt xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns=""
+	i:type="AxEdtString">
+	<Name>ETISCourierCode</Name>
+	<HelpText>@ETIS_Customizations:ETISCourierCodeHelp</HelpText>
+	<Label>@ETIS_Customizations:ETISCourierCode</Label>
+	<ReferenceTable>ETISCourier</ReferenceTable>
+	<ArrayElements />
+	<Relations />
+	<TableReferences>
+		<AxEdtTableReference>
+			<RelatedField>CourierCode</RelatedField>
+			<Table>ETISCourier</Table>
+		</AxEdtTableReference>
+	</TableReferences>
+	<StringSize>20</StringSize>
+</AxEdt>
