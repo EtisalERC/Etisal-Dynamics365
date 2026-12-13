@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityPrivilege xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCustGrossMarginByItemView</Name>
+	<Description>@ETISReports:ETISCustGrossMarginByItemViewDesc</Description>
+	<Label>@ETISReports:ETISCustGrossMarginByItemView</Label>
+	<DataEntityPermissions />
+	<DirectAccessPermissions />
+	<EntryPoints>
+		<AxSecurityEntryPointReference>
+			<Name>ETISCustGrossMarginByItem</Name>
+			<Grant>
+				<Read>Allow</Read>
+			</Grant>
+			<ObjectName>ETISCustGrossMarginByItem</ObjectName>
+			<ObjectType>MenuItemOutput</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+	</EntryPoints>
+	<FormControlOverrides />
+</AxSecurityPrivilege>

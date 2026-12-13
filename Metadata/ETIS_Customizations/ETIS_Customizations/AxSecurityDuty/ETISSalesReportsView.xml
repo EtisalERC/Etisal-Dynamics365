@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesReportsView</Name>
+	<Description>@ETISReports:ETISSalesReportsViewDesc</Description>
+	<Label>@ETISReports:ETISSalesReportsView</Label>
+	<Privileges>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISItemProfitabilityView</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISCustGrossMarginByItemView</Name>
+		</AxSecurityPrivilegeReference>
+	</Privileges>
+</AxSecurityDuty>

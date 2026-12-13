@@ -26,6 +26,8 @@
 		<d2p1:string>Tax</d2p1:string>
 		<d2p1:string>TaxEngine</d2p1:string>
 		<d2p1:string>FiscalBooks</d2p1:string>
+		<d2p1:string>ApplicationCommon</d2p1:string>
+		<d2p1:string>UnitOfMeasure</d2p1:string>
 	</ModuleReferences>
 	<Name>ETIS_Customizations</Name>
 	<Publisher>Etisal</Publisher>

@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISItemProfitabilityCalc</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Calculates item profitability from posted sales invoices and credit notes, using the same
+/// sales and cost figures as the standard gross margin by item report (<c>CustGrossMarginByItemDP_NA</c>):
+/// sales = <c>CustInvoiceTrans.LineAmountMST</c> (excluding VAT), cost = <c>CustInvoiceTrans.inventCostAmount()</c>.
+/// </summary>
+public final class ETISItemProfitabilityCalc
+{
+    FromDate            fromDate;
+    ToDate              toDate;
+    InventSiteId        siteId;
+    InventLocationId    warehouseId;
+    CustGroupId         custGroupId;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmFromDate</Name>
+				<Source><![CDATA[
+    public FromDate parmFromDate(FromDate _value = fromDate)
+    {
+        fromDate = _value;
+        return fromDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmToDate</Name>
+				<Source><![CDATA[
+    public ToDate parmToDate(ToDate _value = toDate)
+    {
+        toDate = _value;
+        return toDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSiteId</Name>
+				<Source><![CDATA[
+    public InventSiteId parmSiteId(InventSiteId _value = siteId)
+    {
+        siteId = _value;
+        return siteId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmWarehouseId</Name>
+				<Source><![CDATA[
+    public InventLocationId parmWarehouseId(InventLocationId _value = warehouseId)
+    {
+        warehouseId = _value;
+        return warehouseId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCustGroupId</Name>
+				<Source><![CDATA[
+    public CustGroupId parmCustGroupId(CustGroupId _value = custGroupId)
+    {
+        custGroupId = _value;
+        return custGroupId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISItemProfitabilityCalc construct(
+        FromDate            _fromDate,
+        ToDate              _toDate,
+        InventSiteId        _siteId = '',
+        InventLocationId    _warehouseId = '',
+        CustGroupId         _custGroupId = '')
+    {
+        ETISItemProfitabilityCalc calc = new ETISItemProfitabilityCalc();
+        calc.parmFromDate(_fromDate);
+        calc.parmToDate(_toDate);
+        calc.parmSiteId(_siteId);
+        calc.parmWarehouseId(_warehouseId);
+        calc.parmCustGroupId(_custGroupId);
+        return calc;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validate</Name>
+				<Source><![CDATA[
+    public boolean validate()
+    {
+        if (fromDate && toDate && fromDate > toDate)
+        {
+            return checkFailed("@ETISReports:ETISItemProfitabilityDateError");
+        }
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fills a new instance of the results table, one row per item.
+    /// </summary>
+    /// <returns>The filled temporary table.</returns>
+    public ETISItemProfitabilityTmp run()
+    {
+        ETISItemProfitabilityTmp    tmp;
+        CustInvoiceTrans            trans;
+        CustInvoiceJour             jour;
+        InventDim                   inventDim;
+        Map                         totals = new Map(Types::String, Types::Container);
+        InventQty                   qty;
+        AmountMST                   sales, cost;
+        ToDate                      endDate = toDate ? toDate : dateMax();
+
+        if (!this.validate())
+        {
+            throw error("@SYS18447");
+        }
+
+        while select trans
+            where trans.InvoiceDate >= fromDate
+               && trans.InvoiceDate <= endDate
+               && trans.ItemId != ''
+            exists join jour
+                where jour.SalesId              == trans.SalesId
+                   && jour.InvoiceId            == trans.InvoiceId
+                   && jour.InvoiceDate          == trans.InvoiceDate
+                   && jour.numberSequenceGroup  == trans.numberSequenceGroup
+                   && (!custGroupId || jour.CustGroup == custGroupId)
+            exists join inventDim
+                where inventDim.inventDimId == trans.InventDimId
+                   && (!siteId || inventDim.InventSiteId == siteId)
+                   && (!warehouseId || inventDim.InventLocationId == warehouseId)
+        {
+            qty = 0;
+            sales = 0;
+            cost = 0;
+            if (totals.exists(trans.ItemId))
+            {
+                [qty, sales, cost] = totals.lookup(trans.ItemId);
+            }
+
+            // Same figures as the standard gross margin by item report: cost of issues is negative, so negate it.
+            totals.insert(trans.ItemId, [qty + trans.InventQty, sales + trans.LineAmountMST, cost - trans.inventCostAmount()]);
+        }
+
+        RecordInsertList insertList = new RecordInsertList(tableNum(ETISItemProfitabilityTmp), true, true, true, false, false, tmp);
+        MapEnumerator enumerator = totals.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            ItemId itemId = enumerator.currentKey();
+            [qty, sales, cost] = enumerator.currentValue();
+            InventTable inventTable = InventTable::find(itemId);
+
+            tmp.clear();
+            tmp.ItemId          = itemId;
+            tmp.ItemName        = inventTable.defaultProductName();
+            tmp.ItemGroupId     = inventTable.itemGroupId();
+            tmp.UnitId          = inventTable.inventUnitId();
+            tmp.Qty             = qty;
+            tmp.SalesAmountMST  = sales;
+            tmp.CostAmountMST   = cost;
+            tmp.GrossProfitMST  = sales - cost;
+            tmp.GrossMarginPct  = sales ? decRound(tmp.GrossProfitMST / sales * 100, 2) : 0;
+            tmp.AvgSalesPrice   = qty ? sales / qty : 0;
+            tmp.AvgCostPrice    = qty ? cost / qty : 0;
+            insertList.add(tmp);
+        }
+        insertList.insertDatabase();
+
+        return tmp;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -10,6 +10,13 @@
 				<MenuName>ETISIntegrations</MenuName>
 			</MenuElement>
 		</AxMenuExtensionElement>
+		<AxMenuExtensionElement xmlns="">
+			<MenuElement xmlns=""
+				i:type="AxMenuElementMenuReference">
+				<Name>ETISReports</Name>
+				<MenuName>ETISReports</MenuName>
+			</MenuElement>
+		</AxMenuExtensionElement>
 	</Elements>
 	<MenuElementModifications />
 	<PropertyModifications />

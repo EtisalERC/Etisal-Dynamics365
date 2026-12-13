@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISItemProfitabilityTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the item profitability inquiry against an invoice posted inside a rolled-back transaction.
+/// </summary>
+[SysTestTarget(classStr(ETISItemProfitabilityCalc), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISItemProfitabilityTest extends SysTestCase
+{
+    public const str Customer = 'B2C-86136';
+    public const str Store = 'E-Comm';
+    public const str SerialItem = '5301AMUX';
+    public const str OtherItem = '5301AQDK';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>freeSerials</Name>
+				<Source><![CDATA[
+    private static List freeSerials(ItemId _itemId, int _count)
+    {
+        List        serials = new List(Types::String);
+        InventSum   inventSum;
+        InventDim   inventDim;
+
+        while select inventSum
+            where inventSum.ItemId == _itemId && inventSum.Closed == NoYes::No
+            join inventDim
+                order by inventSerialId
+                where inventDim.inventDimId == inventSum.InventDimId
+                   && inventDim.inventSerialId
+                   && inventDim.InventLocationId == 'E-Commerce'
+        {
+            if (inventSum.AvailPhysical >= 1 && serials.elements() < _count)
+            {
+                serials.addEnd(inventDim.inventSerialId);
+            }
+        }
+
+        return serials;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>line</Name>
+				<Source><![CDATA[
+    private static ETISSalesOrderLineContract line(ItemId _itemId, real _qty, real _price)
+    {
+        ETISSalesOrderLineContract line = new ETISSalesOrderLineContract();
+        line.parmItemId(_itemId);
+        line.parmQuantity(_qty);
+        line.parmSalesPrice(_price);
+        line.parmSerialNumbers(ETISItemProfitabilityTest::freeSerials(_itemId, real2int(_qty)));
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testInvoiceIsReported</Name>
+				<Source><![CDATA[
+    public void testInvoiceIsReported()
+    {
+        TransDate today = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+
+        ttsbegin;
+
+        ETISItemProfitabilityTmp before = ETISItemProfitabilityCalc::construct(today, today).run();
+        select firstonly before where before.ItemId == SerialItem;
+        InventQty   qtyBefore   = before.Qty;
+        AmountMST   salesBefore = before.SalesAmountMST;
+        AmountMST   costBefore  = before.CostAmountMST;
+
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+        request.parmCompany('ERC');
+        request.parmCustomerAccount(Customer);
+        request.parmStoreCode(Store);
+        request.parmPostingOption('Invoice');
+        request.parmLines(new List(Types::Class));
+        request.parmLines().addEnd(ETISItemProfitabilityTest::line(SerialItem, 2, 150));
+        request.parmLines().addEnd(ETISItemProfitabilityTest::line(OtherItem, 1, 250));
+
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+
+        CustInvoiceTrans trans;
+        AmountMST sales, cost;
+        while select trans where trans.SalesId == response.parmSalesId() && trans.ItemId == SerialItem
+        {
+            sales += trans.LineAmountMST;
+            cost  -= trans.inventCostAmount();
+        }
+        info(strFmt('Invoice %1: %2 sales %3 cost %4', response.parmInvoice().parmInvoiceId(), SerialItem, sales, cost));
+        this.assertEquals(300.0, decRound(sales + 300 * 14 / 114, 2), 'Sales should exclude 14% VAT');
+
+        ETISItemProfitabilityTmp result = ETISItemProfitabilityCalc::construct(today, today).run();
+        select firstonly result where result.ItemId == SerialItem;
+        info(strFmt('%1 %2 qty %3 sales %4 cost %5 GP %6 GP%% %7 avg %8 avgcost %9',
+            result.ItemId, result.ItemName, result.Qty, result.SalesAmountMST, result.CostAmountMST,
+            result.GrossProfitMST, result.GrossMarginPct, result.AvgSalesPrice, result.AvgCostPrice));
+
+        this.assertEquals(qtyBefore + 2, result.Qty);
+        this.assertEquals(salesBefore + sales, result.SalesAmountMST);
+        this.assertEquals(costBefore + cost, result.CostAmountMST);
+        this.assertEquals(result.SalesAmountMST - result.CostAmountMST, result.GrossProfitMST);
+        this.assertEquals(decRound(result.GrossProfitMST / result.SalesAmountMST * 100, 2), result.GrossMarginPct);
+        this.assertEquals(result.SalesAmountMST / result.Qty, result.AvgSalesPrice);
+        this.assertTrue(result.ItemName != '', 'Item name missing');
+
+        ETISItemProfitabilityTmp other;
+        other.linkPhysicalTableInstance(result);
+        select firstonly other where other.ItemId == OtherItem;
+        this.assertFalse(other.RecId == 0, 'Second item missing');
+
+        // Filters.
+        ETISItemProfitabilityTmp none = ETISItemProfitabilityCalc::construct(today, today, 'NoSuchSite').run();
+        select count(RecId) from none;
+        this.assertEquals(0, any2Int(none.RecId));
+
+        ETISItemProfitabilityTmp bySite = ETISItemProfitabilityCalc::construct(today, today, 'Etisal', 'E-Commerce', CustTable::find(Customer).CustGroup).run();
+        select firstonly bySite where bySite.ItemId == SerialItem;
+        this.assertTrue(bySite.Qty >= 2, 'Site/warehouse/customer group filter lost the line');
+
+        ETISItemProfitabilityTmp otherGroup = ETISItemProfitabilityCalc::construct(today, today, '', '', 'NoSuchGroup').run();
+        select count(RecId) from otherGroup;
+        this.assertEquals(0, any2Int(otherGroup.RecId));
+
+        // Earlier period excludes today's invoice.
+        ETISItemProfitabilityTmp yesterday = ETISItemProfitabilityCalc::construct(today - 1, today - 1).run();
+        select firstonly yesterday where yesterday.ItemId == SerialItem && yesterday.Qty >= 2 && yesterday.SalesAmountMST == result.SalesAmountMST;
+        this.assertEquals(0, any2Int(yesterday.RecId));
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testDateValidation</Name>
+				<Source><![CDATA[
+    public void testDateValidation()
+    {
+        this.assertFalse(ETISItemProfitabilityCalc::construct(mkDate(2, 1, 2026), mkDate(1, 1, 2026)).validate());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testFormOpens</Name>
+				<Source><![CDATA[
+    public void testFormOpens()
+    {
+        Args args = new Args(formStr(ETISItemProfitability));
+        FormRun formRun = classFactory.formRunClass(args);
+        formRun.init();
+        formRun.run();
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

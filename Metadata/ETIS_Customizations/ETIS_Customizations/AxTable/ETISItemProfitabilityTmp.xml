@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISItemProfitabilityTmp</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Results of the item profitability inquiry: one row per item.
+/// </summary>
+public class ETISItemProfitabilityTmp extends common
+{
+}
+]]></Declaration>
+		<Methods />
+	</SourceCode>
+	<DeveloperDocumentation>@ETISReports:ETISItemProfitabilityDev</DeveloperDocumentation>
+	<Label>@ETISReports:ETISItemProfitability</Label>
+	<TableGroup>Transaction</TableGroup>
+	<TitleField1>ItemId</TitleField1>
+	<TitleField2>ItemName</TitleField2>
+	<ClusteredIndex>ItemIdx</ClusteredIndex>
+	<PrimaryIndex>ItemIdx</PrimaryIndex>
+	<ReplacementKey>ItemIdx</ReplacementKey>
+	<TableType>TempDB</TableType>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField><DataField>ItemId</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>ItemName</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>Qty</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>SalesAmountMST</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>CostAmountMST</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>GrossProfitMST</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>GrossMarginPct</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>AvgSalesPrice</DataField></AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ItemId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ItemId</ExtendedDataType>
+
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ItemName</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ItemName</ExtendedDataType>
+
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ItemGroupId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ItemGroupId</ExtendedDataType>
+
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>UnitId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>InventUnitId</ExtendedDataType>
+
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>Qty</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>InventQty</ExtendedDataType>
+			<HelpText>@ETISReports:ETISQtySoldHelp</HelpText>
+			<Label>@ETISReports:ETISQtySold</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>SalesAmountMST</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>AmountMST</ExtendedDataType>
+			<HelpText>@ETISReports:ETISSalesAmountHelp</HelpText>
+			<Label>@ETISReports:ETISSalesAmount</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>CostAmountMST</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>AmountMST</ExtendedDataType>
+			<HelpText>@ETISReports:ETISCostAmountHelp</HelpText>
+			<Label>@ETISReports:ETISCostAmount</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>GrossProfitMST</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>AmountMST</ExtendedDataType>
+			<HelpText>@ETISReports:ETISGrossProfitHelp</HelpText>
+			<Label>@ETISReports:ETISGrossProfit</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>GrossMarginPct</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Percent</ExtendedDataType>
+			<HelpText>@ETISReports:ETISGrossMarginPctHelp</HelpText>
+			<Label>@ETISReports:ETISGrossMarginPct</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>AvgSalesPrice</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>SalesPrice</ExtendedDataType>
+			<HelpText>@ETISReports:ETISAvgSalesPriceHelp</HelpText>
+			<Label>@ETISReports:ETISAvgSalesPrice</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>AvgCostPrice</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CostPrice</ExtendedDataType>
+			<HelpText>@ETISReports:ETISAvgCostPriceHelp</HelpText>
+			<Label>@ETISReports:ETISAvgCostPrice</Label>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>ItemIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>ItemId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

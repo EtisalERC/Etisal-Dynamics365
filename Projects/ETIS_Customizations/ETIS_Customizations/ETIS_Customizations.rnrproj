@@ -51,6 +51,61 @@
     <Folder Include="Security Role Extensions\" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="AxLabelFile\ETISReports_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISReports_en-US</Name>
+      <Link>AxLabelFile\ETISReports_en-US</Link>
+    </Content>
+    <Content Include="AxTable\ETISItemProfitabilityTmp">
+      <SubType>Content</SubType>
+      <Name>ETISItemProfitabilityTmp</Name>
+      <Link>AxTable\ETISItemProfitabilityTmp</Link>
+    </Content>
+    <Content Include="AxClass\ETISItemProfitabilityCalc">
+      <SubType>Content</SubType>
+      <Name>ETISItemProfitabilityCalc</Name>
+      <Link>AxClass\ETISItemProfitabilityCalc</Link>
+    </Content>
+    <Content Include="AxForm\ETISItemProfitability">
+      <SubType>Content</SubType>
+      <Name>ETISItemProfitability</Name>
+      <Link>AxForm\ETISItemProfitability</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISItemProfitability">
+      <SubType>Content</SubType>
+      <Name>ETISItemProfitability</Name>
+      <Link>AxMenuItemDisplay\ETISItemProfitability</Link>
+    </Content>
+    <Content Include="AxMenuItemOutput\ETISCustGrossMarginByItem">
+      <SubType>Content</SubType>
+      <Name>ETISCustGrossMarginByItem</Name>
+      <Link>AxMenuItemOutput\ETISCustGrossMarginByItem</Link>
+    </Content>
+    <Content Include="AxMenu\ETISReports">
+      <SubType>Content</SubType>
+      <Name>ETISReports</Name>
+      <Link>AxMenu\ETISReports</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISItemProfitabilityView">
+      <SubType>Content</SubType>
+      <Name>ETISItemProfitabilityView</Name>
+      <Link>AxSecurityPrivilege\ETISItemProfitabilityView</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISCustGrossMarginByItemView">
+      <SubType>Content</SubType>
+      <Name>ETISCustGrossMarginByItemView</Name>
+      <Link>AxSecurityPrivilege\ETISCustGrossMarginByItemView</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISSalesReportsView">
+      <SubType>Content</SubType>
+      <Name>ETISSalesReportsView</Name>
+      <Link>AxSecurityDuty\ETISSalesReportsView</Link>
+    </Content>
+    <Content Include="AxSecurityRole\ETISReportsViewer">
+      <SubType>Content</SubType>
+      <Name>ETISReportsViewer</Name>
+      <Link>AxSecurityRole\ETISReportsViewer</Link>
+    </Content>
     <Content Include="AxClass\ETISCustomerFindOrCreateRequest">
       <SubType>Content</SubType>
       <Name>ETISCustomerFindOrCreateRequest</Name>

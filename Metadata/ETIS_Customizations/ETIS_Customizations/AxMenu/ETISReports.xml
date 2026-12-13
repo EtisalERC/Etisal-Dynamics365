@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxMenu xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V1">
+	<Name>ETISReports</Name>
+	<Label>@ETISReports:ETISReports</Label>
+	<Elements>
+		<AxMenuElement xmlns=""
+			i:type="AxMenuElementSubMenu">
+			<Name>Sales</Name>
+			<Label>@ETISReports:ETISReportsSales</Label>
+			<Elements>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISItemProfitability</Name>
+					<MenuItemName>ETISItemProfitability</MenuItemName>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISCustGrossMarginByItem</Name>
+					<MenuItemName>ETISCustGrossMarginByItem</MenuItemName>
+					<MenuItemType>Output</MenuItemType>
+				</AxMenuElement>
+			</Elements>
+		</AxMenuElement>
+	</Elements>
+</AxMenu>
