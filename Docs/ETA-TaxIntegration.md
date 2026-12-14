@@ -4,6 +4,13 @@ Model `ETIS_Customizations`, menu **Etisal integrations > Tax integration**. Doc
 **tax provider's API** in the provider's JSON format (sample: `formatted receipt.json`); the provider signs
 them and forwards them to the Egyptian Tax Authority.
 
+## Payload per document type
+- **E-receipt** (`ETISTaxReceiptBuilder`, posted to *Base URL + E-receipt path*): full sample, including
+  `posSerialNumber`, `customer.nationalId` and `customer.phoneNumber`.
+- **E-invoice / credit note** (`ETISTaxInvoiceBuilder`, posted to *Base URL + E-invoice path*): same array and field
+  order, but **without** `posSerialNumber`, `customer.nationalId` and `customer.phoneNumber` (left out, not sent empty),
+  per the provider's e-invoice request sample. The exact key lists of both are checked by `ETISTaxIntegrationTest`.
+
 ## Flow
 1. A sales invoice or credit note is posted → CoC `SalesInvoiceJournalPostETIS_Extension.endPost` calls
    `ETISTaxDocumentEnqueue::enqueue` inside the posting transaction → one **Pending** row in `ETISTaxDocumentLog`.

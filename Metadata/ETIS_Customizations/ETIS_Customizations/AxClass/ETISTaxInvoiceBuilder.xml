@@ -7,7 +7,8 @@
 /// Builds the tax provider's JSON of an e-invoice (B2B customer groups and every unmapped group).
 /// </summary>
 /// <remarks>
-/// Same provider format as the other document type for now; only the documentType and customer type codes differ.
+/// Provider e-invoice format: like the e-receipt but without posSerialNumber, customer.nationalId and customer.phoneNumber;
+/// documentType and customer type codes come from the parameters. Posted to the e-invoice path of the parameters.
 /// TODO: add the fields specific to this document type once the provider's documentation is available.
 /// </remarks>
 public final class ETISTaxInvoiceBuilder extends ETISTaxPayloadBuilderBase
@@ -41,6 +42,19 @@ public final class ETISTaxInvoiceBuilder extends ETISTaxPayloadBuilderBase
     protected str customerTypeCode()
     {
         return parameters.CustTypeInvoice;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>includeReceiptOnlyFields</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The provider's e-invoice format has no posSerialNumber, customer.nationalId or customer.phoneNumber.
+    /// </summary>
+    protected boolean includeReceiptOnlyFields()
+    {
+        return false;
     }
 
 ]]></Source>

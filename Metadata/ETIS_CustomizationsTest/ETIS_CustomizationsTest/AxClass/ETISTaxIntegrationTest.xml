@@ -18,6 +18,9 @@ public class ETISTaxIntegrationTest extends SysTestCase
     public const str OutputFolder = @'C:\Temp\ETISTaxTest';
     public const str StubUrl      = 'http://localhost:8766';
     public const str B2CCustomer  = 'B2C-00004';
+    public const str B2BCustomer  = 'B2B-00001';
+    public const str InvoiceKeys  = 'currency,currencyRate,dateTimeIssued,documentType,extraDiscountAmount,internalId,customer,id,type,countryId,governate,regionCity,street,buildingNumber,postalCode,floor,room,landmark,additionalInformation,taxNumberId,name,branchId,issuerCode,references,purchaseOrderReference,purchaseOrderDescription,salesOrderReference,salesOrderDescription,proformaInvoiceNumber,bankName,bankAddress,bankAccountNumber,bankAccountIban,swiftCode,paymentTerms,deliveryApproach,deliveryPackaging,deliveryDateValidity,deliveryPort,deliveryCountryOfOrigin,deliveryGrossWeight,deliveryNetWeight,deliveryTerms,lines,amount,description,discount,internalCode,isGs1,quantity,rates,subTaxes,taxes,unit,valueDifference';
+    public const str ReceiptKeys  = 'posSerialNumber,currency,currencyRate,dateTimeIssued,documentType,extraDiscountAmount,internalId,customer,id,type,countryId,governate,regionCity,street,buildingNumber,postalCode,floor,room,landmark,additionalInformation,taxNumberId,name,nationalId,phoneNumber,branchId,issuerCode,references,purchaseOrderReference,purchaseOrderDescription,salesOrderReference,salesOrderDescription,proformaInvoiceNumber,bankName,bankAddress,bankAccountNumber,bankAccountIban,swiftCode,paymentTerms,deliveryApproach,deliveryPackaging,deliveryDateValidity,deliveryPort,deliveryCountryOfOrigin,deliveryGrossWeight,deliveryNetWeight,deliveryTerms,lines,amount,description,discount,internalCode,isGs1,quantity,rates,subTaxes,taxes,unit,valueDifference';
     public const str ItemId       = '0222AAAL';
     public const str TaxCode      = 'SVAT-14%';
 }
@@ -52,7 +55,7 @@ public class ETISTaxIntegrationTest extends SysTestCase
         ttsbegin;
         parameters = ETISTaxParameters::find(true);
         parameters.ReceiptEnabled       = NoYes::Yes;
-        parameters.InvoiceEnabled       = NoYes::No;
+        parameters.InvoiceEnabled       = NoYes::Yes;
         parameters.BaseUrl              = StubUrl;
         parameters.ReceiptPath          = _receiptPath;
         parameters.InvoicePath          = 'invoices';
@@ -106,9 +109,9 @@ public class ETISTaxIntegrationTest extends SysTestCase
     /// <summary>
     /// A fake posted invoice (or credit note when _sign is -1): 2 x 50 EGP, 14% VAT, end discount 5.
     /// </summary>
-    private CustInvoiceJour createInvoice(InvoiceId _invoiceId, int _sign)
+    private CustInvoiceJour createInvoice(InvoiceId _invoiceId, int _sign, CustAccount _custAccount = B2CCustomer)
     {
-        CustTable           custTable = CustTable::find(B2CCustomer);
+        CustTable           custTable = CustTable::find(_custAccount);
         CustInvoiceJour     jour;
         CustInvoiceTrans    trans;
         TaxTrans            taxTrans;
@@ -390,6 +393,77 @@ public class ETISTaxIntegrationTest extends SysTestCase
         log = ETISTaxDocumentLog::find(log.RecId);
         this.assertEquals(ETISTaxDocumentStatus::Pending, log.Status, 'Resent');
         this.assertEquals(0, log.Attempts, 'Attempts reset');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jsonKeys</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The property names of a JSON text in document order, comma separated.
+    /// </summary>
+    private static str jsonKeys(str _json)
+    {
+        System.Text.RegularExpressions.MatchCollection matches = System.Text.RegularExpressions.Regex::Matches(_json, '"([A-Za-z0-9]+)":');
+        str keys;
+        int i;
+
+        for (i = 0; i < matches.get_Count(); i++)
+        {
+            System.Text.RegularExpressions.Match match = matches.get_Item(i);
+            keys += (keys ? "," : "") + match.get_Groups().get_Item(1).get_Value();
+        }
+
+        return keys;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testInvoicePayloadKeys</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testInvoicePayloadKeys()
+    {
+        CustInvoiceJour     jour;
+        ETISTaxDocumentLog  log;
+        str                 json;
+
+        this.setupData();
+        jour = this.createInvoice(@'ETATEST-I1', 1, B2BCustomer);
+
+        this.assertTrue(ETISTaxDocumentEnqueue::enqueue(jour), @'Queued');
+        log = ETISTaxDocumentLog::findByInvoice(jour.RecId);
+        this.assertEquals(ETISTaxDocumentType::EInvoice, log.DocumentType, @'Unmapped B2B group is an e-invoice');
+
+        json = ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).build(log);
+        ETISTaxIntegrationTest::write(@'invoice.json', json);
+
+        this.assertEquals(InvoiceKeys, ETISTaxIntegrationTest::jsonKeys(json), @'E-invoice keys');
+        this.assertTrue(strScan(json, @'"documentType":"i"', 1, strLen(json)) > 0, @'Invoice code');
+        this.assertTrue(strScan(json, @'"type":"B"', 1, strLen(json)) > 0, @'Business customer');
+        this.assertEquals(@'http://localhost:8766/invoices', ETISTaxParameters::find().endpointUrl(log.DocumentType), @'E-invoice path');
+        this.assertEquals(@'http://localhost:8766/receipts', ETISTaxParameters::find().endpointUrl(ETISTaxDocumentType::EReceipt), @'E-receipt path');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testReceiptPayloadKeys</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testReceiptPayloadKeys()
+    {
+        CustInvoiceJour     jour;
+        ETISTaxDocumentLog  log;
+
+        this.setupData();
+        jour = this.createInvoice(@'ETATEST-R2', 1);
+        ETISTaxDocumentEnqueue::enqueue(jour);
+        log = ETISTaxDocumentLog::findByInvoice(jour.RecId);
+
+        this.assertEquals(ReceiptKeys, ETISTaxIntegrationTest::jsonKeys(ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).build(log)), @'E-receipt keys');
     }
 
 ]]></Source>

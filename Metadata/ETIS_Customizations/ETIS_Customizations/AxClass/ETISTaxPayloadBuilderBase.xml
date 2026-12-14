@@ -18,7 +18,8 @@
 /// Lines: amount = unit price excluding VAT, quantity, discount = discount amount of the line, internalCode =
 /// ETA item code (or item number), isGs1, unit = mapped ETA unit code, taxes / subTaxes from the sales tax code
 /// mapping, rates = tax percentage, valueDifference = 0.
-/// Every field of the sample is always written (empty string or 0 when unknown).
+/// Every field of the sample is always written (empty string or 0 when unknown). E-invoices and credit notes
+/// leave out posSerialNumber, customer.nationalId and customer.phoneNumber (provider's e-invoice format).
 /// TODO: confirm with the provider's API documentation: field meanings (amount gross or net of VAT, discount per
 /// unit or per line), the exact documentType / customer type codes, and whether one call may carry several documents.
 /// </remarks>
@@ -120,6 +121,20 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>includeReceiptOnlyFields</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether the document carries the e-receipt-only fields: posSerialNumber, customer.nationalId and
+    /// customer.phoneNumber. The provider's e-invoice format has none of them, so they are left out, not sent empty.
+    /// </summary>
+    protected boolean includeReceiptOnlyFields()
+    {
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>isReturn</Name>
 				<Source><![CDATA[
     protected boolean isReturn()
@@ -134,7 +149,10 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
 				<Source><![CDATA[
     protected void writeHeader()
     {
-        writer.writeString('posSerialNumber', parameters.PosSerialNumber);
+        if (this.includeReceiptOnlyFields())
+        {
+            writer.writeString('posSerialNumber', parameters.PosSerialNumber);
+        }
         writer.writeString('currency', custInvoiceJour.CurrencyCode);
         writer.writeNumber('currencyRate', this.currencyRate());
         writer.writeString('dateTimeIssued', ETISMagentoPickNotify::toIsoUtc(this.issueDateTime()));
@@ -205,9 +223,12 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
         writer.writeString('additionalInformation', address.BuildingCompliment);
         writer.writeString('taxNumberId', custTable.VATNum);
         writer.writeString('name', custInvoiceJour.InvoicingName ? custInvoiceJour.InvoicingName : custTable.name());
-        // TODO: national ID of individual buyers (ETA requires it above the receipt threshold); no D365 field yet.
-        writer.writeString('nationalId', '');
-        writer.writeString('phoneNumber', custTable.phone());
+        if (this.includeReceiptOnlyFields())
+        {
+            // TODO: national ID of individual buyers (ETA requires it above the receipt threshold); no D365 field yet.
+            writer.writeString('nationalId', '');
+            writer.writeString('phoneNumber', custTable.phone());
+        }
         writer.endObject();
     }
 
