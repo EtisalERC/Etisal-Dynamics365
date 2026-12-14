@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxUnitMapping</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// ETA tax integration mapping, per company: see the developer documentation label of the table.
+/// </summary>
+public class ETISTaxUnitMapping extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the mapping of a UnitId.
+    /// </summary>
+    public static ETISTaxUnitMapping find(str _key, boolean _forUpdate = false)
+    {
+        ETISTaxUnitMapping mapping;
+
+        mapping.selectForUpdate(_forUpdate);
+
+        if (_key)
+        {
+            select firstonly mapping
+                where mapping.UnitId == _key;
+        }
+
+        return mapping;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>etaUnitType</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The ETA unit type code of a unit; the unit itself when it is not mapped.
+    /// </summary>
+    public static ETISEtaUnitType etaUnitType(UnitOfMeasureSymbol _unitId)
+    {
+        ETISTaxUnitMapping mapping = ETISTaxUnitMapping::find(_unitId);
+
+        return mapping.EtaUnitType ? mapping.EtaUnitType : _unitId;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISTax:ETISTaxUnitMappingDev</DeveloperDocumentation>
+	<FormRef>ETISTaxUnitMapping</FormRef>
+	<Label>@ETISTax:ETISTaxUnitMapping</Label>
+	<TableGroup>Group</TableGroup>
+	<TitleField1>UnitId</TitleField1>
+	<CacheLookup>Found</CacheLookup>
+	<ClusteredIndex>KeyIdx</ClusteredIndex>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>KeyIdx</PrimaryIndex>
+	<ReplacementKey>KeyIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>UnitId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>EtaUnitType</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>UnitId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>EtaUnitType</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>UnitId</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>UnitId</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>UnitOfMeasureSymbol</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>EtaUnitType</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISEtaUnitType</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>KeyIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>UnitId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations>
+		<AxTableRelation>
+			<Name>UnitOfMeasure</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>UnitOfMeasure</RelatedTable>
+			<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>UnitId</Name>
+					<Field>UnitId</Field>
+					<RelatedField>Symbol</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+		</AxTableRelation>
+	</Relations>
+	<StateMachines />
+</AxTable>

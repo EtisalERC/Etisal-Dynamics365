@@ -1,0 +1,399 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxIntegrationTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests of the ETA tax integration framework in company erc, all rolled back: customer group rule, enqueue,
+/// provider JSON of an e-receipt and a credit note (fake posted invoice rows), response parsing, and sending to a
+/// local stub (http://localhost:8766/: /token issues an OAuth token, /receipts accepts, /reject rejects, /fail answers 500).
+/// Only the outbound rows of the API request log stay (written on their own connection).
+/// The JSON built is written to C:\Temp\ETISTaxTest.
+/// </summary>
+[SysTestTarget(classStr(ETISTaxDocumentEnqueue), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::AutoRollback),
+ SysTestCaseDataDependency('erc')]
+public class ETISTaxIntegrationTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISTaxTest';
+    public const str StubUrl      = 'http://localhost:8766';
+    public const str B2CCustomer  = 'B2C-00004';
+    public const str ItemId       = '0222AAAL';
+    public const str TaxCode      = 'SVAT-14%';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>write</Name>
+				<Source><![CDATA[
+    private static void write(str _fileName, str _text)
+    {
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllText(System.IO.Path::Combine(OutputFolder, _fileName), _text);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setupData</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Parameters (receipts on, OAuth to the stub) and mappings, inside the test transaction.
+    /// </summary>
+    private void setupData(str _receiptPath = 'receipts')
+    {
+        ETISTaxParameters       parameters;
+        ETISTaxCustGroupMapping groupMapping;
+        ETISTaxUnitMapping      unitMapping;
+        ETISTaxCodeMapping      codeMapping;
+        InventTable             inventTable;
+
+        ETISTaxParameters::find();
+        ttsbegin;
+        parameters = ETISTaxParameters::find(true);
+        parameters.ReceiptEnabled       = NoYes::Yes;
+        parameters.InvoiceEnabled       = NoYes::No;
+        parameters.BaseUrl              = StubUrl;
+        parameters.ReceiptPath          = _receiptPath;
+        parameters.InvoicePath          = 'invoices';
+        parameters.AuthMode             = ETISTaxAuthMode::OAuthClientCredentials;
+        parameters.TokenUrl             = StubUrl + '/token';
+        parameters.ClientId             = 'test-client';
+        parameters.editClientSecret(true, 'test-secret');
+        parameters.PosSerialNumber      = 'POS-001';
+        parameters.BranchCode           = '0';
+        parameters.IssuerRin            = '123456789';
+        parameters.MaxRetries           = 5;
+        parameters.RetryIntervalMinutes = 10;
+        parameters.TimeoutSeconds       = 10;
+        parameters.update();
+
+        delete_from groupMapping where groupMapping.CustGroupId == 'CUST-B2C';
+        groupMapping.CustGroupId  = 'CUST-B2C';
+        groupMapping.DocumentType = ETISTaxDocumentType::EReceipt;
+        groupMapping.insert();
+
+        unitMapping = ETISTaxUnitMapping::find('ea', true);
+        if (!unitMapping)
+        {
+            unitMapping.UnitId      = 'ea';
+            unitMapping.EtaUnitType = 'EA';
+            unitMapping.insert();
+        }
+
+        codeMapping = ETISTaxCodeMapping::find(TaxCode, true);
+        if (!codeMapping)
+        {
+            codeMapping.TaxCode    = TaxCode;
+            codeMapping.EtaTaxType = 'T1';
+            codeMapping.EtaSubType = 'V009';
+            codeMapping.insert();
+        }
+
+        update_recordset inventTable
+            setting ETISEtaItemType = ETISEtaItemType::GS1, ETISEtaItemCode = '6221234567890'
+            where inventTable.ItemId == ItemId;
+        ttscommit;
+
+        ETISTaxHttpClient::clearTokenCache();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createInvoice</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A fake posted invoice (or credit note when _sign is -1): 2 x 50 EGP, 14% VAT, end discount 5.
+    /// </summary>
+    private CustInvoiceJour createInvoice(InvoiceId _invoiceId, int _sign)
+    {
+        CustTable           custTable = CustTable::find(B2CCustomer);
+        CustInvoiceJour     jour;
+        CustInvoiceTrans    trans;
+        TaxTrans            taxTrans;
+
+        ttsbegin;
+        jour.InvoiceId      = _invoiceId;
+        jour.InvoiceDate    = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+        jour.InvoiceAccount = custTable.AccountNum;
+        jour.OrderAccount   = custTable.AccountNum;
+        jour.CustGroup      = custTable.CustGroup;
+        jour.CurrencyCode   = 'EGP';
+        jour.ExchRate       = 100;
+        jour.InvoiceAmount  = _sign * 109;
+        jour.SalesBalance   = _sign * 100;
+        jour.SumTax         = _sign * 14;
+        jour.EndDisc        = _sign * 5;
+        jour.InvoicingName  = custTable.name();
+        jour.CustomerRef    = 'CUST-REF-1';
+        jour.Payment        = 'Net30';
+        jour.LedgerVoucher  = _invoiceId;
+        jour.doInsert();
+
+        trans.InvoiceId     = jour.InvoiceId;
+        trans.InvoiceDate   = jour.InvoiceDate;
+        trans.ItemId        = ItemId;
+        trans.Name          = 'Test item';
+        trans.Qty           = _sign * 2;
+        trans.SalesPrice    = 50;
+        trans.PriceUnit     = 1;
+        trans.LineAmount    = _sign * 100;
+        trans.SalesUnit     = 'ea';
+        trans.CurrencyCode  = 'EGP';
+        trans.LineNum       = 1;
+        trans.doInsert();
+
+        taxTrans.SourceTableId = trans.TableId;
+        taxTrans.SourceRecId   = trans.RecId;
+        taxTrans.TaxCode       = TaxCode;
+        taxTrans.TaxValue      = 14;
+        taxTrans.TaxAmountCur  = -_sign * 14;
+        taxTrans.Voucher       = _invoiceId;
+        taxTrans.TransDate     = jour.InvoiceDate;
+        taxTrans.doInsert();
+        ttscommit;
+
+        return jour;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testDocumentTypeRule</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testDocumentTypeRule()
+    {
+        ETISTaxCustGroupMapping mapping;
+
+        this.setupData();
+
+        ttsbegin;
+        mapping.CustGroupId  = 'CUST-DEL';
+        mapping.DocumentType = ETISTaxDocumentType::None;
+        mapping.insert();
+        ttscommit;
+
+        this.assertEquals(ETISTaxDocumentType::EReceipt, ETISTaxCustGroupMapping::documentTypeFor('CUST-B2C'), 'Mapped B2C group');
+        this.assertEquals(ETISTaxDocumentType::EInvoice, ETISTaxCustGroupMapping::documentTypeFor('CUST-B2B'), 'Unmapped group defaults to e-invoice');
+        this.assertEquals(ETISTaxDocumentType::None, ETISTaxCustGroupMapping::documentTypeFor('CUST-DEL'), 'Group mapped to None');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testEnqueueAndBuildReceipt</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testEnqueueAndBuildReceipt()
+    {
+        CustInvoiceJour     jour;
+        ETISTaxDocumentLog  log;
+        str                 json;
+
+        this.setupData();
+        jour = this.createInvoice('ETATEST-R1', 1);
+
+        this.assertTrue(ETISTaxDocumentEnqueue::enqueue(jour), 'Queued');
+        this.assertFalse(ETISTaxDocumentEnqueue::enqueue(jour), 'Queued only once');
+
+        log = ETISTaxDocumentLog::findByInvoice(jour.RecId);
+        this.assertEquals(ETISTaxDocumentType::EReceipt, log.DocumentType, 'Document type');
+        this.assertEquals(ETISTaxDocumentStatus::Pending, log.Status, 'Status');
+        this.assertEquals(NoYes::No, log.IsReturn, 'Not a return');
+
+        json = ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).build(log);
+        ETISTaxIntegrationTest::write('receipt.json', json);
+
+        this.assertTrue(strStartsWith(json, '[{"posSerialNumber":"POS-001"'), 'Array of documents');
+        this.assertTrue(strScan(json, '"internalId":"ETATEST-R1"', 1, strLen(json)) > 0, 'internalId');
+        this.assertTrue(strScan(json, '"documentType":"s"', 1, strLen(json)) > 0, 'documentType');
+        this.assertTrue(strScan(json, '"currencyRate":1', 1, strLen(json)) > 0, 'currencyRate');
+        this.assertTrue(strScan(json, '"extraDiscountAmount":5', 1, strLen(json)) > 0, 'extraDiscountAmount');
+        this.assertTrue(strScan(json, '"type":"P"', 1, strLen(json)) > 0, 'customer type');
+        this.assertTrue(strScan(json, '"id":"' + B2CCustomer + '"', 1, strLen(json)) > 0, 'customer id');
+        this.assertTrue(strScan(json, '"purchaseOrderReference":"CUST-REF-1"', 1, strLen(json)) > 0, 'purchaseOrderReference');
+        this.assertTrue(strScan(json, '"amount":50,', 1, strLen(json)) > 0, 'line amount');
+        this.assertTrue(strScan(json, '"quantity":2,', 1, strLen(json)) > 0, 'quantity');
+        this.assertTrue(strScan(json, '"internalCode":"6221234567890","isGs1":true', 1, strLen(json)) > 0, 'item code');
+        this.assertTrue(strScan(json, '"rates":"14","subTaxes":"V009","taxes":"T1","unit":"EA"', 1, strLen(json)) > 0, 'taxes and unit');
+        this.assertTrue(strScan(json, '"valueDifference":0}]}]', 1, strLen(json)) > 0, 'end of document');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCreditNote</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testCreditNote()
+    {
+        CustInvoiceJour     jour;
+        ETISTaxDocumentLog  log;
+        str                 json;
+
+        this.setupData();
+        jour = this.createInvoice('ETATEST-C1', -1);
+
+        ETISTaxDocumentEnqueue::enqueue(jour);
+        log = ETISTaxDocumentLog::findByInvoice(jour.RecId);
+        this.assertEquals(NoYes::Yes, log.IsReturn, 'Return');
+
+        json = ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).build(log);
+        ETISTaxIntegrationTest::write('return-receipt.json', json);
+
+        this.assertTrue(strScan(json, '"documentType":"r"', 1, strLen(json)) > 0, 'Return receipt code');
+        this.assertTrue(strScan(json, '"quantity":2,', 1, strLen(json)) > 0, 'Positive quantity');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testEnqueueDisabled</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testEnqueueDisabled()
+    {
+        ETISTaxParameters   parameters;
+        CustInvoiceJour     jour;
+
+        this.setupData();
+        ttsbegin;
+        parameters = ETISTaxParameters::find(true);
+        parameters.ReceiptEnabled = NoYes::No;
+        parameters.update();
+        ttscommit;
+
+        jour = this.createInvoice('ETATEST-D1', 1);
+        this.assertFalse(ETISTaxDocumentEnqueue::enqueue(jour), 'Not queued when receipts are disabled');
+        this.assertEquals(0, ETISTaxDocumentLog::findByInvoice(jour.RecId).RecId, 'No row');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testParser</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testParser()
+    {
+        ETISTaxResponseParser parser = new ETISTaxResponseParser();
+
+        parser.read(202, '{"submissionId":"SUB1","acceptedDocuments":[{"uuid":"U1","longId":"L1","internalId":"X"}],"rejectedDocuments":[]}', '');
+        this.assertEquals(ETISTaxDocumentStatus::Submitted, parser.parmStatus(), 'ETA accepted');
+        this.assertEquals('SUB1', parser.parmSubmissionUuid(), 'Submission');
+        this.assertEquals('U1', parser.parmDocumentUuid(), 'UUID');
+        this.assertEquals('L1', parser.parmLongId(), 'Long ID');
+
+        parser = new ETISTaxResponseParser();
+        parser.read(202, '{"submissionId":"SUB2","acceptedDocuments":[],"rejectedDocuments":[{"internalId":"X","error":{"message":"Validation Error","details":"bad item code"}}]}', '');
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, parser.parmStatus(), 'ETA rejected');
+        this.assertTrue(strScan(parser.parmErrorMessage(), 'bad item code', 1, 1000) > 0, 'Rejected error');
+
+        parser = new ETISTaxResponseParser();
+        parser.read(200, '[{"uuid":"U3","status":"Valid"}]', '');
+        this.assertEquals(ETISTaxDocumentStatus::Valid, parser.parmStatus(), 'Flat array valid');
+        this.assertEquals('U3', parser.parmDocumentUuid(), 'Flat UUID');
+
+        parser = new ETISTaxResponseParser();
+        parser.read(400, '{"message":"documentType is invalid"}', '');
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, parser.parmStatus(), '400');
+        this.assertTrue(strScan(parser.parmErrorMessage(), 'documentType is invalid', 1, 1000) > 0, '400 message');
+
+        parser = new ETISTaxResponseParser();
+        parser.read(503, 'Service Unavailable', '');
+        this.assertEquals(ETISTaxDocumentStatus::Failed, parser.parmStatus(), '503 is retried');
+
+        parser = new ETISTaxResponseParser();
+        parser.read(0, '', 'Unable to connect');
+        this.assertEquals(ETISTaxDocumentStatus::Failed, parser.parmStatus(), 'No answer is retried');
+        this.assertEquals('Unable to connect', parser.parmErrorMessage(), 'Transport error');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendInvoice</Name>
+				<Source><![CDATA[
+    private ETISTaxDocumentLog sendInvoice(InvoiceId _invoiceId, str _path)
+    {
+        ETISTaxDocumentSendService  service = new ETISTaxDocumentSendService();
+        ETISTaxParameters           parameters;
+        CustInvoiceJour             jour;
+        ETISTaxDocumentLog          log;
+
+        this.setupData(_path);
+        parameters = ETISTaxParameters::find();
+        jour = this.createInvoice(_invoiceId, 1);
+        ETISTaxDocumentEnqueue::enqueue(jour);
+        log = ETISTaxDocumentLog::findByInvoice(jour.RecId);
+
+        service.sendOne(log.RecId, parameters, ETISTaxHttpClient::construct(parameters));
+
+        log = ETISTaxDocumentLog::find(log.RecId);
+        ETISTaxIntegrationTest::write(_path + '-log.txt', strFmt('Status=%1 Attempts=%2 Http=%3 Sub=%4 Uuid=%5 Long=%6 Next=%7\r\nError=%8\r\nResponse=%9',
+            log.Status, log.Attempts, log.HttpStatus, log.SubmissionUuid, log.DocumentUuid, log.LongId, log.NextAttemptDateTime, log.ErrorMessage, log.ResponseJson));
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSendAccepted</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSendAccepted()
+    {
+        ETISTaxDocumentLog log = this.sendInvoice('ETATEST-S1', 'receipts');
+
+        this.assertEquals(ETISTaxDocumentStatus::Submitted, log.Status, 'Submitted: ' + log.ErrorMessage);
+        this.assertEquals(202, log.HttpStatus, 'HTTP status');
+        this.assertEquals('STUB-SUB-1', log.SubmissionUuid, 'Submission UUID');
+        this.assertEquals('STUB-UUID-ETATEST-S1', log.DocumentUuid, 'Document UUID');
+        this.assertEquals(1, log.Attempts, 'Attempts');
+        this.assertTrue(log.RequestJson != '', 'Request kept');
+        this.assertFalse(log.canResend(), 'Accepted documents cannot be resent');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSendRejected</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSendRejected()
+    {
+        ETISTaxDocumentLog log = this.sendInvoice('ETATEST-S2', 'reject');
+
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, log.Status, 'Rejected');
+        this.assertTrue(strScan(log.ErrorMessage, 'Item code not registered', 1, 1000) > 0, 'Error kept: ' + log.ErrorMessage);
+        this.assertTrue(log.canResend(), 'Rejected documents can be resent');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSendFailedIsRetried</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSendFailedIsRetried()
+    {
+        ETISTaxDocumentLog log = this.sendInvoice('ETATEST-S3', 'fail');
+
+        this.assertEquals(ETISTaxDocumentStatus::Failed, log.Status, 'Failed');
+        this.assertEquals(500, log.HttpStatus, 'HTTP status');
+        this.assertTrue(log.NextAttemptDateTime > DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), 5), 'Retry later');
+
+        ETISTaxDocumentLog::resend(log.RecId);
+        log = ETISTaxDocumentLog::find(log.RecId);
+        this.assertEquals(ETISTaxDocumentStatus::Pending, log.Status, 'Resent');
+        this.assertEquals(0, log.Attempts, 'Attempts reset');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

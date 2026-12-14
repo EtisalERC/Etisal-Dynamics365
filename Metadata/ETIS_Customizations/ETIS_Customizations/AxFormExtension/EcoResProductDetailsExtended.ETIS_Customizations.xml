@@ -33,6 +33,40 @@
 			<PositionType>AfterItem</PositionType>
 			<PreviousSibling>EcoResProduct_SearchNameGrid</PreviousSibling>
 		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISEtaGroupExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>ETISEtaGroup</Name>
+				<Type>Group</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormComboBoxControl">
+						<Name>InventTable_ETISEtaItemType</Name>
+						<Type>ComboBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISEtaItemType</DataField>
+						<DataSource>InventTable</DataSource>
+						<Items />
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>InventTable_ETISEtaItemCode</Name>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISEtaItemCode</DataField>
+						<DataSource>InventTable</DataSource>
+					</AxFormControl>
+				</Controls>
+				<Caption>@ETISTax:ETISTaxGroupEtaItem</Caption>
+				<DataSource>InventTable</DataSource>
+			</FormControl>
+			<Parent>TabPageSales</Parent>
+		</AxFormExtensionControl>
 	</Controls>
 	<DataSourceModifications />
 	<DataSourceReferences />

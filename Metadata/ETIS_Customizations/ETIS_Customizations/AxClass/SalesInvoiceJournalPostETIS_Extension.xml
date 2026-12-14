@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>SalesInvoiceJournalPostETIS_Extension</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Queues the ETA tax document (e-receipt or e-invoice) of a posted sales invoice or credit note.
+/// </summary>
+/// <remarks>
+/// endPost runs inside the posting transaction: the queue row is committed or rolled back with the invoice.
+/// Nothing is sent here; the batch job "Send tax documents" sends it. Pro forma invoices are skipped.
+/// </remarks>
+[ExtensionOf(classStr(SalesInvoiceJournalPost))]
+final class SalesInvoiceJournalPostETIS_Extension
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>endPost</Name>
+				<Source><![CDATA[
+    protected void endPost()
+    {
+        next endPost();
+
+        if (!this.isProforma())
+        {
+            CustInvoiceJour custInvoiceJour = this.parmJournalTable() as CustInvoiceJour;
+
+            if (custInvoiceJour && custInvoiceJour.RecId)
+            {
+                ETISTaxDocumentEnqueue::enqueue(custInvoiceJour);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

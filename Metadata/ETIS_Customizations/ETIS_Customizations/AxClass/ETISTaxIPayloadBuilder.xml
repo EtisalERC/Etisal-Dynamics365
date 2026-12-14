@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxIPayloadBuilder</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Builds the JSON sent to the tax provider for one queued tax document (strategy per document type).
+/// </summary>
+/// <remarks>
+/// Implementations: <c>ETISTaxReceiptBuilder</c> (e-receipt) and <c>ETISTaxInvoiceBuilder</c> (e-invoice);
+/// get one with <c>ETISTaxPayloadBuilderBase::newForDocumentType</c>.
+/// </remarks>
+public interface ETISTaxIPayloadBuilder
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>documentType</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The document type the builder handles.
+    /// </summary>
+    public ETISTaxDocumentType documentType()
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>build</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Builds the JSON of a queued document; the current company must be the company of the row.
+    /// </summary>
+    /// <param name = "_log">The queued document.</param>
+    /// <returns>The JSON body.</returns>
+    public str build(ETISTaxDocumentLog _log)
+    {
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

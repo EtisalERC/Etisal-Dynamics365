@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxInvoiceBuilder</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Builds the tax provider's JSON of an e-invoice (B2B customer groups and every unmapped group).
+/// </summary>
+/// <remarks>
+/// Same provider format as the other document type for now; only the documentType and customer type codes differ.
+/// TODO: add the fields specific to this document type once the provider's documentation is available.
+/// </remarks>
+public final class ETISTaxInvoiceBuilder extends ETISTaxPayloadBuilderBase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>documentType</Name>
+				<Source><![CDATA[
+    public ETISTaxDocumentType documentType()
+    {
+        return ETISTaxDocumentType::EInvoice;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>documentTypeCode</Name>
+				<Source><![CDATA[
+    protected str documentTypeCode(boolean _isReturn)
+    {
+        return _isReturn ? parameters.DocTypeCreditNote : parameters.DocTypeInvoice;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>customerTypeCode</Name>
+				<Source><![CDATA[
+    protected str customerTypeCode()
+    {
+        return parameters.CustTypeInvoice;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

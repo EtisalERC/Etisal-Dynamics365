@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxDocumentSendController</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Sends the queued tax documents to the tax provider ("Send tax documents"), at once or in batch.
+/// Recommended: a batch job recurring every 5 to 15 minutes in each company that sends tax documents.
+/// </summary>
+public class ETISTaxDocumentSendController extends SysOperationServiceController
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISTaxDocumentSendController construct()
+    {
+        ETISTaxDocumentSendController controller = new ETISTaxDocumentSendController(
+            classStr(ETISTaxDocumentSendService),
+            methodStr(ETISTaxDocumentSendService, send),
+            SysOperationExecutionMode::Synchronous);
+
+        controller.parmDialogCaption("@ETISTax:ETISTaxDocumentSend");
+
+        return controller;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISTaxDocumentSendController::construct().startOperation();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultCaption</Name>
+				<Source><![CDATA[
+    public ClassDescription defaultCaption()
+    {
+        return "@ETISTax:ETISTaxDocumentSend";
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>canGoBatch</Name>
+				<Source><![CDATA[
+    public boolean canGoBatch()
+    {
+        return true;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

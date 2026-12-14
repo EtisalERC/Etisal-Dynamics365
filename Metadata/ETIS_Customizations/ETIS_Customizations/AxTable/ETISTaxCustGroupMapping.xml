@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxCustGroupMapping</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// ETA tax integration mapping, per company: see the developer documentation label of the table.
+/// </summary>
+public class ETISTaxCustGroupMapping extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the mapping of a CustGroupId.
+    /// </summary>
+    public static ETISTaxCustGroupMapping find(str _key, boolean _forUpdate = false)
+    {
+        ETISTaxCustGroupMapping mapping;
+
+        mapping.selectForUpdate(_forUpdate);
+
+        if (_key)
+        {
+            select firstonly mapping
+                where mapping.CustGroupId == _key;
+        }
+
+        return mapping;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>documentTypeFor</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The ETA document type of a customer group: the mapped type, or E-invoice when the group is not mapped.
+    /// </summary>
+    public static ETISTaxDocumentType documentTypeFor(CustGroupId _custGroupId)
+    {
+        ETISTaxCustGroupMapping mapping = ETISTaxCustGroupMapping::find(_custGroupId);
+
+        return mapping.RecId ? mapping.DocumentType : ETISTaxDocumentType::EInvoice;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISTax:ETISTaxCustGroupMappingDev</DeveloperDocumentation>
+	<FormRef>ETISTaxCustGroupMapping</FormRef>
+	<Label>@ETISTax:ETISTaxCustGroupMapping</Label>
+	<TableGroup>Group</TableGroup>
+	<TitleField1>CustGroupId</TitleField1>
+	<CacheLookup>Found</CacheLookup>
+	<ClusteredIndex>KeyIdx</ClusteredIndex>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>KeyIdx</PrimaryIndex>
+	<ReplacementKey>KeyIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>CustGroupId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>DocumentType</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>CustGroupId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>DocumentType</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>CustGroupId</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CustGroupId</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CustGroupId</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>DocumentType</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISTaxDocumentType</EnumType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>KeyIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>CustGroupId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations>
+		<AxTableRelation>
+			<Name>CustGroup</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>CustGroup</RelatedTable>
+			<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>CustGroupId</Name>
+					<Field>CustGroupId</Field>
+					<RelatedField>CustGroup</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+		</AxTableRelation>
+	</Relations>
+	<StateMachines />
+</AxTable>

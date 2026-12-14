@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxResponseParser</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Reads the tax provider's answer to a document submission: the new status of the document, the UUIDs and the error.
+/// </summary>
+/// <remarks>
+/// The provider's response format is not documented yet, so the answer is read generically:
+/// ETA style (submissionId / submissionUUID, acceptedDocuments[0].uuid / longId, rejectedDocuments[0].error),
+/// or flat fields (uuid, longId, status, message / error), on the root object or on the first element of a root array.
+/// Outcome: no answer, HTTP 5xx, 401, 403, 408 or 429 -> Failed (retried); other 4xx -> Rejected; 2xx with a
+/// rejected document -> Rejected; 2xx with a status of valid / invalid / rejected / cancelled -> that status;
+/// any other 2xx -> Submitted. The raw answer is always kept by the caller.
+/// TODO: align with the provider's documented response and status values.
+/// </remarks>
+public final class ETISTaxResponseParser
+{
+    ETISTaxDocumentStatus   status;
+    str                     submissionUuid;
+    str                     documentUuid;
+    str                     longId;
+    str                     errorMessage;
+    str                     statusText;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmStatus</Name>
+				<Source><![CDATA[
+    public ETISTaxDocumentStatus parmStatus(ETISTaxDocumentStatus _status = status)
+    {
+        status = _status;
+        return status;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSubmissionUuid</Name>
+				<Source><![CDATA[
+    public str parmSubmissionUuid(str _value = submissionUuid)
+    {
+        submissionUuid = _value;
+        return submissionUuid;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDocumentUuid</Name>
+				<Source><![CDATA[
+    public str parmDocumentUuid(str _value = documentUuid)
+    {
+        documentUuid = _value;
+        return documentUuid;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLongId</Name>
+				<Source><![CDATA[
+    public str parmLongId(str _value = longId)
+    {
+        longId = _value;
+        return longId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmErrorMessage</Name>
+				<Source><![CDATA[
+    public str parmErrorMessage(str _value = errorMessage)
+    {
+        errorMessage = _value;
+        return errorMessage;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStatusText</Name>
+				<Source><![CDATA[
+    public str parmStatusText(str _value = statusText)
+    {
+        statusText = _value;
+        return statusText;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parse</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads an HTTP outcome.
+    /// </summary>
+    /// <param name = "_result">The outcome of the call.</param>
+    /// <returns>The parser holding the status, UUIDs and error.</returns>
+    public static ETISTaxResponseParser parse(ETISMagentoHttpResult _result)
+    {
+        ETISTaxResponseParser parser = new ETISTaxResponseParser();
+        parser.read(_result.parmHttpStatus(), _result.parmBody(), _result.parmErrorMessage());
+        return parser;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>read</Name>
+				<Source><![CDATA[
+    public void read(int _httpStatus, str _body, str _transportError)
+    {
+        str rejected;
+
+        this.readJson(_body);
+
+        rejected = this.rejectedText(_body);
+
+        if (_httpStatus == 0 || _httpStatus >= 500 || _httpStatus == 401 || _httpStatus == 403 || _httpStatus == 408 || _httpStatus == 429)
+        {
+            status = ETISTaxDocumentStatus::Failed;
+            errorMessage = _transportError ? _transportError : this.httpError(_httpStatus, _body);
+        }
+        else if (_httpStatus < 200 || _httpStatus >= 300)
+        {
+            status = ETISTaxDocumentStatus::Rejected;
+            errorMessage = rejected ? rejected : this.httpError(_httpStatus, _body);
+        }
+        else if (rejected)
+        {
+            status = ETISTaxDocumentStatus::Rejected;
+            errorMessage = rejected;
+        }
+        else
+        {
+            status = ETISTaxResponseParser::statusFromText(statusText);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>httpError</Name>
+				<Source><![CDATA[
+    private str httpError(int _httpStatus, str _body)
+    {
+        if (errorMessage)
+        {
+            return strFmt("@ETISTax:ETISTaxHttpError", _httpStatus, errorMessage);
+        }
+
+        return strFmt("@ETISTax:ETISTaxHttpError", _httpStatus, subStr(_body, 1, 1000));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readJson</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Takes the UUIDs, status and message from the answer, when it is JSON.
+    /// </summary>
+    private void readJson(str _body)
+    {
+        submissionUuid = ETISTaxResponseParser::firstText(_body, ['submissionId', 'submissionUUID', 'submissionUuid', '[0].submissionId', '[0].submissionUUID']);
+        documentUuid   = ETISTaxResponseParser::firstText(_body, ['acceptedDocuments[0].uuid', 'uuid', 'UUID', 'documentUUID', 'documentUuid',
+                                                                  '[0].acceptedDocuments[0].uuid', '[0].uuid', '[0].UUID', '[0].documentUUID']);
+        longId         = ETISTaxResponseParser::firstText(_body, ['acceptedDocuments[0].longId', 'longId', 'longID', '[0].acceptedDocuments[0].longId', '[0].longId']);
+        statusText     = ETISTaxResponseParser::firstText(_body, ['status', 'Status', 'documentStatus', '[0].status', '[0].Status', '[0].documentStatus']);
+        errorMessage   = ETISTaxResponseParser::firstText(_body, ['error.message', 'message', 'Message', 'error', 'errors', 'errorMessage',
+                                                                  '[0].error.message', '[0].message', '[0].error', '[0].errors']);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>rejectedText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The error of the first rejected document (ETA style), or empty when no document was rejected.
+    /// </summary>
+    private str rejectedText(str _body)
+    {
+        str message = ETISTaxResponseParser::firstText(_body, ['rejectedDocuments[0].error.message', '[0].rejectedDocuments[0].error.message']);
+        str details = ETISTaxResponseParser::firstText(_body, ['rejectedDocuments[0].error.details', '[0].rejectedDocuments[0].error.details']);
+        str whole   = ETISTaxResponseParser::firstText(_body, ['rejectedDocuments[0]', '[0].rejectedDocuments[0]']);
+
+        if (message || details)
+        {
+            return strLRTrim(message + (details ? ' ' + details : ''));
+        }
+
+        return whole;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>statusFromText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The document status of a status text of a successful answer.
+    /// </summary>
+    public static ETISTaxDocumentStatus statusFromText(str _statusText)
+    {
+        switch (strLwr(strLRTrim(_statusText)))
+        {
+            case 'valid':
+                return ETISTaxDocumentStatus::Valid;
+
+            case 'invalid':
+                return ETISTaxDocumentStatus::Invalid;
+
+            case 'rejected':
+            case 'failed':
+            case 'error':
+                return ETISTaxDocumentStatus::Rejected;
+
+            case 'cancelled':
+            case 'canceled':
+                return ETISTaxDocumentStatus::Cancelled;
+        }
+
+        return ETISTaxDocumentStatus::Submitted;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>firstText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The text of the first of several JSON paths that has a value.
+    /// </summary>
+    public static str firstText(str _json, container _paths)
+    {
+        int i;
+        str text;
+
+        for (i = 1; i <= conLen(_paths) && !text; i++)
+        {
+            text = ETISTaxResponseParser::tokenText(_json, conPeek(_paths, i));
+        }
+
+        return text;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>tokenText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The text at a JSON path (for example acceptedDocuments[0].uuid); empty when the body is not JSON or has no value there.
+    /// </summary>
+    public static str tokenText(str _json, str _path)
+    {
+        Newtonsoft.Json.Linq.JToken root;
+        Newtonsoft.Json.Linq.JToken token;
+        str                         text;
+        str                         json = strLRTrim(_json);
+
+        if (!json || (!strStartsWith(json, '{') && !strStartsWith(json, '[')))
+        {
+            return '';
+        }
+
+        try
+        {
+            root = Newtonsoft.Json.Linq.JToken::Parse(json);
+            if (!CLRInterop::isNull(root))
+            {
+                if (strStartsWith(_path, '[') && root.get_Type() != Newtonsoft.Json.Linq.JTokenType::Array)
+                {
+                    return '';
+                }
+                token = root.SelectToken(_path);
+                if (!CLRInterop::isNull(token) && token.get_Type() != Newtonsoft.Json.Linq.JTokenType::Null)
+                {
+                    text = token.ToString();
+                }
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            text = '';
+        }
+        catch
+        {
+            text = '';
+        }
+
+        return strLRTrim(text);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

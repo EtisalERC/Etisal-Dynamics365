@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxCodeMapping</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// ETA tax integration mapping, per company: see the developer documentation label of the table.
+/// </summary>
+public class ETISTaxCodeMapping extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the mapping of a TaxCode.
+    /// </summary>
+    public static ETISTaxCodeMapping find(str _key, boolean _forUpdate = false)
+    {
+        ETISTaxCodeMapping mapping;
+
+        mapping.selectForUpdate(_forUpdate);
+
+        if (_key)
+        {
+            select firstonly mapping
+                where mapping.TaxCode == _key;
+        }
+
+        return mapping;
+    }
+
+]]></Source>
+			</Method>
+
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISTax:ETISTaxCodeMappingDev</DeveloperDocumentation>
+	<FormRef>ETISTaxCodeMapping</FormRef>
+	<Label>@ETISTax:ETISTaxCodeMapping</Label>
+	<TableGroup>Group</TableGroup>
+	<TitleField1>TaxCode</TitleField1>
+	<CacheLookup>Found</CacheLookup>
+	<ClusteredIndex>KeyIdx</ClusteredIndex>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>KeyIdx</PrimaryIndex>
+	<ReplacementKey>KeyIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>TaxCode</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>EtaTaxType</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>EtaSubType</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>TaxCode</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>EtaTaxType</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>EtaSubType</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>TaxCode</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>TaxCode</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TaxCode</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>EtaTaxType</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISEtaTaxType</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>EtaSubType</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISEtaTaxSubType</ExtendedDataType>
+			<Mandatory>No</Mandatory>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>KeyIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>TaxCode</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations>
+		<AxTableRelation>
+			<Name>TaxTable</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>TaxTable</RelatedTable>
+			<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>TaxCode</Name>
+					<Field>TaxCode</Field>
+					<RelatedField>TaxCode</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+		</AxTableRelation>
+	</Relations>
+	<StateMachines />
+</AxTable>

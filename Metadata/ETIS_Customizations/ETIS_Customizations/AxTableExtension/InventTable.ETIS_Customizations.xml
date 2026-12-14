@@ -10,6 +10,16 @@
 			<Name>ETISProductModel</Name>
 			<ExtendedDataType>ETISProductModel</ExtendedDataType>
 		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ETISEtaItemType</Name>
+			<EnumType>ETISEtaItemType</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ETISEtaItemCode</Name>
+			<ExtendedDataType>ETISEtaItemCode</ExtendedDataType>
+		</AxTableField>
 	</Fields>
 	<FullTextIndexes />
 	<Indexes />

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxDocumentEnqueue</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Queues posted customer invoices and credit notes for the Egyptian Tax Authority (ETA) integration.
+/// </summary>
+/// <remarks>
+/// The document type comes from the customer group of the invoice (ETISTaxCustGroupMapping): a mapped group
+/// wins, an unmapped group means E-invoice, and "None" means the invoice is not sent. A row is only queued when
+/// that document type is enabled in the tax integration parameters of the company. A credit note (negative
+/// invoice amount) is flagged as a return. enqueue runs inside the posting transaction, only reads and inserts,
+/// and never calls the tax provider.
+/// </remarks>
+public final class ETISTaxDocumentEnqueue
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>documentType</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The ETA document type of a posted invoice.
+    /// </summary>
+    public static ETISTaxDocumentType documentType(CustInvoiceJour _custInvoiceJour)
+    {
+        CustGroupId custGroupId = _custInvoiceJour.CustGroup;
+
+        if (!custGroupId)
+        {
+            custGroupId = CustTable::find(_custInvoiceJour.InvoiceAccount).CustGroup;
+        }
+
+        return ETISTaxCustGroupMapping::documentTypeFor(custGroupId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>enqueue</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Queues a posted invoice or credit note, once.
+    /// </summary>
+    /// <param name = "_custInvoiceJour">The posted invoice.</param>
+    /// <param name = "_force">true to queue it even when the document type is disabled (for tests and manual re-queueing).</param>
+    /// <returns>true if a new row was queued.</returns>
+    public static boolean enqueue(CustInvoiceJour _custInvoiceJour, boolean _force = false)
+    {
+        ETISTaxDocumentLog  log;
+        ETISTaxParameters   parameters;
+        ETISTaxDocumentType documentType;
+        boolean             queued;
+
+        if (!_custInvoiceJour.RecId)
+        {
+            return false;
+        }
+
+        try
+        {
+            changecompany(_custInvoiceJour.DataAreaId ? _custInvoiceJour.DataAreaId : curExt())
+            {
+                parameters   = ETISTaxParameters::find();
+                documentType = ETISTaxDocumentEnqueue::documentType(_custInvoiceJour);
+
+                if (documentType != ETISTaxDocumentType::None
+                    && (_force || parameters.isDocumentTypeEnabled(documentType)))
+                {
+                    select firstonly RecId from log
+                        where log.CustInvoiceJourRecId == _custInvoiceJour.RecId;
+
+                    if (!log.RecId)
+                    {
+                        log.clear();
+                        log.CustInvoiceJourRecId = _custInvoiceJour.RecId;
+                        log.InvoiceId            = _custInvoiceJour.InvoiceId;
+                        log.InvoiceDate          = _custInvoiceJour.InvoiceDate;
+                        log.SalesId              = _custInvoiceJour.SalesId;
+                        log.CustAccount          = _custInvoiceJour.InvoiceAccount;
+                        log.CustGroup            = _custInvoiceJour.CustGroup;
+                        log.InvoiceAmount        = _custInvoiceJour.InvoiceAmount;
+                        log.CurrencyCode         = _custInvoiceJour.CurrencyCode;
+                        log.DocumentType         = documentType;
+                        log.IsReturn             = _custInvoiceJour.InvoiceAmount < 0 ? NoYes::Yes : NoYes::No;
+                        log.Status               = ETISTaxDocumentStatus::Pending;
+                        log.Attempts             = 0;
+                        log.NextAttemptDateTime  = DateTimeUtil::utcNow();
+
+                        ttsbegin;
+                        log.insert();
+                        ttscommit;
+
+                        queued = true;
+                    }
+                }
+            }
+        }
+        catch (Exception::DuplicateKeyException)
+        {
+            // Queued at the same moment by another process: nothing more to do.
+            queued = false;
+        }
+
+        return queued;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

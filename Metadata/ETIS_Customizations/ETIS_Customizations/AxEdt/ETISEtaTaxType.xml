@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEdt xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns=""
+	i:type="AxEdtString">
+	<Name>ETISEtaTaxType</Name>
+	<HelpText>@ETISTax:ETISEtaTaxTypeHelp</HelpText>
+	<Label>@ETISTax:ETISEtaTaxType</Label>
+	<ArrayElements />
+	<Relations />
+	<TableReferences />
+	<StringSize>10</StringSize>
+</AxEdt>

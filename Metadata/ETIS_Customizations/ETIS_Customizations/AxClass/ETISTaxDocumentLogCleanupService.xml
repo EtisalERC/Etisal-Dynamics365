@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxDocumentLogCleanupService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Cleans up old rows of the tax document log of the current company.
+/// </summary>
+/// <remarks>
+/// Rows that ended well (Submitted, Valid, Cancelled) are cleaned after RetentionDays; rows that ended in error
+/// (Invalid, Rejected, Failed) after KeepErrorsDays, or after RetentionDays when that is longer. Pending rows are
+/// never touched. With ClearPayloadsOnly (the default) only the request and response JSON are emptied, so the
+/// invoice, status and the UUIDs given by the tax authority are kept; otherwise the rows are deleted.
+/// </remarks>
+public class ETISTaxDocumentLogCleanupService extends SysOperationServiceBase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>cleanup</Name>
+				<Source><![CDATA[
+    public void cleanup(ETISTaxDocumentLogCleanupContract _contract)
+    {
+        ETISTaxDocumentLog  log;
+        int64               done, doneErrors;
+
+        if (!_contract.validate())
+        {
+            throw Exception::Error;
+        }
+
+        utcdatetime now         = DateTimeUtil::utcNow();
+        utcdatetime cutoff      = DateTimeUtil::addDays(now, -_contract.parmRetentionDays());
+        utcdatetime errorCutoff = DateTimeUtil::addDays(now, -max(_contract.parmRetentionDays(), _contract.parmKeepErrorsDays()));
+
+        ttsbegin;
+
+        log.skipDataMethods(true);
+        log.skipDeleteActions(true);
+        log.skipEvents(true);
+
+        if (_contract.parmClearPayloadsOnly())
+        {
+            update_recordset log
+                setting RequestJson = '', ResponseJson = ''
+                where log.CreatedDateTime < cutoff
+                   && (log.Status == ETISTaxDocumentStatus::Submitted || log.Status == ETISTaxDocumentStatus::Valid || log.Status == ETISTaxDocumentStatus::Cancelled)
+                   && (log.RequestJson != '' || log.ResponseJson != '');
+            done = log.RowCount();
+
+            update_recordset log
+                setting RequestJson = '', ResponseJson = ''
+                where log.CreatedDateTime < errorCutoff
+                   && (log.Status == ETISTaxDocumentStatus::Invalid || log.Status == ETISTaxDocumentStatus::Rejected || log.Status == ETISTaxDocumentStatus::Failed)
+                   && (log.RequestJson != '' || log.ResponseJson != '');
+            doneErrors = log.RowCount();
+        }
+        else
+        {
+            delete_from log
+                where log.CreatedDateTime < cutoff
+                   && (log.Status == ETISTaxDocumentStatus::Submitted || log.Status == ETISTaxDocumentStatus::Valid || log.Status == ETISTaxDocumentStatus::Cancelled);
+            done = log.RowCount();
+
+            delete_from log
+                where log.CreatedDateTime < errorCutoff
+                   && (log.Status == ETISTaxDocumentStatus::Invalid || log.Status == ETISTaxDocumentStatus::Rejected || log.Status == ETISTaxDocumentStatus::Failed);
+            doneErrors = log.RowCount();
+        }
+
+        ttscommit;
+
+        info(strFmt("@ETISTax:ETISTaxLogCleanupDone", done + doneErrors, doneErrors));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

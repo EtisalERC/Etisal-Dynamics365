@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxIntegrationMaintain</Name>
+	<Description>@ETISTax:ETISTaxIntegrationMaintainDesc</Description>
+	<Label>@ETISTax:ETISTaxIntegrationMaintain</Label>
+	<Privileges>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISTaxSetupMaintain</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISTaxDocumentLogMaintain</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISTaxDocumentSendRun</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISTaxDocumentLogCleanupRun</Name>
+		</AxSecurityPrivilegeReference>
+	</Privileges>
+</AxSecurityDuty>

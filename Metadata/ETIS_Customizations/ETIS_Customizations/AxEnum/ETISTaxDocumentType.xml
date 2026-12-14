@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxDocumentType</Name>
+	<Help>@ETISTax:ETISTaxDocumentTypeHelp</Help>
+	<Label>@ETISTax:ETISTaxDocumentType</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>None</Name>
+			<Label>@ETISTax:ETISTaxDocumentTypeNone</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>EReceipt</Name>
+			<Label>@ETISTax:ETISTaxDocumentTypeEReceipt</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>EInvoice</Name>
+			<Label>@ETISTax:ETISTaxDocumentTypeEInvoice</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+	</EnumValues>
+</AxEnum>

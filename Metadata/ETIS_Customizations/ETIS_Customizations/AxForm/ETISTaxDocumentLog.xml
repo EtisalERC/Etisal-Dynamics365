@@ -1,0 +1,623 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>ETISTaxDocumentLog</Name>
+	<SourceCode>
+		<Methods xmlns="">
+			<Method>
+				<Name>classDeclaration</Name>
+				<Source><![CDATA[
+/// <summary>
+/// Inquiry of the tax documents (e-receipts, e-invoices) queued for and sent to the tax provider, with the
+/// request and response JSON, Resend and Mark cancelled. Opened from a customer invoice journal it shows the
+/// documents of that invoice only.
+/// </summary>
+[Form]
+public class ETISTaxDocumentLog extends FormRun
+{
+}
+]]></Source>
+			</Method>
+		</Methods>
+		<DataSources xmlns="">
+			<DataSource>
+				<Name>ETISTaxDocumentLog</Name>
+				<Methods>
+					<Method>
+						<Name>init</Name>
+						<Source><![CDATA[
+        public void init()
+        {
+            super();
+
+            QueryBuildDataSource qbds = this.query().dataSourceTable(tableNum(ETISTaxDocumentLog));
+
+            // Opened from a customer invoice journal: only that invoice.
+            if (element.args() && element.args().dataset() == tableNum(CustInvoiceJour) && element.args().record())
+            {
+                CustInvoiceJour custInvoiceJour = element.args().record();
+                qbds.addRange(fieldNum(ETISTaxDocumentLog, CustInvoiceJourRecId)).value(queryValue(custInvoiceJour.RecId));
+            }
+
+            // Newest first.
+            qbds.clearSortIndex();
+            qbds.addSortField(fieldNum(ETISTaxDocumentLog, CreatedDateTime), SortOrder::Descending);
+        }
+
+]]></Source>
+					</Method>
+					<Method>
+						<Name>active</Name>
+						<Source><![CDATA[
+        public int active()
+        {
+            int ret = super();
+
+            ResendButton.enabled(ETISTaxDocumentLog.canResend());
+            CancelButton.enabled(ETISTaxDocumentLog.canCancel());
+
+            return ret;
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+				<Fields />
+			</DataSource>
+		</DataSources>
+		<DataControls xmlns="">
+			<Control>
+				<Name>ResendButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            ETISTaxDocumentLog::resend(ETISTaxDocumentLog.RecId);
+            ETISTaxDocumentLog_ds.research(true);
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+			<Control>
+				<Name>CancelButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            if (Box::yesNo("@ETISTax:ETISTaxMarkCancelledConfirm", DialogButton::No) == DialogButton::Yes)
+            {
+                ETISTaxDocumentLog::markCancelled(ETISTaxDocumentLog.RecId);
+                ETISTaxDocumentLog_ds.research(true);
+            }
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+			<Control>
+				<Name>ViewRequestButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            TabRequest.setFocus();
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+			<Control>
+				<Name>ViewResponseButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            TabResponse.setFocus();
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+		</DataControls>
+		<Members xmlns="" />
+	</SourceCode>
+	<DataSources>
+		<AxFormDataSource xmlns="">
+			<Name>ETISTaxDocumentLog</Name>
+			<Table>ETISTaxDocumentLog</Table>
+			<Fields>
+				<AxFormDataSourceField>
+					<DataField>CustInvoiceJourRecId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InvoiceId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InvoiceDate</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>SalesId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CustAccount</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CustGroup</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InvoiceAmount</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CurrencyCode</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>DocumentType</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>IsReturn</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Status</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Attempts</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>NextAttemptDateTime</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>LastAttemptDateTime</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>SubmittedDateTime</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>HttpStatus</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>SubmissionUuid</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>DocumentUuid</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>LongId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ErrorMessage</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>RequestJson</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ResponseJson</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CreatedDateTime</DataField>
+				</AxFormDataSourceField>
+			</Fields>
+			<ReferencedDataSources />
+			<AllowCreate>No</AllowCreate>
+			<AllowDelete>No</AllowDelete>
+			<AllowEdit>No</AllowEdit>
+			<InsertIfEmpty>No</InsertIfEmpty>
+			<DataSourceLinks />
+			<DerivedDataSources />
+		</AxFormDataSource>
+	</DataSources>
+	<Design>
+		<Caption xmlns="">@ETISTax:ETISTaxDocumentLog</Caption>
+		<DataSource xmlns="">ETISTaxDocumentLog</DataSource>
+		<Pattern xmlns="">SimpleListDetails-Grid</Pattern>
+		<PatternVersion xmlns="">1.4</PatternVersion>
+		<Style xmlns="">SimpleListDetails</Style>
+		<TitleDataSource xmlns="">ETISTaxDocumentLog</TitleDataSource>
+		<Controls xmlns="">
+			<AxFormControl xmlns=""
+				i:type="AxFormActionPaneControl">
+				<Name>ActionPaneMain</Name>
+				<Type>ActionPane</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormActionPaneTabControl">
+						<Name>ActionPaneTabMain</Name>
+						<Type>ActionPaneTab</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormButtonGroupControl">
+								<Name>ButtonGroupSend</Name>
+								<Type>ButtonGroup</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<Controls>
+									<AxFormControl xmlns=""
+										i:type="AxFormButtonControl">
+										<Name>ResendButton</Name>
+										<AutoDeclaration>Yes</AutoDeclaration>
+										<HelpText>@ETISTax:ETISTaxResendHelp</HelpText>
+										<NeedsRecord>Yes</NeedsRecord>
+										<Type>Button</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<Text>@ETISTax:ETISTaxResend</Text>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+										i:type="AxFormButtonControl">
+										<Name>CancelButton</Name>
+										<AutoDeclaration>Yes</AutoDeclaration>
+										<HelpText>@ETISTax:ETISTaxMarkCancelledHelp</HelpText>
+										<NeedsRecord>Yes</NeedsRecord>
+										<Type>Button</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<Text>@ETISTax:ETISTaxMarkCancelled</Text>
+									</AxFormControl>
+								</Controls>
+								<DataSource>ETISTaxDocumentLog</DataSource>
+							</AxFormControl>
+							<AxFormControl xmlns=""
+								i:type="AxFormButtonGroupControl">
+								<Name>ButtonGroupView</Name>
+								<Type>ButtonGroup</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<Controls>
+									<AxFormControl xmlns=""
+										i:type="AxFormButtonControl">
+										<Name>ViewRequestButton</Name>
+										<AutoDeclaration>Yes</AutoDeclaration>
+										<HelpText>@ETISTax:ETISTaxViewRequestHelp</HelpText>
+										<NeedsRecord>Yes</NeedsRecord>
+										<Type>Button</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<Text>@ETISTax:ETISTaxViewRequest</Text>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+										i:type="AxFormButtonControl">
+										<Name>ViewResponseButton</Name>
+										<AutoDeclaration>Yes</AutoDeclaration>
+										<HelpText>@ETISTax:ETISTaxViewResponseHelp</HelpText>
+										<NeedsRecord>Yes</NeedsRecord>
+										<Type>Button</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<Text>@ETISTax:ETISTaxViewResponse</Text>
+									</AxFormControl>
+								</Controls>
+								<DataSource>ETISTaxDocumentLog</DataSource>
+							</AxFormControl>
+						</Controls>
+						<Caption>@ETISTax:ETISTaxDocumentLog</Caption>
+					</AxFormControl>
+				</Controls>
+				<DataSource>ETISTaxDocumentLog</DataSource>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>GridContainer</Name>
+				<HeightMode>SizeToAvailable</HeightMode>
+				<Type>Group</Type>
+				<Width>300</Width>
+				<WidthMode>Manual</WidthMode>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl>
+						<Name>QuickFilterControl</Name>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension>
+							<Name>QuickFilterControl</Name>
+							<ExtensionComponents />
+							<ExtensionProperties>
+								<AxFormControlExtensionProperty>
+									<Name>targetControlName</Name>
+									<Type>String</Type>
+									<Value>Grid</Value>
+								</AxFormControlExtensionProperty>
+								<AxFormControlExtensionProperty>
+									<Name>placeholderText</Name>
+									<Type>String</Type>
+								</AxFormControlExtensionProperty>
+								<AxFormControlExtensionProperty>
+									<Name>defaultColumnName</Name>
+									<Type>String</Type>
+									<Value>Grid_InvoiceId</Value>
+								</AxFormControlExtensionProperty>
+							</ExtensionProperties>
+						</FormControlExtension>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormGridControl">
+						<Name>Grid</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>Grid</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_InvoiceId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InvoiceId</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_SalesId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>SalesId</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Grid_DocumentType</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>DocumentType</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Grid_Status</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Status</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormDateTimeControl">
+	<Name>Grid_CreatedDateTime</Name>
+	<Type>DateTime</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CreatedDateTime</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+</AxFormControl>
+						</Controls>
+						<DataSource>ETISTaxDocumentLog</DataSource>
+						<MultiSelect>No</MultiSelect>
+						<ShowRowLabels>No</ShowRowLabels>
+						<Style>Tabular</Style>
+					</AxFormControl>
+				</Controls>
+				<FrameType>None</FrameType>
+				<Style>SidePanel</Style>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>ListDetailSplitter</Name>
+				<AutoDeclaration>Yes</AutoDeclaration>
+				<Type>Group</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls />
+				<HideIfEmpty>No</HideIfEmpty>
+				<Style>SplitterVerticalContainer</Style>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>DetailsHeader</Name>
+				<Pattern>FieldsFieldGroups</Pattern>
+				<PatternVersion>1.1</PatternVersion>
+				<Type>Group</Type>
+				<WidthMode>SizeToAvailable</WidthMode>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_InvoiceId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InvoiceId</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_CustAccount</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CustAccount</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Header_DocumentType</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>DocumentType</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Header_Status</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Status</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+	<Items />
+</AxFormControl>
+				</Controls>
+				<ColumnsMode>Fill</ColumnsMode>
+				<FrameType>None</FrameType>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormTabControl">
+				<Name>Tab</Name>
+				<Type>Tab</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabGeneral</Name>
+						<Pattern>FieldsFieldGroups</Pattern>
+						<PatternVersion>1.1</PatternVersion>
+						<Type>TabPage</Type>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>Document</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls />
+	<DataGroup>Document</DataGroup>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>Sending</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls />
+	<DataGroup>Sending</DataGroup>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>TaxAuthority</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls />
+	<DataGroup>TaxAuthority</DataGroup>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+</AxFormControl>
+						</Controls>
+						<ColumnsMode>Fill</ColumnsMode>
+						<Caption>@SYS2952</Caption>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabError</Name>
+						<Pattern>FieldsFieldGroups</Pattern>
+						<PatternVersion>1.1</PatternVersion>
+						<Type>TabPage</Type>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Memo_ErrorMessage</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ErrorMessage</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+	<DisplayHeight>6</DisplayHeight>
+	<DisplayHeightMode>Fixed</DisplayHeightMode>
+	<MultiLine>Yes</MultiLine>
+</AxFormControl>
+						</Controls>
+						<ColumnsMode>Fill</ColumnsMode>
+						<Caption>@ETISTax:ETISTaxErrorMessage</Caption>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabRequest</Name>
+						<AutoDeclaration>Yes</AutoDeclaration>
+						<Pattern>FieldsFieldGroups</Pattern>
+						<PatternVersion>1.1</PatternVersion>
+						<Type>TabPage</Type>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Memo_RequestJson</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>RequestJson</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+	<DisplayHeight>20</DisplayHeight>
+	<DisplayHeightMode>Fixed</DisplayHeightMode>
+	<MultiLine>Yes</MultiLine>
+</AxFormControl>
+						</Controls>
+						<ColumnsMode>Fill</ColumnsMode>
+						<Caption>@ETISTax:ETISTaxRequestJson</Caption>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabResponse</Name>
+						<AutoDeclaration>Yes</AutoDeclaration>
+						<Pattern>FieldsFieldGroups</Pattern>
+						<PatternVersion>1.1</PatternVersion>
+						<Type>TabPage</Type>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Memo_ResponseJson</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ResponseJson</DataField>
+	<DataSource>ETISTaxDocumentLog</DataSource>
+	<DisplayHeight>20</DisplayHeight>
+	<DisplayHeightMode>Fixed</DisplayHeightMode>
+	<MultiLine>Yes</MultiLine>
+</AxFormControl>
+						</Controls>
+						<ColumnsMode>Fill</ColumnsMode>
+						<Caption>@ETISTax:ETISTaxResponseJson</Caption>
+					</AxFormControl>
+				</Controls>
+				<Style>FastTabs</Style>
+			</AxFormControl>
+		</Controls>
+	</Design>
+	<Parts />
+</AxForm>

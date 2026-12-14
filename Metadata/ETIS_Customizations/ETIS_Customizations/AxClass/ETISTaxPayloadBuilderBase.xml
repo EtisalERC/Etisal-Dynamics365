@@ -1,0 +1,468 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxPayloadBuilderBase</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Builds the tax provider's JSON for a posted customer invoice or credit note: a JSON array with one
+/// document, in the format of the provider's sample (formatted receipt.json).
+/// </summary>
+/// <remarks>
+/// Mapping (header): posSerialNumber, branchId and issuerCode from the tax integration parameters;
+/// currency and currencyRate from the invoice; dateTimeIssued = posting time (UTC); documentType from the
+/// parameters (receipt / return receipt / invoice / credit note code); extraDiscountAmount = invoice end discount;
+/// internalId = invoice number; references = original invoice(s) of a credit note; purchaseOrderReference =
+/// customer reference or customer requisition; salesOrderReference = sales order; salesOrderDescription = Magento
+/// order number; paymentTerms = terms of payment. Customer: id = customer account, type from the parameters,
+/// address from the invoice address (country as ISO 2-letter code), taxNumberId = VAT number, phone = primary phone.
+/// Lines: amount = unit price excluding VAT, quantity, discount = discount amount of the line, internalCode =
+/// ETA item code (or item number), isGs1, unit = mapped ETA unit code, taxes / subTaxes from the sales tax code
+/// mapping, rates = tax percentage, valueDifference = 0.
+/// Every field of the sample is always written (empty string or 0 when unknown).
+/// TODO: confirm with the provider's API documentation: field meanings (amount gross or net of VAT, discount per
+/// unit or per line), the exact documentType / customer type codes, and whether one call may carry several documents.
+/// </remarks>
+abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilder
+{
+    protected ETISTaxParameters parameters;
+    protected CustInvoiceJour   custInvoiceJour;
+    protected ETISTaxDocumentLog taxDocumentLog;
+    protected ETISTaxJsonWriter writer;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newForDocumentType</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The builder of a document type.
+    /// </summary>
+    public static ETISTaxIPayloadBuilder newForDocumentType(ETISTaxDocumentType _documentType)
+    {
+        switch (_documentType)
+        {
+            case ETISTaxDocumentType::EReceipt:
+                return new ETISTaxReceiptBuilder();
+
+            case ETISTaxDocumentType::EInvoice:
+                return new ETISTaxInvoiceBuilder();
+        }
+
+        throw error(strFmt("@ETISTax:ETISTaxNoBuilder", _documentType));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>documentType</Name>
+				<Source><![CDATA[
+    public abstract ETISTaxDocumentType documentType()
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>documentTypeCode</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The provider's documentType code.
+    /// </summary>
+    /// <param name = "_isReturn">true for a credit note / return.</param>
+    protected abstract str documentTypeCode(boolean _isReturn)
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>customerTypeCode</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The provider's customer.type code (for example P = person, B = business).
+    /// </summary>
+    protected abstract str customerTypeCode()
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>build</Name>
+				<Source><![CDATA[
+    public str build(ETISTaxDocumentLog _log)
+    {
+        taxDocumentLog  = _log;
+        parameters      = ETISTaxParameters::find();
+        custInvoiceJour = _log.custInvoiceJour();
+
+        if (!custInvoiceJour.RecId)
+        {
+            throw error(strFmt("@ETISTax:ETISTaxInvoiceNotFound", _log.InvoiceId, curExt()));
+        }
+
+        writer = new ETISTaxJsonWriter();
+
+        // TODO: the provider's sample is an array of documents; one document is sent per call for now.
+        writer.beginArray();
+        writer.beginObject();
+        this.writeHeader();
+        this.writeCustomer();
+        this.writeReferences();
+        this.writeBankAndDelivery();
+        this.writeLines();
+        writer.endObject();
+        writer.endArray();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isReturn</Name>
+				<Source><![CDATA[
+    protected boolean isReturn()
+    {
+        return custInvoiceJour.InvoiceAmount < 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeHeader</Name>
+				<Source><![CDATA[
+    protected void writeHeader()
+    {
+        writer.writeString('posSerialNumber', parameters.PosSerialNumber);
+        writer.writeString('currency', custInvoiceJour.CurrencyCode);
+        writer.writeNumber('currencyRate', this.currencyRate());
+        writer.writeString('dateTimeIssued', ETISMagentoPickNotify::toIsoUtc(this.issueDateTime()));
+        writer.writeString('documentType', this.documentTypeCode(this.isReturn()));
+        writer.writeNumber('extraDiscountAmount', abs(custInvoiceJour.EndDisc));
+        writer.writeString('internalId', custInvoiceJour.InvoiceId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>currencyRate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The exchange rate of the invoice currency to the company currency (1 for the company currency).
+    /// </summary>
+    protected real currencyRate()
+    {
+        if (!custInvoiceJour.CurrencyCode || custInvoiceJour.CurrencyCode == Ledger::accountingCurrency() || !custInvoiceJour.ExchRate)
+        {
+            return 1;
+        }
+
+        // D365 keeps exchange rates per 100 units of the foreign currency.
+        return custInvoiceJour.ExchRate / 100;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>issueDateTime</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The issue date and time: the posting time of the invoice (ETA rejects issue times in the future).
+    /// </summary>
+    protected utcdatetime issueDateTime()
+    {
+        if (custInvoiceJour.CreatedDateTime)
+        {
+            return custInvoiceJour.CreatedDateTime;
+        }
+
+        return custInvoiceJour.invoiceDateTime();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeCustomer</Name>
+				<Source><![CDATA[
+    protected void writeCustomer()
+    {
+        CustTable               custTable = CustTable::find(custInvoiceJour.InvoiceAccount);
+        LogisticsPostalAddress  address   = this.customerAddress();
+
+        writer.beginObject('customer');
+        writer.writeString('id', custInvoiceJour.InvoiceAccount);
+        writer.writeString('type', this.customerTypeCode());
+        writer.writeString('countryId', ETISTaxPayloadBuilderBase::isoCountry(address.CountryRegionId));
+        writer.writeString('governate', address.State ? address.State : address.County);
+        writer.writeString('regionCity', address.City);
+        writer.writeString('street', address.Street);
+        writer.writeString('buildingNumber', address.StreetNumber);
+        writer.writeString('postalCode', address.ZipCode);
+        writer.writeString('floor', '');
+        writer.writeString('room', '');
+        writer.writeString('landmark', '');
+        writer.writeString('additionalInformation', address.BuildingCompliment);
+        writer.writeString('taxNumberId', custTable.VATNum);
+        writer.writeString('name', custInvoiceJour.InvoicingName ? custInvoiceJour.InvoicingName : custTable.name());
+        // TODO: national ID of individual buyers (ETA requires it above the receipt threshold); no D365 field yet.
+        writer.writeString('nationalId', '');
+        writer.writeString('phoneNumber', custTable.phone());
+        writer.endObject();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>customerAddress</Name>
+				<Source><![CDATA[
+    protected LogisticsPostalAddress customerAddress()
+    {
+        LogisticsPostalAddress address;
+
+        if (custInvoiceJour.InvoicePostalAddress)
+        {
+            select firstonly address
+                where address.RecId == custInvoiceJour.InvoicePostalAddress;
+        }
+
+        if (!address.RecId && custInvoiceJour.DeliveryPostalAddress)
+        {
+            select firstonly address
+                where address.RecId == custInvoiceJour.DeliveryPostalAddress;
+        }
+
+        return address;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeReferences</Name>
+				<Source><![CDATA[
+    protected void writeReferences()
+    {
+        SalesTable salesTable = SalesTable::find(custInvoiceJour.SalesId);
+
+        writer.writeString('branchId', parameters.BranchCode);
+        writer.writeString('issuerCode', parameters.IssuerRin);
+        writer.writeString('references', this.isReturn() ? this.originalInvoiceIds() : '');
+        writer.writeString('purchaseOrderReference', custInvoiceJour.CustomerRef ? custInvoiceJour.CustomerRef : custInvoiceJour.PurchaseOrder);
+        writer.writeString('purchaseOrderDescription', '');
+        writer.writeString('salesOrderReference', custInvoiceJour.SalesId);
+        writer.writeString('salesOrderDescription', salesTable.ETISMagentoOrderNumber);
+        writer.writeString('proformaInvoiceNumber', '');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeBankAndDelivery</Name>
+				<Source><![CDATA[
+    protected void writeBankAndDelivery()
+    {
+        // TODO: bank and delivery data are only needed for export invoices; not filled yet.
+        writer.writeString('bankName', '');
+        writer.writeString('bankAddress', '');
+        writer.writeString('bankAccountNumber', '');
+        writer.writeString('bankAccountIban', '');
+        writer.writeString('swiftCode', '');
+        writer.writeString('paymentTerms', custInvoiceJour.Payment);
+        writer.writeString('deliveryApproach', '');
+        writer.writeString('deliveryPackaging', '');
+        writer.writeString('deliveryDateValidity', '');
+        writer.writeString('deliveryPort', '');
+        writer.writeString('deliveryCountryOfOrigin', '');
+        writer.writeNumber('deliveryGrossWeight', 0);
+        writer.writeNumber('deliveryNetWeight', 0);
+        writer.writeString('deliveryTerms', '');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeLines</Name>
+				<Source><![CDATA[
+    protected void writeLines()
+    {
+        CustInvoiceTrans custInvoiceTrans;
+
+        writer.beginArray('lines');
+
+        while select custInvoiceTrans
+            order by LineNum, RecId
+            where custInvoiceTrans.SalesId             == custInvoiceJour.SalesId
+               && custInvoiceTrans.InvoiceId           == custInvoiceJour.InvoiceId
+               && custInvoiceTrans.InvoiceDate         == custInvoiceJour.InvoiceDate
+               && custInvoiceTrans.numberSequenceGroup == custInvoiceJour.numberSequenceGroup
+        {
+            this.writeLine(custInvoiceTrans);
+        }
+
+        writer.endArray();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeLine</Name>
+				<Source><![CDATA[
+    protected void writeLine(CustInvoiceTrans _trans)
+    {
+        InventTable         inventTable = InventTable::find(_trans.ItemId);
+        container           tax         = this.lineTax(_trans);
+        real                taxRate     = conPeek(tax, 1);
+        ETISEtaTaxType      taxType     = conPeek(tax, 2);
+        ETISEtaTaxSubType   taxSubType  = conPeek(tax, 3);
+        real                quantity    = abs(_trans.Qty);
+        real                priceUnit   = _trans.PriceUnit ? _trans.PriceUnit : 1;
+        real                unitPrice   = abs(_trans.SalesPrice) / priceUnit;
+        real                lineNet     = abs(_trans.LineAmount);
+        real                discount;
+
+        if (custInvoiceJour.InclTax)
+        {
+            // Prices include VAT: the provider gets amounts excluding VAT.
+            unitPrice = unitPrice / (1 + taxRate / 100);
+            lineNet   = abs(_trans.LineAmount) - abs(_trans.LineAmountTax);
+        }
+
+        discount = max(0, quantity * unitPrice - lineNet);
+
+        writer.beginObject();
+        writer.writeNumber('amount', unitPrice);
+        writer.writeString('description', _trans.Name ? _trans.Name : _trans.itemName());
+        writer.writeNumber('discount', discount);
+        writer.writeString('internalCode', inventTable.ETISEtaItemCode ? inventTable.ETISEtaItemCode : _trans.ItemId);
+        writer.writeBoolean('isGs1', inventTable.ETISEtaItemType == ETISEtaItemType::GS1);
+        writer.writeNumber('quantity', quantity);
+        writer.writeString('rates', ETISTaxJsonWriter::formatNumber(taxRate, 2));
+        writer.writeString('subTaxes', taxSubType);
+        writer.writeString('taxes', taxType);
+        writer.writeString('unit', ETISTaxUnitMapping::etaUnitType(_trans.SalesUnit));
+        writer.writeNumber('valueDifference', 0);
+        writer.endObject();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lineTax</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The sales tax of an invoice line: [total tax percentage, ETA tax type, ETA sub type] of the first mapped tax code.
+    /// </summary>
+    /// <remarks>
+    /// TODO: lines with more than one ETA tax type (for example VAT plus table tax) need a list of taxes; the sample has one.
+    /// </remarks>
+    protected container lineTax(CustInvoiceTrans _trans)
+    {
+        TaxTrans            taxTrans;
+        ETISTaxCodeMapping  mapping;
+        real                rate;
+        ETISEtaTaxType      taxType;
+        ETISEtaTaxSubType   subType;
+        boolean             found;
+
+        while select TaxCode, TaxValue from taxTrans
+            where taxTrans.SourceTableId == _trans.TableId
+               && taxTrans.SourceRecId   == _trans.RecId
+        {
+            found = true;
+            rate += taxTrans.TaxValue;
+            if (!taxType)
+            {
+                mapping = ETISTaxCodeMapping::find(taxTrans.TaxCode);
+                taxType = mapping.EtaTaxType;
+                subType = mapping.EtaSubType;
+            }
+        }
+
+        if (!found && _trans.InventTransId)
+        {
+            while select TaxCode, TaxValue from taxTrans
+                where taxTrans.InventTransId == _trans.InventTransId
+                   && taxTrans.Voucher       == custInvoiceJour.LedgerVoucher
+                   && taxTrans.TransDate     == custInvoiceJour.InvoiceDate
+            {
+                rate += taxTrans.TaxValue;
+                if (!taxType)
+                {
+                    mapping = ETISTaxCodeMapping::find(taxTrans.TaxCode);
+                    taxType = mapping.EtaTaxType;
+                    subType = mapping.EtaSubType;
+                }
+            }
+        }
+
+        return [rate, taxType, subType];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>originalInvoiceIds</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The invoice numbers a credit note returns, from the returned lines of the return order; comma separated.
+    /// </summary>
+    protected str originalInvoiceIds()
+    {
+        CustInvoiceTrans    creditTrans;
+        CustInvoiceTrans    origTrans;
+        SalesLine           salesLine;
+        Set                 seen = new Set(Types::String);
+        str                 ids;
+
+        while select InventTransId from creditTrans
+            where creditTrans.SalesId             == custInvoiceJour.SalesId
+               && creditTrans.InvoiceId           == custInvoiceJour.InvoiceId
+               && creditTrans.InvoiceDate         == custInvoiceJour.InvoiceDate
+               && creditTrans.numberSequenceGroup == custInvoiceJour.numberSequenceGroup
+        {
+            salesLine = SalesLine::findInventTransId(creditTrans.InventTransId);
+            if (salesLine.InventTransIdReturn)
+            {
+                select firstonly InvoiceId from origTrans
+                    where origTrans.InventTransId == salesLine.InventTransIdReturn
+                       && origTrans.Qty > 0;
+
+                if (origTrans.InvoiceId && !seen.in(origTrans.InvoiceId))
+                {
+                    seen.add(origTrans.InvoiceId);
+                    ids += (ids ? ',' : '') + origTrans.InvoiceId;
+                }
+            }
+        }
+
+        return ids;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isoCountry</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The ISO 2-letter code of a country (EGY -> EG), as ETA expects.
+    /// </summary>
+    public static str isoCountry(LogisticsAddressCountryRegionId _countryRegionId)
+    {
+        LogisticsAddressCountryRegion countryRegion;
+
+        if (!_countryRegionId)
+        {
+            return '';
+        }
+
+        select firstonly ISOcode from countryRegion
+            where countryRegion.CountryRegionId == _countryRegionId;
+
+        return countryRegion.ISOcode ? countryRegion.ISOcode : _countryRegionId;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

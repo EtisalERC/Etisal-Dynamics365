@@ -1,0 +1,53 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxSeedMappingTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Seeds (commits) the customer group mapping CUST-B2C -> E-receipt in company erc, and checks that the tax
+/// integration parameters stay disabled. Run once per environment from the test console.
+/// </summary>
+[SysTestTarget(tableStr(ETISTaxCustGroupMapping), UtilElementType::Table),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISTaxSeedMappingTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>testSeedB2CMapping</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSeedB2CMapping()
+    {
+        ETISTaxCustGroupMapping mapping;
+        ETISTaxParameters       parameters;
+
+        ttsbegin;
+        mapping = ETISTaxCustGroupMapping::find('CUST-B2C', true);
+        if (!mapping.RecId)
+        {
+            mapping.CustGroupId  = 'CUST-B2C';
+            mapping.DocumentType = ETISTaxDocumentType::EReceipt;
+            mapping.insert();
+        }
+        else if (mapping.DocumentType != ETISTaxDocumentType::EReceipt)
+        {
+            mapping.DocumentType = ETISTaxDocumentType::EReceipt;
+            mapping.update();
+        }
+        ttscommit;
+
+        this.assertEquals(ETISTaxDocumentType::EReceipt, ETISTaxCustGroupMapping::documentTypeFor('CUST-B2C'), 'CUST-B2C');
+        this.assertEquals(ETISTaxDocumentType::EInvoice, ETISTaxCustGroupMapping::documentTypeFor('CUST-B2B'), 'CUST-B2B (unmapped)');
+
+        select firstonly parameters;
+        this.assertTrue(!parameters.ReceiptEnabled && !parameters.InvoiceEnabled, 'Tax integration stays disabled');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

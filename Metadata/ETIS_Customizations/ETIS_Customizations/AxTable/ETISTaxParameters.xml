@@ -1,0 +1,575 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxParameters</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Settings, per company, of the Egyptian Tax Authority (ETA) integration: which document types are sent
+/// (e-receipt, e-invoice), where to (tax provider API), how to authenticate, the issuer and POS data
+/// put in every document, and how often to retry.
+/// </summary>
+/// <remarks>
+/// One record per company (Key = 0). The client secret or API key is stored encrypted in ClientSecret and is
+/// only read and written through editClientSecret. Both document types start disabled.
+/// </remarks>
+public class ETISTaxParameters extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>initValue</Name>
+				<Source><![CDATA[
+    public void initValue()
+    {
+        super();
+
+        this.Environment             = ETISTaxEnvironment::Preprod;
+        this.AuthMode                = ETISTaxAuthMode::OAuthClientCredentials;
+        this.ApiKeyHeaderName        = 'X-API-Key';
+        this.TimeoutSeconds          = 60;
+        this.MaxRetries              = 5;
+        this.RetryIntervalMinutes    = 10;
+        this.DocTypeReceipt          = 's';
+        this.DocTypeReturnReceipt    = 'r';
+        this.DocTypeInvoice          = 'i';
+        this.DocTypeCreditNote       = 'c';
+        this.CustTypeReceipt         = 'P';
+        this.CustTypeInvoice         = 'B';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the settings of the current company, creating them when they do not exist yet.
+    /// </summary>
+    /// <param name = "_forUpdate">true to select the record for update.</param>
+    /// <returns>The settings.</returns>
+    public static ETISTaxParameters find(boolean _forUpdate = false)
+    {
+        ETISTaxParameters parameters;
+
+        parameters.selectForUpdate(_forUpdate);
+
+        select firstonly parameters
+            where parameters.Key == 0;
+
+        if (!parameters && !parameters.isTmp())
+        {
+            Company::createParameter(parameters);
+        }
+
+        return parameters;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>editClientSecret</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads or writes the OAuth client secret or the API key, stored encrypted.
+    /// </summary>
+    public edit Password editClientSecret(boolean _set, Password _value)
+    {
+        return Global::editEncryptedField(this, _value, fieldNum(ETISTaxParameters, ClientSecret), _set);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>clientSecret</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The decrypted client secret or API key.
+    /// </summary>
+    public str clientSecret()
+    {
+        return this.editClientSecret(false, '');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isDocumentTypeEnabled</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether documents of a type are queued and sent in this company.
+    /// </summary>
+    public boolean isDocumentTypeEnabled(ETISTaxDocumentType _documentType)
+    {
+        switch (_documentType)
+        {
+            case ETISTaxDocumentType::EReceipt:
+                return this.ReceiptEnabled == NoYes::Yes;
+
+            case ETISTaxDocumentType::EInvoice:
+                return this.InvoiceEnabled == NoYes::Yes;
+        }
+
+        return false;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>endpointUrl</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The URL documents of a type are posted to: the base URL followed by the path of the type.
+    /// </summary>
+    public str endpointUrl(ETISTaxDocumentType _documentType)
+    {
+        str base = strLRTrim(this.BaseUrl);
+        str path = strLRTrim(_documentType == ETISTaxDocumentType::EReceipt ? this.ReceiptPath : this.InvoicePath);
+
+        while (base && strEndsWith(base, '/'))
+        {
+            base = subStr(base, 1, strLen(base) - 1);
+        }
+
+        while (path && strStartsWith(path, '/'))
+        {
+            path = subStr(path, 2, strLen(path) - 1);
+        }
+
+        if (!path)
+        {
+            return base;
+        }
+
+        if (!base || strStartsWith(path, 'http://') || strStartsWith(path, 'https://'))
+        {
+            return path;
+        }
+
+        return base + '/' + path;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>effectiveTimeoutSeconds</Name>
+				<Source><![CDATA[
+    public int effectiveTimeoutSeconds()
+    {
+        return this.TimeoutSeconds > 0 ? this.TimeoutSeconds : 60;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validateWrite</Name>
+				<Source><![CDATA[
+    public boolean validateWrite()
+    {
+        boolean ret = super();
+
+        if ((this.ReceiptEnabled || this.InvoiceEnabled) && !this.BaseUrl)
+        {
+            ret = checkFailed("@ETISTax:ETISTaxBaseUrlRequired");
+        }
+
+        if (this.AuthMode == ETISTaxAuthMode::OAuthClientCredentials && (this.ReceiptEnabled || this.InvoiceEnabled)
+            && (!this.TokenUrl || !this.ClientId))
+        {
+            ret = checkFailed("@ETISTax:ETISTaxTokenUrlRequired");
+        }
+
+        if (this.AuthMode == ETISTaxAuthMode::ApiKeyHeader && !this.ApiKeyHeaderName)
+        {
+            ret = checkFailed("@ETISTax:ETISTaxApiKeyHeaderRequired");
+        }
+
+        if (this.TimeoutSeconds < 0 || this.MaxRetries < 0 || this.RetryIntervalMinutes < 0)
+        {
+            ret = checkFailed("@ETISTax:ETISTaxNegative");
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISTax:ETISTaxParametersDev</DeveloperDocumentation>
+	<FormRef>ETISTaxParameters</FormRef>
+	<Label>@ETISTax:ETISTaxParameters</Label>
+	<TableGroup>Parameter</TableGroup>
+	<TitleField1>BaseUrl</TitleField1>
+	<CacheLookup>Found</CacheLookup>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>KeyIdx</PrimaryIndex>
+	<ReplacementKey>KeyIdx</ReplacementKey>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>ReceiptEnabled</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>InvoiceEnabled</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Environment</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>BaseUrl</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>General</Name>
+			<Label>@SYS2952</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>ReceiptEnabled</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>InvoiceEnabled</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Environment</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Connection</Name>
+			<Label>@ETISTax:ETISTaxGroupConnection</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>BaseUrl</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ReceiptPath</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>InvoicePath</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>TimeoutSeconds</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Issuer</Name>
+			<Label>@ETISTax:ETISTaxGroupIssuer</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>IssuerRin</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>TradeName</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>BranchCode</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ActivityCode</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>PosSerialNumber</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>PosOsVersion</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>DocumentCodes</Name>
+			<Label>@ETISTax:ETISTaxGroupDocumentCodes</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>DocTypeReceipt</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>DocTypeReturnReceipt</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>DocTypeInvoice</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>DocTypeCreditNote</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CustTypeReceipt</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CustTypeInvoice</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Retry</Name>
+			<Label>@ETISTax:ETISTaxGroupRetry</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>MaxRetries</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>RetryIntervalMinutes</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>Key</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ParametersKey</ExtendedDataType>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ReceiptEnabled</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<EnumType>NoYes</EnumType>
+			<HelpText>@ETISTax:ETISTaxReceiptEnabledHelp</HelpText>
+			<Label>@ETISTax:ETISTaxReceiptEnabled</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>InvoiceEnabled</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<EnumType>NoYes</EnumType>
+			<HelpText>@ETISTax:ETISTaxInvoiceEnabledHelp</HelpText>
+			<Label>@ETISTax:ETISTaxInvoiceEnabled</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>Environment</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<EnumType>ETISTaxEnvironment</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>BaseUrl</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxUrl</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxBaseUrlHelp</HelpText>
+			<Label>@ETISTax:ETISTaxBaseUrl</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ReceiptPath</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxUrl</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxReceiptPathHelp</HelpText>
+			<Label>@ETISTax:ETISTaxReceiptPath</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InvoicePath</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxUrl</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxInvoicePathHelp</HelpText>
+			<Label>@ETISTax:ETISTaxInvoicePath</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>TimeoutSeconds</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxTimeoutHelp</HelpText>
+			<Label>@ETISTax:ETISTaxTimeout</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>AuthMode</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<EnumType>ETISTaxAuthMode</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>TokenUrl</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxUrl</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxTokenUrlHelp</HelpText>
+			<Label>@ETISTax:ETISTaxTokenUrl</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ClientId</Name>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>ETISTaxClientId</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldContainer">
+			<Name>ClientSecret</Name>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>EncryptedField</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Scope</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxClientId</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxScopeHelp</HelpText>
+			<Label>@ETISTax:ETISTaxScope</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ApiKeyHeaderName</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxClientId</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxApiKeyHeaderHelp</HelpText>
+			<Label>@ETISTax:ETISTaxApiKeyHeader</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>IssuerRin</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxIssuerRinHelp</HelpText>
+			<Label>@ETISTax:ETISTaxIssuerRin</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>TradeName</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Description</ExtendedDataType>
+			<Label>@ETISTax:ETISTaxTradeName</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>BranchCode</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxBranchCodeHelp</HelpText>
+			<Label>@ETISTax:ETISTaxBranchCode</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ActivityCode</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxActivityCodeHelp</HelpText>
+			<Label>@ETISTax:ETISTaxActivityCode</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>PosSerialNumber</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISTaxClientId</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxPosSerialHelp</HelpText>
+			<Label>@ETISTax:ETISTaxPosSerial</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>PosOsVersion</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<Label>@ETISTax:ETISTaxPosOsVersion</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>DocTypeReceipt</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxDocTypeHelp</HelpText>
+			<Label>@ETISTax:ETISTaxDocTypeReceipt</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>DocTypeReturnReceipt</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxDocTypeHelp</HelpText>
+			<Label>@ETISTax:ETISTaxDocTypeReturnReceipt</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>DocTypeInvoice</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxDocTypeHelp</HelpText>
+			<Label>@ETISTax:ETISTaxDocTypeInvoice</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>DocTypeCreditNote</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxDocTypeHelp</HelpText>
+			<Label>@ETISTax:ETISTaxDocTypeCreditNote</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CustTypeReceipt</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxCustTypeHelp</HelpText>
+			<Label>@ETISTax:ETISTaxCustTypeReceipt</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CustTypeInvoice</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxCustTypeHelp</HelpText>
+			<Label>@ETISTax:ETISTaxCustTypeInvoice</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>MaxRetries</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxMaxRetriesHelp</HelpText>
+			<Label>@ETISTax:ETISTaxMaxRetries</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>RetryIntervalMinutes</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxRetryIntervalHelp</HelpText>
+			<Label>@ETISTax:ETISTaxRetryInterval</Label>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>KeyIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>Key</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

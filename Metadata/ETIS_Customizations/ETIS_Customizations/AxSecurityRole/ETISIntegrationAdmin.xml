@@ -20,6 +20,9 @@
 		<AxSecurityDutyReference>
 			<Name>ETISMagentoOutboundMaintain</Name>
 		</AxSecurityDutyReference>
+		<AxSecurityDutyReference>
+			<Name>ETISTaxIntegrationMaintain</Name>
+		</AxSecurityDutyReference>
 	</Duties>
 	<Privileges />
 	<SubRoles />

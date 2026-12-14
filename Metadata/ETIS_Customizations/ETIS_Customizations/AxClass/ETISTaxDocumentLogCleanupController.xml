@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxDocumentLogCleanupController</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Runs the tax document log cleanup, at once or in batch.
+/// </summary>
+public class ETISTaxDocumentLogCleanupController extends SysOperationServiceController
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISTaxDocumentLogCleanupController construct()
+    {
+        ETISTaxDocumentLogCleanupController controller = new ETISTaxDocumentLogCleanupController(
+            classStr(ETISTaxDocumentLogCleanupService),
+            methodStr(ETISTaxDocumentLogCleanupService, cleanup),
+            SysOperationExecutionMode::Synchronous);
+
+        controller.parmDialogCaption("@ETISTax:ETISTaxLogCleanup");
+
+        return controller;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISTaxDocumentLogCleanupController::construct().startOperation();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultCaption</Name>
+				<Source><![CDATA[
+    public ClassDescription defaultCaption()
+    {
+        return "@ETISTax:ETISTaxLogCleanup";
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>canGoBatch</Name>
+				<Source><![CDATA[
+    public boolean canGoBatch()
+    {
+        return true;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

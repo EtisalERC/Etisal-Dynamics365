@@ -19,6 +19,11 @@
 			<Label>@ETISMagentoOutbound:ETISApiOperationMagentoOrderPicked</Label>
 			<Value>2</Value>
 		</AxEnumValue>
+		<AxEnumValue>
+			<Name>TaxDocumentSubmit</Name>
+			<Label>@ETISTax:ETISApiOperationTaxDocumentSubmit</Label>
+			<Value>3</Value>
+		</AxEnumValue>
 	</EnumValues>
 	<IsExtensible>true</IsExtensible>
 </AxEnum>

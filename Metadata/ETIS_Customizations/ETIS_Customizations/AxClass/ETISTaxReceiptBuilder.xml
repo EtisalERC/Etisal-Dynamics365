@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxReceiptBuilder</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Builds the tax provider's JSON of an e-receipt (B2C customer groups, for example CUST-B2C).
+/// </summary>
+/// <remarks>
+/// Same provider format as the other document type for now; only the documentType and customer type codes differ.
+/// TODO: add the fields specific to this document type once the provider's documentation is available.
+/// </remarks>
+public final class ETISTaxReceiptBuilder extends ETISTaxPayloadBuilderBase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>documentType</Name>
+				<Source><![CDATA[
+    public ETISTaxDocumentType documentType()
+    {
+        return ETISTaxDocumentType::EReceipt;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>documentTypeCode</Name>
+				<Source><![CDATA[
+    protected str documentTypeCode(boolean _isReturn)
+    {
+        return _isReturn ? parameters.DocTypeReturnReceipt : parameters.DocTypeReceipt;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>customerTypeCode</Name>
+				<Source><![CDATA[
+    protected str customerTypeCode()
+    {
+        return parameters.CustTypeReceipt;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

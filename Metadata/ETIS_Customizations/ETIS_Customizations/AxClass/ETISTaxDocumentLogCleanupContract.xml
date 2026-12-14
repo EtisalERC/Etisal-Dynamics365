@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxDocumentLogCleanupContract</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Parameters of the tax document log cleanup.
+/// </summary>
+[DataContractAttribute]
+public final class ETISTaxDocumentLogCleanupContract implements SysOperationValidatable
+{
+    public const int DefaultRetentionDays = 90;
+    public const int DefaultKeepErrorsDays = 180;
+
+    int         retentionDays;
+    int         keepErrorsDays;
+    NoYesId     clearPayloadsOnly;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>new</Name>
+				<Source><![CDATA[
+    public void new()
+    {
+        retentionDays     = DefaultRetentionDays;
+        keepErrorsDays    = DefaultKeepErrorsDays;
+        clearPayloadsOnly = NoYes::Yes;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRetentionDays</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('RetentionDays'),
+     SysOperationLabelAttribute(literalStr("@ETISTax:ETISTaxLogRetentionDays")),
+     SysOperationHelpTextAttribute(literalStr("@ETISTax:ETISTaxLogRetentionDaysHelp")),
+     SysOperationDisplayOrderAttribute('1')]
+    public int parmRetentionDays(int _retentionDays = retentionDays)
+    {
+        retentionDays = _retentionDays;
+        return retentionDays;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmKeepErrorsDays</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('KeepErrorsDays'),
+     SysOperationLabelAttribute(literalStr("@ETISTax:ETISTaxLogKeepErrorsDays")),
+     SysOperationHelpTextAttribute(literalStr("@ETISTax:ETISTaxLogKeepErrorsDaysHelp")),
+     SysOperationDisplayOrderAttribute('2')]
+    public int parmKeepErrorsDays(int _keepErrorsDays = keepErrorsDays)
+    {
+        keepErrorsDays = _keepErrorsDays;
+        return keepErrorsDays;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmClearPayloadsOnly</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('ClearPayloadsOnly'),
+     SysOperationLabelAttribute(literalStr("@ETISTax:ETISTaxLogClearPayloadsOnly")),
+     SysOperationHelpTextAttribute(literalStr("@ETISTax:ETISTaxLogClearPayloadsOnlyHelp")),
+     SysOperationDisplayOrderAttribute('3')]
+    public NoYesId parmClearPayloadsOnly(NoYesId _clearPayloadsOnly = clearPayloadsOnly)
+    {
+        clearPayloadsOnly = _clearPayloadsOnly;
+        return clearPayloadsOnly;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validate</Name>
+				<Source><![CDATA[
+    public boolean validate()
+    {
+        boolean ret = true;
+
+        if (retentionDays < 1)
+        {
+            ret = checkFailed("@ETISTax:ETISTaxLogRetentionInvalid");
+        }
+
+        if (keepErrorsDays < 0)
+        {
+            ret = checkFailed("@ETISTax:ETISTaxLogKeepErrorsInvalid");
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

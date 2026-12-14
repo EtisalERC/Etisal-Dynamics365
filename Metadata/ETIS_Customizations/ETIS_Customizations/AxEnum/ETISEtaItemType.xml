@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISEtaItemType</Name>
+	<Help>@ETISTax:ETISEtaItemTypeHelp</Help>
+	<Label>@ETISTax:ETISEtaItemType</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>EGS</Name>
+			<Label>@ETISTax:ETISEtaItemTypeEGS</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>GS1</Name>
+			<Label>@ETISTax:ETISEtaItemTypeGS1</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+	</EnumValues>
+</AxEnum>

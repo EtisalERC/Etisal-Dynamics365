@@ -596,6 +596,266 @@
       <Name>ETISSalesOrderShippingAddressContract</Name>
       <Link>Classes\ETISSalesOrderShippingAddressContract</Link>
     </Content>
+    <Content Include="AxEdt\ETISTaxUrl">
+      <SubType>Content</SubType>
+      <Name>ETISTaxUrl</Name>
+      <Link>Extended Data Types\ETISTaxUrl</Link>
+    </Content>
+    <Content Include="AxEdt\ETISTaxCode">
+      <SubType>Content</SubType>
+      <Name>ETISTaxCode</Name>
+      <Link>Extended Data Types\ETISTaxCode</Link>
+    </Content>
+    <Content Include="AxEdt\ETISTaxUuid">
+      <SubType>Content</SubType>
+      <Name>ETISTaxUuid</Name>
+      <Link>Extended Data Types\ETISTaxUuid</Link>
+    </Content>
+    <Content Include="AxEdt\ETISTaxLongId">
+      <SubType>Content</SubType>
+      <Name>ETISTaxLongId</Name>
+      <Link>Extended Data Types\ETISTaxLongId</Link>
+    </Content>
+    <Content Include="AxEdt\ETISTaxClientId">
+      <SubType>Content</SubType>
+      <Name>ETISTaxClientId</Name>
+      <Link>Extended Data Types\ETISTaxClientId</Link>
+    </Content>
+    <Content Include="AxEdt\ETISEtaItemCode">
+      <SubType>Content</SubType>
+      <Name>ETISEtaItemCode</Name>
+      <Link>Extended Data Types\ETISEtaItemCode</Link>
+    </Content>
+    <Content Include="AxEdt\ETISEtaUnitType">
+      <SubType>Content</SubType>
+      <Name>ETISEtaUnitType</Name>
+      <Link>Extended Data Types\ETISEtaUnitType</Link>
+    </Content>
+    <Content Include="AxEdt\ETISEtaTaxType">
+      <SubType>Content</SubType>
+      <Name>ETISEtaTaxType</Name>
+      <Link>Extended Data Types\ETISEtaTaxType</Link>
+    </Content>
+    <Content Include="AxEdt\ETISEtaTaxSubType">
+      <SubType>Content</SubType>
+      <Name>ETISEtaTaxSubType</Name>
+      <Link>Extended Data Types\ETISEtaTaxSubType</Link>
+    </Content>
+    <Content Include="AxEnum\ETISTaxDocumentType">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentType</Name>
+      <Link>Base Enums\ETISTaxDocumentType</Link>
+    </Content>
+    <Content Include="AxEnum\ETISTaxDocumentStatus">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentStatus</Name>
+      <Link>Base Enums\ETISTaxDocumentStatus</Link>
+    </Content>
+    <Content Include="AxEnum\ETISTaxEnvironment">
+      <SubType>Content</SubType>
+      <Name>ETISTaxEnvironment</Name>
+      <Link>Base Enums\ETISTaxEnvironment</Link>
+    </Content>
+    <Content Include="AxEnum\ETISTaxAuthMode">
+      <SubType>Content</SubType>
+      <Name>ETISTaxAuthMode</Name>
+      <Link>Base Enums\ETISTaxAuthMode</Link>
+    </Content>
+    <Content Include="AxEnum\ETISEtaItemType">
+      <SubType>Content</SubType>
+      <Name>ETISEtaItemType</Name>
+      <Link>Base Enums\ETISEtaItemType</Link>
+    </Content>
+    <Content Include="AxTable\ETISTaxParameters">
+      <SubType>Content</SubType>
+      <Name>ETISTaxParameters</Name>
+      <Link>Tables\ETISTaxParameters</Link>
+    </Content>
+    <Content Include="AxTable\ETISTaxCustGroupMapping">
+      <SubType>Content</SubType>
+      <Name>ETISTaxCustGroupMapping</Name>
+      <Link>Tables\ETISTaxCustGroupMapping</Link>
+    </Content>
+    <Content Include="AxTable\ETISTaxUnitMapping">
+      <SubType>Content</SubType>
+      <Name>ETISTaxUnitMapping</Name>
+      <Link>Tables\ETISTaxUnitMapping</Link>
+    </Content>
+    <Content Include="AxTable\ETISTaxCodeMapping">
+      <SubType>Content</SubType>
+      <Name>ETISTaxCodeMapping</Name>
+      <Link>Tables\ETISTaxCodeMapping</Link>
+    </Content>
+    <Content Include="AxTable\ETISTaxDocumentLog">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentLog</Name>
+      <Link>Tables\ETISTaxDocumentLog</Link>
+    </Content>
+    <Content Include="AxClass\SalesInvoiceJournalPostETIS_Extension">
+      <SubType>Content</SubType>
+      <Name>SalesInvoiceJournalPostETIS_Extension</Name>
+      <Link>Classes\SalesInvoiceJournalPostETIS_Extension</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxDocumentEnqueue">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentEnqueue</Name>
+      <Link>Classes\ETISTaxDocumentEnqueue</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxIPayloadBuilder">
+      <SubType>Content</SubType>
+      <Name>ETISTaxIPayloadBuilder</Name>
+      <Link>Classes\ETISTaxIPayloadBuilder</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxJsonWriter">
+      <SubType>Content</SubType>
+      <Name>ETISTaxJsonWriter</Name>
+      <Link>Classes\ETISTaxJsonWriter</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxPayloadBuilderBase">
+      <SubType>Content</SubType>
+      <Name>ETISTaxPayloadBuilderBase</Name>
+      <Link>Classes\ETISTaxPayloadBuilderBase</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxReceiptBuilder">
+      <SubType>Content</SubType>
+      <Name>ETISTaxReceiptBuilder</Name>
+      <Link>Classes\ETISTaxReceiptBuilder</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxInvoiceBuilder">
+      <SubType>Content</SubType>
+      <Name>ETISTaxInvoiceBuilder</Name>
+      <Link>Classes\ETISTaxInvoiceBuilder</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxHttpClient">
+      <SubType>Content</SubType>
+      <Name>ETISTaxHttpClient</Name>
+      <Link>Classes\ETISTaxHttpClient</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxResponseParser">
+      <SubType>Content</SubType>
+      <Name>ETISTaxResponseParser</Name>
+      <Link>Classes\ETISTaxResponseParser</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxDocumentSendService">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentSendService</Name>
+      <Link>Classes\ETISTaxDocumentSendService</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxDocumentSendController">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentSendController</Name>
+      <Link>Classes\ETISTaxDocumentSendController</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxDocumentLogCleanupContract">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentLogCleanupContract</Name>
+      <Link>Classes\ETISTaxDocumentLogCleanupContract</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxDocumentLogCleanupService">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentLogCleanupService</Name>
+      <Link>Classes\ETISTaxDocumentLogCleanupService</Link>
+    </Content>
+    <Content Include="AxClass\ETISTaxDocumentLogCleanupController">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentLogCleanupController</Name>
+      <Link>Classes\ETISTaxDocumentLogCleanupController</Link>
+    </Content>
+    <Content Include="AxForm\ETISTaxParameters">
+      <SubType>Content</SubType>
+      <Name>ETISTaxParameters</Name>
+      <Link>Forms\ETISTaxParameters</Link>
+    </Content>
+    <Content Include="AxForm\ETISTaxCustGroupMapping">
+      <SubType>Content</SubType>
+      <Name>ETISTaxCustGroupMapping</Name>
+      <Link>Forms\ETISTaxCustGroupMapping</Link>
+    </Content>
+    <Content Include="AxForm\ETISTaxUnitMapping">
+      <SubType>Content</SubType>
+      <Name>ETISTaxUnitMapping</Name>
+      <Link>Forms\ETISTaxUnitMapping</Link>
+    </Content>
+    <Content Include="AxForm\ETISTaxCodeMapping">
+      <SubType>Content</SubType>
+      <Name>ETISTaxCodeMapping</Name>
+      <Link>Forms\ETISTaxCodeMapping</Link>
+    </Content>
+    <Content Include="AxForm\ETISTaxDocumentLog">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentLog</Name>
+      <Link>Forms\ETISTaxDocumentLog</Link>
+    </Content>
+    <Content Include="AxFormExtension\CustInvoiceJournal.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>CustInvoiceJournal.ETIS_Customizations</Name>
+      <Link>Form Extensions\CustInvoiceJournal.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISTaxParameters">
+      <SubType>Content</SubType>
+      <Name>ETISTaxParameters</Name>
+      <Link>Menu Items\ETISTaxParameters</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISTaxCustGroupMapping">
+      <SubType>Content</SubType>
+      <Name>ETISTaxCustGroupMapping</Name>
+      <Link>Menu Items\ETISTaxCustGroupMapping</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISTaxUnitMapping">
+      <SubType>Content</SubType>
+      <Name>ETISTaxUnitMapping</Name>
+      <Link>Menu Items\ETISTaxUnitMapping</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISTaxCodeMapping">
+      <SubType>Content</SubType>
+      <Name>ETISTaxCodeMapping</Name>
+      <Link>Menu Items\ETISTaxCodeMapping</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISTaxDocumentLog">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentLog</Name>
+      <Link>Menu Items\ETISTaxDocumentLog</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTaxDocumentSend">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentSend</Name>
+      <Link>Menu Items\ETISTaxDocumentSend</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTaxDocumentLogCleanup">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentLogCleanup</Name>
+      <Link>Menu Items\ETISTaxDocumentLogCleanup</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISTaxSetupMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISTaxSetupMaintain</Name>
+      <Link>Security Privileges\ETISTaxSetupMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISTaxDocumentLogMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentLogMaintain</Name>
+      <Link>Security Privileges\ETISTaxDocumentLogMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISTaxDocumentSendRun">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentSendRun</Name>
+      <Link>Security Privileges\ETISTaxDocumentSendRun</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISTaxDocumentLogCleanupRun">
+      <SubType>Content</SubType>
+      <Name>ETISTaxDocumentLogCleanupRun</Name>
+      <Link>Security Privileges\ETISTaxDocumentLogCleanupRun</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISTaxIntegrationMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISTaxIntegrationMaintain</Name>
+      <Link>Security Duties\ETISTaxIntegrationMaintain</Link>
+    </Content>
+    <Content Include="AxLabelFile\ETISTax_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISTax_en-US</Name>
+      <Link>AxLabelFile\ETISTax_en-US</Link>
+    </Content>
 </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />
   <Import Project="$(BuildTasksDirectory)\Microsoft.Dynamics.Framework.Tools.BuildTasks.17.0.targets" />

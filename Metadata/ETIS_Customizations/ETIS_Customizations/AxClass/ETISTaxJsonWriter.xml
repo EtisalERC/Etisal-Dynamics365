@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxJsonWriter</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Minimal forward-only JSON writer used by the tax payload builders (no CLR overload ambiguity, fixed
+/// invariant number format with a dot as decimal separator).
+/// </summary>
+public final class ETISTaxJsonWriter
+{
+    str         json;
+    container   firstStack;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>separator</Name>
+				<Source><![CDATA[
+    private void separator()
+    {
+        int depth = conLen(firstStack);
+
+        if (depth)
+        {
+            if (conPeek(firstStack, depth))
+            {
+                firstStack = conPoke(firstStack, depth, false);
+            }
+            else
+            {
+                json += ',';
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>name</Name>
+				<Source><![CDATA[
+    private void name(str _name)
+    {
+        this.separator();
+
+        if (_name)
+        {
+            json += '"' + ETISMagentoHttpSender::jsonEscape(_name) + '":';
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>beginObject</Name>
+				<Source><![CDATA[
+    public void beginObject(str _name = '')
+    {
+        this.name(_name);
+        json += '{';
+        firstStack += [true];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>endObject</Name>
+				<Source><![CDATA[
+    public void endObject()
+    {
+        firstStack = conDel(firstStack, conLen(firstStack), 1);
+        json += '}';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>beginArray</Name>
+				<Source><![CDATA[
+    public void beginArray(str _name = '')
+    {
+        this.name(_name);
+        json += '[';
+        firstStack += [true];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>endArray</Name>
+				<Source><![CDATA[
+    public void endArray()
+    {
+        firstStack = conDel(firstStack, conLen(firstStack), 1);
+        json += ']';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeString</Name>
+				<Source><![CDATA[
+    public void writeString(str _name, str _value)
+    {
+        this.name(_name);
+        json += '"' + ETISMagentoHttpSender::jsonEscape(_value) + '"';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeNumber</Name>
+				<Source><![CDATA[
+    public void writeNumber(str _name, real _value, int _decimals = 5)
+    {
+        this.name(_name);
+        json += ETISTaxJsonWriter::formatNumber(_value, _decimals);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeBoolean</Name>
+				<Source><![CDATA[
+    public void writeBoolean(str _name, boolean _value)
+    {
+        this.name(_name);
+        json += _value ? 'true' : 'false';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>toString</Name>
+				<Source><![CDATA[
+    public str toString()
+    {
+        return json;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>formatNumber</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Formats a number with a dot as decimal separator, no thousands separator and no trailing zeros, for example 14 or 12.5.
+    /// </summary>
+    public static str formatNumber(real _value, int _decimals = 5)
+    {
+        str text = num2Str(decRound(_value, _decimals), 0, _decimals, 1, 0);
+
+        if (strFind(text, '.', 1, strLen(text)))
+        {
+            while (strEndsWith(text, '0'))
+            {
+                text = subStr(text, 1, strLen(text) - 1);
+            }
+            if (strEndsWith(text, '.'))
+            {
+                text = subStr(text, 1, strLen(text) - 1);
+            }
+        }
+
+        return text == '-0' ? '0' : text;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

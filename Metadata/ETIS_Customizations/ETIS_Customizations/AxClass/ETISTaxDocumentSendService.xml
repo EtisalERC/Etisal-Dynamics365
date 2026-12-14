@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxDocumentSendService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Sends the queued tax documents of the current company to the tax provider.
+/// </summary>
+/// <remarks>
+/// Takes the Pending and Failed rows that are due (NextAttemptDateTime has passed), have attempts left
+/// (Attempts below MaxRetries) and whose document type is enabled. For each row: the payload builder of the
+/// document type builds the JSON (kept in RequestJson), the HTTP client posts it outside any transaction, and
+/// <c>ETISTaxResponseParser</c> reads the answer, which is kept raw in ResponseJson. A failed attempt moves
+/// NextAttemptDateTime by RetryIntervalMinutes, doubled at each attempt (at most one day). Every attempt is also
+/// written to the API request log (operation "Tax document submission") on its own connection.
+/// </remarks>
+public class ETISTaxDocumentSendService extends SysOperationServiceBase
+{
+    public const int MaxDelayMinutes = 1440;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>send</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends the documents that are due.
+    /// </summary>
+    public void send()
+    {
+        ETISTaxParameters       parameters = ETISTaxParameters::find();
+        ETISTaxDocumentLog      log;
+        ETISTaxHttpClient       httpClient;
+        List                    recIds = new List(Types::Int64);
+        ListEnumerator          enumerator;
+        utcdatetime             now = DateTimeUtil::utcNow();
+        int                     sent, failed;
+
+        if (!parameters.ReceiptEnabled && !parameters.InvoiceEnabled)
+        {
+            info(strFmt("@ETISTax:ETISTaxNotEnabled", curExt()));
+            return;
+        }
+
+        while select RecId, DocumentType from log
+            order by NextAttemptDateTime, RecId
+            where (log.Status == ETISTaxDocumentStatus::Pending || log.Status == ETISTaxDocumentStatus::Failed)
+               && log.NextAttemptDateTime <= now
+               && log.Attempts < parameters.MaxRetries
+        {
+            if (parameters.isDocumentTypeEnabled(log.DocumentType))
+            {
+                recIds.addEnd(log.RecId);
+            }
+        }
+
+        httpClient = ETISTaxHttpClient::construct(parameters);
+
+        enumerator = recIds.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            switch (this.sendOne(enumerator.current(), parameters, httpClient))
+            {
+                case ETISTaxDocumentStatus::Pending:
+                    break;
+
+                case ETISTaxDocumentStatus::Failed:
+                case ETISTaxDocumentStatus::Rejected:
+                case ETISTaxDocumentStatus::Invalid:
+                    failed++;
+                    break;
+
+                default:
+                    sent++;
+                    break;
+            }
+        }
+
+        info(strFmt("@ETISTax:ETISTaxSendDone", sent, failed, curExt()));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendOne</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends one queued document.
+    /// </summary>
+    /// <returns>The new status of the row; Pending when it was not sent (no longer due, or taken by another run).</returns>
+    public ETISTaxDocumentStatus sendOne(RefRecId _recId, ETISTaxParameters _parameters, ETISTaxHttpClient _httpClient)
+    {
+        ETISTaxDocumentLog      log;
+        ETISMagentoHttpResult   result;
+        ETISTaxResponseParser   parser;
+        str                     payload;
+        str                     url;
+        int                     attempts;
+        int                     infologStart = infologLine();
+
+        try
+        {
+            // 1. Take the row: count the attempt and build the JSON once.
+            ttsbegin;
+
+            select forupdate firstonly log
+                where log.RecId == _recId
+                   && (log.Status == ETISTaxDocumentStatus::Pending || log.Status == ETISTaxDocumentStatus::Failed)
+                   && log.Attempts < _parameters.MaxRetries;
+
+            if (!log.RecId)
+            {
+                ttscommit;
+                return ETISTaxDocumentStatus::Pending;
+            }
+
+            if (!log.RequestJson)
+            {
+                log.RequestJson = ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).build(log);
+            }
+
+            log.Attempts++;
+            log.LastAttemptDateTime = DateTimeUtil::utcNow();
+            log.NextAttemptDateTime = this.nextAttempt(_parameters, log.Attempts);
+            log.update();
+
+            payload  = log.RequestJson;
+            attempts = log.Attempts;
+            url      = _parameters.endpointUrl(log.DocumentType);
+
+            ttscommit;
+        }
+        catch
+        {
+            // The JSON could not be built (for example the invoice was deleted).
+            str error = ETISMagentoHttpSender::infologText(infologStart);
+            if (infologLine() > infologStart)
+            {
+                infolog.clear(infologStart);
+            }
+            this.writeOutcome(_recId, _parameters, ETISTaxDocumentStatus::Failed, 0, '', error ? error : "@ETISTax:ETISTaxUnknownError", null);
+            return ETISTaxDocumentStatus::Failed;
+        }
+
+        // 2. Send, outside any transaction.
+        result = _httpClient.post(url, payload);
+
+        ETISApiRequestLogger::logOutbound(ETISApiOperation::TaxDocumentSubmit, log.InvoiceId, log.SalesId,
+            log.CustInvoiceJourRecId, int642Str(_recId), payload, result, attempts - 1);
+
+        // 3. Read the answer and write the outcome.
+        parser = ETISTaxResponseParser::parse(result);
+
+        this.writeOutcome(_recId, _parameters, parser.parmStatus(), result.parmHttpStatus(), result.parmBody(), parser.parmErrorMessage(), parser);
+
+        return parser.parmStatus();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeOutcome</Name>
+				<Source><![CDATA[
+    private void writeOutcome(RefRecId _recId, ETISTaxParameters _parameters, ETISTaxDocumentStatus _status, int _httpStatus,
+        str _response, str _error, ETISTaxResponseParser _parser)
+    {
+        ETISTaxDocumentLog log;
+        boolean            accepted = _status == ETISTaxDocumentStatus::Submitted || _status == ETISTaxDocumentStatus::Valid;
+
+        try
+        {
+            ttsbegin;
+            log = ETISTaxDocumentLog::find(_recId, true);
+            if (log.RecId && log.Status != ETISTaxDocumentStatus::Cancelled)
+            {
+                if (!log.Attempts)
+                {
+                    log.Attempts = 1;
+                }
+                log.Status       = _status;
+                log.HttpStatus   = _httpStatus;
+                log.ResponseJson = _response;
+                log.ErrorMessage = accepted ? '' : _error;
+
+                if (_parser)
+                {
+                    if (_parser.parmSubmissionUuid())
+                    {
+                        log.SubmissionUuid = _parser.parmSubmissionUuid();
+                    }
+                    if (_parser.parmDocumentUuid())
+                    {
+                        log.DocumentUuid = _parser.parmDocumentUuid();
+                    }
+                    if (_parser.parmLongId())
+                    {
+                        log.LongId = _parser.parmLongId();
+                    }
+                }
+
+                if (accepted)
+                {
+                    log.SubmittedDateTime = DateTimeUtil::utcNow();
+                }
+                else if (_status == ETISTaxDocumentStatus::Failed)
+                {
+                    log.NextAttemptDateTime = this.nextAttempt(_parameters, log.Attempts);
+                }
+
+                log.update();
+            }
+            ttscommit;
+        }
+        catch
+        {
+            // Keep going with the other rows; this one stays as it is and is tried again later.
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>nextAttempt</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// When to try again after the given number of attempts: the retry interval, doubled at each attempt, at most one day.
+    /// </summary>
+    public utcdatetime nextAttempt(ETISTaxParameters _parameters, int _attempts)
+    {
+        real minutes = max(_parameters.RetryIntervalMinutes, 1) * power(2, max(_attempts - 1, 0));
+
+        minutes = min(minutes, ETISTaxDocumentSendService::MaxDelayMinutes);
+
+        return DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), real2int(minutes));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

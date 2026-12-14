@@ -66,5 +66,70 @@
 				</AxMenuElement>
 			</Elements>
 		</AxMenuElement>
+		<AxMenuElement xmlns=""
+			i:type="AxMenuElementSubMenu">
+			<Name>TaxIntegration</Name>
+			<Label>@ETISTax:ETISTaxIntegration</Label>
+			<Elements>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementSubMenu">
+					<Name>TaxSetup</Name>
+					<Label>@ETIS_Customizations:ETISIntegrationsSetup</Label>
+					<Elements>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
+							<Name>ETISTaxParameters</Name>
+							<MenuItemName>ETISTaxParameters</MenuItemName>
+						</AxMenuElement>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
+							<Name>ETISTaxCustGroupMapping</Name>
+							<MenuItemName>ETISTaxCustGroupMapping</MenuItemName>
+						</AxMenuElement>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
+							<Name>ETISTaxUnitMapping</Name>
+							<MenuItemName>ETISTaxUnitMapping</MenuItemName>
+						</AxMenuElement>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
+							<Name>ETISTaxCodeMapping</Name>
+							<MenuItemName>ETISTaxCodeMapping</MenuItemName>
+						</AxMenuElement>
+					</Elements>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementSubMenu">
+					<Name>TaxInquiries</Name>
+					<Label>@ETIS_Customizations:ETISIntegrationsInquiries</Label>
+					<Elements>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
+							<Name>ETISTaxDocumentLog</Name>
+							<MenuItemName>ETISTaxDocumentLog</MenuItemName>
+						</AxMenuElement>
+					</Elements>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementSubMenu">
+					<Name>TaxPeriodic</Name>
+					<Label>@ETIS_Customizations:ETISIntegrationsPeriodic</Label>
+					<Elements>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
+							<Name>ETISTaxDocumentSend</Name>
+							<MenuItemName>ETISTaxDocumentSend</MenuItemName>
+							<MenuItemType>Action</MenuItemType>
+						</AxMenuElement>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
+							<Name>ETISTaxDocumentLogCleanup</Name>
+							<MenuItemName>ETISTaxDocumentLogCleanup</MenuItemName>
+							<MenuItemType>Action</MenuItemType>
+						</AxMenuElement>
+					</Elements>
+				</AxMenuElement>
+			</Elements>
+		</AxMenuElement>
 	</Elements>
 </AxMenu>

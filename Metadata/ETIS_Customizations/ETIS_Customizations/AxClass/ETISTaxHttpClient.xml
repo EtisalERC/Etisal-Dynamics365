@@ -1,0 +1,350 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxHttpClient</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Posts tax documents to the tax provider with System.Net.Http.HttpClient, authenticating as the tax
+/// integration parameters say: none, an API key header, or OAuth 2.0 client credentials.
+/// </summary>
+/// <remarks>
+/// post never throws: every failure (timeout, network, authentication, non-2xx answer) comes back in the result.
+/// The OAuth access token is cached per company, token URL and client ID in the AOS global object cache until
+/// one minute before it expires, and fetched again after a 401 answer.
+/// TODO: adjust the token request (body fields, scope, audience) to the provider's documentation.
+/// </remarks>
+public final class ETISTaxHttpClient
+{
+    public const str TokenCacheScope = 'ETISTaxAccessToken';
+    public const int DefaultTokenSeconds = 3600;
+
+    ETISTaxParameters parameters;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>new</Name>
+				<Source><![CDATA[
+    protected void new()
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISTaxHttpClient construct(ETISTaxParameters _parameters)
+    {
+        ETISTaxHttpClient httpClient = new ETISTaxHttpClient();
+        httpClient.parmParameters(_parameters);
+        return httpClient;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmParameters</Name>
+				<Source><![CDATA[
+    public ETISTaxParameters parmParameters(ETISTaxParameters _parameters = parameters)
+    {
+        parameters = _parameters;
+        return parameters;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>post</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts JSON to a URL.
+    /// </summary>
+    /// <param name = "_url">The URL.</param>
+    /// <param name = "_json">The body.</param>
+    /// <returns>The outcome; never throws.</returns>
+    public ETISMagentoHttpResult post(str _url, str _json)
+    {
+        ETISMagentoHttpResult           result = new ETISMagentoHttpResult();
+        System.Diagnostics.Stopwatch    stopwatch = System.Diagnostics.Stopwatch::StartNew();
+        int                             infologStart = infologLine();
+
+        result.parmRequestDateTime(DateTimeUtil::utcNow());
+
+        try
+        {
+            if (!_url)
+            {
+                throw error("@ETISTax:ETISTaxBaseUrlRequired");
+            }
+
+            this.send(_url, _json, 'application/json', true, false, result);
+
+            if (result.parmHttpStatus() == 401 && parameters.AuthMode == ETISTaxAuthMode::OAuthClientCredentials)
+            {
+                // The cached token may have been revoked: fetch a new one and try once more.
+                this.send(_url, _json, 'application/json', true, true, result);
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            result.parmErrorMessage(ETISTaxHttpClient::clrErrorMessage());
+        }
+        catch
+        {
+            result.parmErrorMessage(ETISMagentoHttpSender::infologText(infologStart));
+            if (!result.parmErrorMessage())
+            {
+                result.parmErrorMessage("@ETISTax:ETISTaxUnknownError");
+            }
+        }
+
+        // The error is kept in the result and the log, not in the infolog of the batch job.
+        if (infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        result.parmDurationMs(stopwatch.ElapsedMilliseconds);
+
+        return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>send</Name>
+				<Source><![CDATA[
+    private void send(str _url, str _body, str _contentType, boolean _authenticate, boolean _refreshToken, ETISMagentoHttpResult _result)
+    {
+        System.Net.Http.HttpClient          httpClient = new System.Net.Http.HttpClient();
+        System.Net.Http.HttpRequestMessage  request;
+        System.Net.Http.HttpResponseMessage response;
+
+        try
+        {
+            httpClient.set_Timeout(System.TimeSpan::FromSeconds(parameters.effectiveTimeoutSeconds()));
+
+            request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod::Post, _url);
+            request.set_Content(new System.Net.Http.StringContent(_body, System.Text.Encoding::UTF8, _contentType));
+            request.get_Headers().TryAddWithoutValidation('Accept', 'application/json');
+
+            if (_authenticate)
+            {
+                this.authenticate(request, _refreshToken);
+            }
+
+            response = httpClient.SendAsync(request).Result;
+
+            _result.parmHttpStatus(System.Convert::ToInt32(response.StatusCode));
+            _result.parmBody(response.Content.ReadAsStringAsync().Result);
+            _result.parmErrorMessage('');
+        }
+        finally
+        {
+            httpClient.Dispose();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>authenticate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Adds the authentication of the parameters to a request.
+    /// </summary>
+    private void authenticate(System.Net.Http.HttpRequestMessage _request, boolean _refreshToken)
+    {
+        switch (parameters.AuthMode)
+        {
+            case ETISTaxAuthMode::ApiKeyHeader:
+                _request.get_Headers().TryAddWithoutValidation(parameters.ApiKeyHeaderName, parameters.clientSecret());
+                break;
+
+            case ETISTaxAuthMode::OAuthClientCredentials:
+                _request.get_Headers().set_Authorization(
+                    new System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', this.accessToken(_refreshToken)));
+                break;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>accessToken</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The OAuth access token: the cached one while it is valid, otherwise a new one.
+    /// </summary>
+    public str accessToken(boolean _refresh = false)
+    {
+        SysGlobalObjectCache    cache = classFactory.globalObjectCache();
+        container               key = [curExt(), parameters.TokenUrl, parameters.ClientId];
+        container               cached;
+        str                     token;
+        utcdatetime             expires;
+
+        if (!_refresh)
+        {
+            cached = cache.find(ETISTaxHttpClient::TokenCacheScope, key);
+            if (conLen(cached) == 2)
+            {
+                [token, expires] = cached;
+                if (token && expires > DateTimeUtil::utcNow())
+                {
+                    return token;
+                }
+            }
+        }
+
+        [token, expires] = this.fetchToken();
+        cache.insert(ETISTaxHttpClient::TokenCacheScope, key, [token, expires]);
+
+        return token;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fetchToken</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Gets a token with the OAuth 2.0 client credentials grant (form-encoded POST to the token URL).
+    /// </summary>
+    /// <returns>[access token, expiry date and time (UTC, one minute early)].</returns>
+    private container fetchToken()
+    {
+        ETISMagentoHttpResult   result = new ETISMagentoHttpResult();
+        str                     body;
+        str                     token;
+        int                     seconds;
+
+        if (!parameters.TokenUrl || !parameters.ClientId)
+        {
+            throw error("@ETISTax:ETISTaxTokenUrlRequired");
+        }
+
+        body = 'grant_type=client_credentials'
+            + '&client_id=' + System.Uri::EscapeDataString(parameters.ClientId)
+            + '&client_secret=' + System.Uri::EscapeDataString(parameters.clientSecret());
+
+        if (parameters.Scope)
+        {
+            body += '&scope=' + System.Uri::EscapeDataString(parameters.Scope);
+        }
+
+        this.send(parameters.TokenUrl, body, 'application/x-www-form-urlencoded', false, false, result);
+
+        if (result.isSuccess())
+        {
+            token   = ETISTaxResponseParser::tokenText(result.parmBody(), 'access_token');
+            seconds = str2Int(ETISTaxResponseParser::tokenText(result.parmBody(), 'expires_in'));
+        }
+
+        if (!token)
+        {
+            throw error(strFmt("@ETISTax:ETISTaxTokenFailed", result.parmHttpStatus(), subStr(result.parmBody(), 1, 500)));
+        }
+
+        if (seconds <= 0)
+        {
+            seconds = ETISTaxHttpClient::DefaultTokenSeconds;
+        }
+
+        return [token, DateTimeUtil::addSeconds(DateTimeUtil::utcNow(), max(seconds - 60, 30))];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>clearTokenCache</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Forgets the cached tokens (after the authentication settings change).
+    /// </summary>
+    public static void clearTokenCache()
+    {
+        classFactory.globalObjectCache().clear(ETISTaxHttpClient::TokenCacheScope);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testConnection</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks the authentication: fetches an OAuth token (client credentials), or reports that there is nothing to test.
+    /// </summary>
+    public static boolean testConnection(ETISTaxParameters _parameters)
+    {
+        ETISTaxHttpClient   httpClient = ETISTaxHttpClient::construct(_parameters);
+        int                 infologStart = infologLine();
+        boolean             ok;
+        str                 errorText;
+
+        if (_parameters.AuthMode != ETISTaxAuthMode::OAuthClientCredentials)
+        {
+            info("@ETISTax:ETISTaxTestNoToken");
+            return true;
+        }
+
+        try
+        {
+            ok = httpClient.accessToken(true) != '';
+        }
+        catch (Exception::CLRError)
+        {
+            errorText = ETISTaxHttpClient::clrErrorMessage();
+        }
+        catch
+        {
+            errorText = ETISMagentoHttpSender::infologText(infologStart);
+        }
+
+        if (infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        if (ok)
+        {
+            info("@ETISTax:ETISTaxTestOk");
+            return true;
+        }
+
+        return checkFailed(strFmt("@ETISTax:ETISTaxTestFailed", errorText));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>clrErrorMessage</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The messages of the last .NET exception and its inner exceptions (HttpClient wraps the real cause).
+    /// </summary>
+    public static str clrErrorMessage()
+    {
+        System.Exception    ex = CLRInterop::getLastException();
+        str                 text;
+        int                 depth;
+
+        while (ex && depth < 8)
+        {
+            if (!(ex is System.Reflection.TargetInvocationException) && !(ex is System.AggregateException))
+            {
+                text += (text ? ' -> ' : '') + ex.Message;
+            }
+            ex = ex.InnerException;
+            depth++;
+        }
+
+        return text ? text : "@ETISTax:ETISTaxUnknownError";
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
