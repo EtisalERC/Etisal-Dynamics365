@@ -21,7 +21,9 @@
 /// Every field of the sample is always written (empty string or 0 when unknown). E-invoices and credit notes
 /// leave out posSerialNumber, customer.nationalId and customer.phoneNumber (provider's e-invoice format).
 /// TODO: confirm with the provider's API documentation: field meanings (amount gross or net of VAT, discount per
-/// unit or per line), the exact documentType / customer type codes, and whether one call may carry several documents.
+/// unit or per line), and whether one call may carry several documents.
+/// Codes (provider): documentType I = invoice, C = credit note; customer.type B = business (e-invoice),
+/// P = person (e-receipt), F = foreign (address outside Egypt). Business customers need a VAT number (validate).
 /// </remarks>
 abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilder
 {
@@ -84,6 +86,75 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
     /// </summary>
     protected abstract str customerTypeCode()
     {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isForeignAddress</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether the address is outside Egypt. An address without a country counts as Egyptian.
+    /// </summary>
+    protected boolean isForeignAddress(LogisticsPostalAddress _address)
+    {
+        str iso = ETISTaxPayloadBuilderBase::isoCountry(_address.CountryRegionId);
+
+        return iso != '' && iso != 'EG';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>effectiveCustomerType</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The customer.type code sent: the foreign code (F) when the customer address is outside Egypt,
+    /// otherwise the code of the document type (B for e-invoices, P for e-receipts).
+    /// </summary>
+    public str effectiveCustomerType(LogisticsPostalAddress _address)
+    {
+        if (this.isForeignAddress(_address) && parameters.CustTypeForeign)
+        {
+            return parameters.CustTypeForeign;
+        }
+
+        return this.customerTypeCode();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks the document before it is built and sent. A business customer (type B) must have a VAT number
+    /// (taxNumberId).
+    /// </summary>
+    /// <returns>An empty string when the document can be sent, else the error text.</returns>
+    public str validate(ETISTaxDocumentLog _log)
+    {
+        CustTable custTable;
+
+        taxDocumentLog  = _log;
+        parameters      = ETISTaxParameters::find();
+        custInvoiceJour = _log.custInvoiceJour();
+
+        if (!custInvoiceJour.RecId)
+        {
+            return strFmt("@ETISTax:ETISTaxInvoiceNotFound", _log.InvoiceId, curExt());
+        }
+
+        custTable = CustTable::find(custInvoiceJour.InvoiceAccount);
+
+        if (parameters.CustTypeInvoice
+            && this.effectiveCustomerType(this.customerAddress()) == parameters.CustTypeInvoice
+            && !custTable.VATNum)
+        {
+            return strFmt("@ETISTax:ETISTaxBusinessVatRequired", custInvoiceJour.InvoiceAccount);
+        }
+
+        return '';
     }
 
 ]]></Source>
@@ -210,7 +281,7 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
 
         writer.beginObject('customer');
         writer.writeString('id', custInvoiceJour.InvoiceAccount);
-        writer.writeString('type', this.customerTypeCode());
+        writer.writeString('type', this.effectiveCustomerType(address));
         writer.writeString('countryId', ETISTaxPayloadBuilderBase::isoCountry(address.CountryRegionId));
         writer.writeString('governate', address.State ? address.State : address.County);
         writer.writeString('regionCity', address.City);
@@ -241,16 +312,24 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
     {
         LogisticsPostalAddress address;
 
+        utcdatetime fromDateTime = DateTimeUtil::minValue();
+        utcdatetime toDateTime   = DateTimeUtil::maxValue();
+
         if (custInvoiceJour.InvoicePostalAddress)
         {
-            select firstonly address
+            select firstonly validTimeState(fromDateTime, toDateTime) address
                 where address.RecId == custInvoiceJour.InvoicePostalAddress;
         }
 
         if (!address.RecId && custInvoiceJour.DeliveryPostalAddress)
         {
-            select firstonly address
+            select firstonly validTimeState(fromDateTime, toDateTime) address
                 where address.RecId == custInvoiceJour.DeliveryPostalAddress;
+        }
+
+        if (!address.RecId)
+        {
+            address = CustTable::find(custInvoiceJour.InvoiceAccount).postalAddress();
         }
 
         return address;

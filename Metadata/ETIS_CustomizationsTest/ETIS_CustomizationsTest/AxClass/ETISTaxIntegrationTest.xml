@@ -69,6 +69,13 @@ public class ETISTaxIntegrationTest extends SysTestCase
         parameters.MaxRetries           = 5;
         parameters.RetryIntervalMinutes = 10;
         parameters.TimeoutSeconds       = 10;
+        parameters.DocTypeReceipt       = 'I';
+        parameters.DocTypeReturnReceipt = 'C';
+        parameters.DocTypeInvoice       = 'I';
+        parameters.DocTypeCreditNote    = 'C';
+        parameters.CustTypeReceipt      = 'P';
+        parameters.CustTypeInvoice      = 'B';
+        parameters.CustTypeForeign      = 'F';
         parameters.update();
 
         delete_from groupMapping where groupMapping.CustGroupId == 'CUST-B2C';
@@ -109,7 +116,7 @@ public class ETISTaxIntegrationTest extends SysTestCase
     /// <summary>
     /// A fake posted invoice (or credit note when _sign is -1): 2 x 50 EGP, 14% VAT, end discount 5.
     /// </summary>
-    private CustInvoiceJour createInvoice(InvoiceId _invoiceId, int _sign, CustAccount _custAccount = B2CCustomer)
+    private CustInvoiceJour createInvoice(InvoiceId _invoiceId, int _sign, CustAccount _custAccount = B2CCustomer, RefRecId _invoicePostalAddress = 0)
     {
         CustTable           custTable = CustTable::find(_custAccount);
         CustInvoiceJour     jour;
@@ -132,6 +139,7 @@ public class ETISTaxIntegrationTest extends SysTestCase
         jour.CustomerRef    = 'CUST-REF-1';
         jour.Payment        = 'Net30';
         jour.LedgerVoucher  = _invoiceId;
+        jour.InvoicePostalAddress = _invoicePostalAddress;
         jour.doInsert();
 
         trans.InvoiceId     = jour.InvoiceId;
@@ -211,7 +219,7 @@ public class ETISTaxIntegrationTest extends SysTestCase
 
         this.assertTrue(strStartsWith(json, '[{"posSerialNumber":"POS-001"'), 'Array of documents');
         this.assertTrue(strScan(json, '"internalId":"ETATEST-R1"', 1, strLen(json)) > 0, 'internalId');
-        this.assertTrue(strScan(json, '"documentType":"s"', 1, strLen(json)) > 0, 'documentType');
+        this.assertTrue(strScan(json, '"documentType":"I"', 1, strLen(json)) > 0, 'documentType');
         this.assertTrue(strScan(json, '"currencyRate":1', 1, strLen(json)) > 0, 'currencyRate');
         this.assertTrue(strScan(json, '"extraDiscountAmount":5', 1, strLen(json)) > 0, 'extraDiscountAmount');
         this.assertTrue(strScan(json, '"type":"P"', 1, strLen(json)) > 0, 'customer type');
@@ -246,7 +254,7 @@ public class ETISTaxIntegrationTest extends SysTestCase
         json = ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).build(log);
         ETISTaxIntegrationTest::write('return-receipt.json', json);
 
-        this.assertTrue(strScan(json, '"documentType":"r"', 1, strLen(json)) > 0, 'Return receipt code');
+        this.assertTrue(strScan(json, '"documentType":"C"', 1, strLen(json)) > 0, 'Return receipt code');
         this.assertTrue(strScan(json, '"quantity":2,', 1, strLen(json)) > 0, 'Positive quantity');
     }
 
@@ -431,6 +439,7 @@ public class ETISTaxIntegrationTest extends SysTestCase
         str                 json;
 
         this.setupData();
+        this.setVatNum(B2BCustomer, @'100200300');
         jour = this.createInvoice(@'ETATEST-I1', 1, B2BCustomer);
 
         this.assertTrue(ETISTaxDocumentEnqueue::enqueue(jour), @'Queued');
@@ -441,10 +450,130 @@ public class ETISTaxIntegrationTest extends SysTestCase
         ETISTaxIntegrationTest::write(@'invoice.json', json);
 
         this.assertEquals(InvoiceKeys, ETISTaxIntegrationTest::jsonKeys(json), @'E-invoice keys');
-        this.assertTrue(strScan(json, @'"documentType":"i"', 1, strLen(json)) > 0, @'Invoice code');
+        this.assertTrue(strScan(json, @'"documentType":"I"', 1, strLen(json)) > 0, @'Invoice code');
         this.assertTrue(strScan(json, @'"type":"B"', 1, strLen(json)) > 0, @'Business customer');
+        this.assertTrue(strScan(json, @'"taxNumberId":"100200300"', 1, strLen(json)) > 0, @'VAT number sent');
+        this.assertEquals('', ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).validate(log), @'Business customer with VAT number is valid');
         this.assertEquals(@'http://localhost:8766/invoices', ETISTaxParameters::find().endpointUrl(log.DocumentType), @'E-invoice path');
         this.assertEquals(@'http://localhost:8766/receipts', ETISTaxParameters::find().endpointUrl(ETISTaxDocumentType::EReceipt), @'E-receipt path');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setVatNum</Name>
+				<Source><![CDATA[
+    private void setVatNum(CustAccount _custAccount, VATNum _vatNum)
+    {
+        CustTable custTable;
+
+        ttsbegin;
+        update_recordset custTable
+            setting VATNum = _vatNum
+            where custTable.AccountNum == _custAccount;
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildFor</Name>
+				<Source><![CDATA[
+    private str buildFor(CustInvoiceJour _jour)
+    {
+        ETISTaxDocumentLog log;
+
+        ETISTaxDocumentEnqueue::enqueue(_jour);
+        log = ETISTaxDocumentLog::findByInvoice(_jour.RecId);
+
+        return ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).build(log);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testInvoiceCreditNote</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testInvoiceCreditNote()
+    {
+        str json;
+
+        this.setupData();
+        this.setVatNum(B2BCustomer, @'100200300');
+        json = this.buildFor(this.createInvoice(@'ETATEST-IC1', -1, B2BCustomer));
+
+        this.assertTrue(strScan(json, @'"documentType":"C"', 1, strLen(json)) > 0, @'Credit note code: ' + json);
+        this.assertTrue(strScan(json, @'"type":"B"', 1, strLen(json)) > 0, @'Business customer');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testForeignCustomer</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testForeignCustomer()
+    {
+        LogisticsPostalAddress  address;
+        str                     receiptJson;
+        str                     invoiceJson;
+
+        this.setupData();
+
+        ttsbegin;
+        address.validTimeStateUpdateMode(ValidTimeStateUpdate::CreateNewTimePeriod);
+        address.CountryRegionId = 'USA';
+        address.City            = 'New York';
+        address.Street          = '5th Avenue';
+        address.ValidFrom       = DateTimeUtil::addDays(DateTimeUtil::utcNow(), -1);
+        address.ValidTo         = DateTimeUtil::maxValue();
+        address.doInsert();
+        ttscommit;
+
+        this.assertTrue(address.RecId != 0, @'Foreign address created');
+
+        receiptJson = this.buildFor(this.createInvoice(@'ETATEST-F1', 1, B2CCustomer, address.RecId));
+        invoiceJson = this.buildFor(this.createInvoice(@'ETATEST-F2', 1, B2BCustomer, address.RecId));
+
+        this.assertTrue(strScan(receiptJson, @'"type":"F"', 1, strLen(receiptJson)) > 0, @'Foreign receipt customer: ' + receiptJson);
+        this.assertTrue(strScan(receiptJson, @'"countryId":"US"', 1, strLen(receiptJson)) > 0, @'Foreign country');
+        this.assertTrue(strScan(invoiceJson, @'"type":"F"', 1, strLen(invoiceJson)) > 0, @'Foreign invoice customer: ' + invoiceJson);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testBusinessWithoutVatIsRejected</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testBusinessWithoutVatIsRejected()
+    {
+        ETISTaxDocumentSendService  service = new ETISTaxDocumentSendService();
+        ETISTaxParameters           parameters;
+        CustInvoiceJour             jour;
+        ETISTaxDocumentLog          log;
+        str                         error;
+
+        // The stub URL is never called: the document must stop before sending.
+        this.setupData(@'fail');
+        this.setVatNum(B2BCustomer, '');
+        parameters = ETISTaxParameters::find();
+        jour = this.createInvoice(@'ETATEST-V1', 1, B2BCustomer);
+        ETISTaxDocumentEnqueue::enqueue(jour);
+        log = ETISTaxDocumentLog::findByInvoice(jour.RecId);
+
+        error = ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).validate(log);
+        this.assertTrue(strScan(error, 'tax registration number is required for business customers', 1, 1000) > 0, @'Validation error: ' + error);
+
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, service.sendOne(log.RecId, parameters, ETISTaxHttpClient::construct(parameters)), @'Not sent');
+
+        log = ETISTaxDocumentLog::find(log.RecId);
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, log.Status, @'Rejected');
+        this.assertEquals(0, log.HttpStatus, @'No HTTP call');
+        this.assertEquals('', log.RequestJson, @'No request built');
+        this.assertTrue(strScan(log.ErrorMessage, B2BCustomer, 1, 1000) > 0, @'Error names the customer: ' + log.ErrorMessage);
+        this.assertTrue(log.canResend(), @'Can be resent after the VAT number is entered');
     }
 
 ]]></Source>

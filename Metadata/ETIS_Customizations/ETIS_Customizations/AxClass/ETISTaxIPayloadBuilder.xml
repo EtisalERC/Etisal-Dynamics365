@@ -28,6 +28,20 @@ public interface ETISTaxIPayloadBuilder
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>validate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks a queued document before it is built and sent.
+    /// </summary>
+    /// <param name = "_log">The queued document.</param>
+    /// <returns>An empty string when the document can be sent, else the error text.</returns>
+    public str validate(ETISTaxDocumentLog _log)
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>build</Name>
 				<Source><![CDATA[
     /// <summary>

@@ -93,6 +93,8 @@ public class ETISTaxDocumentSendService extends SysOperationServiceBase
         ETISTaxDocumentLog      log;
         ETISMagentoHttpResult   result;
         ETISTaxResponseParser   parser;
+        ETISTaxIPayloadBuilder  builder;
+        str                     validationError;
         str                     payload;
         str                     url;
         int                     attempts;
@@ -114,9 +116,21 @@ public class ETISTaxDocumentSendService extends SysOperationServiceBase
                 return ETISTaxDocumentStatus::Pending;
             }
 
+            builder = ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType);
+
+            // Checks that fail before sending (for example a business customer without a VAT number):
+            // the row is rejected without a call; fix the data, then use Resend.
+            validationError = builder.validate(log);
+            if (validationError)
+            {
+                ttscommit;
+                this.writeOutcome(_recId, _parameters, ETISTaxDocumentStatus::Rejected, 0, '', validationError, null);
+                return ETISTaxDocumentStatus::Rejected;
+            }
+
             if (!log.RequestJson)
             {
-                log.RequestJson = ETISTaxPayloadBuilderBase::newForDocumentType(log.DocumentType).build(log);
+                log.RequestJson = builder.build(log);
             }
 
             log.Attempts++;

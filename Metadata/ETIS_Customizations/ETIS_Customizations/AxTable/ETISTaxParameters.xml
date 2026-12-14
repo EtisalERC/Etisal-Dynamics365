@@ -30,12 +30,13 @@ public class ETISTaxParameters extends common
         this.TimeoutSeconds          = 60;
         this.MaxRetries              = 5;
         this.RetryIntervalMinutes    = 10;
-        this.DocTypeReceipt          = 's';
-        this.DocTypeReturnReceipt    = 'r';
-        this.DocTypeInvoice          = 'i';
-        this.DocTypeCreditNote       = 'c';
+        this.DocTypeReceipt          = 'I';
+        this.DocTypeReturnReceipt    = 'C';
+        this.DocTypeInvoice          = 'I';
+        this.DocTypeCreditNote       = 'C';
         this.CustTypeReceipt         = 'P';
         this.CustTypeInvoice         = 'B';
+        this.CustTypeForeign         = 'F';
     }
 
 ]]></Source>
@@ -323,6 +324,9 @@ public class ETISTaxParameters extends common
 				<AxTableFieldGroupField>
 					<DataField>CustTypeInvoice</DataField>
 				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CustTypeForeign</DataField>
+				</AxTableFieldGroupField>
 			</Fields>
 		</AxTableFieldGroup>
 		<AxTableFieldGroup>
@@ -539,6 +543,14 @@ public class ETISTaxParameters extends common
 			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
 			<HelpText>@ETISTax:ETISTaxCustTypeHelp</HelpText>
 			<Label>@ETISTax:ETISTaxCustTypeInvoice</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CustTypeForeign</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxCode</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxCustTypeForeignHelp</HelpText>
+			<Label>@ETISTax:ETISTaxCustTypeForeign</Label>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldInt">

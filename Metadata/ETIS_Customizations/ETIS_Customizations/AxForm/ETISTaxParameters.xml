@@ -206,6 +206,9 @@ public class ETISTaxParameters extends FormRun
 					<DataField>CustTypeInvoice</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
+					<DataField>CustTypeForeign</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
 					<DataField>MaxRetries</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
