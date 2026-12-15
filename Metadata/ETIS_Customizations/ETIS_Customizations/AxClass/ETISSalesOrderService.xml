@@ -1071,7 +1071,7 @@ public class ETISSalesOrderService
 			<Method>
 				<Name>dateText</Name>
 				<Source><![CDATA[
-    private static str dateText(date _date)
+    public static str dateText(date _date)
     {
         return _date
             ? date2Str(_date, 321, DateDay::Digits2, DateSeparator::Hyphen, DateMonth::Digits2, DateSeparator::Hyphen, DateYear::Digits4)

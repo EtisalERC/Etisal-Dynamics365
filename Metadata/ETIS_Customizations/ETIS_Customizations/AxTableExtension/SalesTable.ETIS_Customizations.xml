@@ -18,6 +18,36 @@
 			<AssetClassification>Customer Content</AssetClassification>
 			<ExtendedDataType>ETISCourierCode</ExtendedDataType>
 		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ETISDeliveryStatus</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISDeliveryStatus</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>ETISDeliveryStatusDateTime</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<HelpText>@ETISDelivery:ETISDeliveryStatusDateTimeHelp</HelpText>
+			<Label>@ETISDelivery:ETISDeliveryStatusDateTime</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ETISNonDeliveryReasonCode</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISNonDeliveryReasonCode</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ETISNonDeliveryReasonText</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISNonDeliveryReasonText</ExtendedDataType>
+		</AxTableField>
 	</Fields>
 	<FullTextIndexes />
 	<Indexes>
@@ -52,6 +82,23 @@
 				</AxTableRelationConstraint>
 			</Constraints>
 			<Index>CourierIdx</Index>
+		</AxTableRelation>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>ETISNonDeliveryReason</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>ETISNonDeliveryReason</RelatedTable>
+			<RelatedTableCardinality>ZeroOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>ETISNonDeliveryReasonCode</Name>
+					<Field>ETISNonDeliveryReasonCode</Field>
+					<RelatedField>ReasonCode</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+			<Index>ReasonIdx</Index>
 		</AxTableRelation>
 	</Relations>
 </AxTableExtension>

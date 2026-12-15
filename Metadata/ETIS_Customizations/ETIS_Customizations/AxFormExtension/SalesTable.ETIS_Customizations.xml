@@ -34,6 +34,63 @@
 			<PositionType>AfterItem</PositionType>
 			<PreviousSibling>SalesTable_ETISMagentoOrderNumber</PreviousSibling>
 		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISDeliveryResultExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>ETISDeliveryResult</Name>
+				<Type>Group</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormComboBoxControl">
+						<Name>SalesTable_ETISDeliveryStatus</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>ComboBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISDeliveryStatus</DataField>
+						<DataSource>SalesTable</DataSource>
+						<Items />
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormDateTimeControl">
+						<Name>SalesTable_ETISDeliveryStatusDateTime</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>DateTime</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISDeliveryStatusDateTime</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>SalesTable_ETISNonDeliveryReasonCode</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISNonDeliveryReasonCode</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>SalesTable_ETISNonDeliveryReasonText</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISNonDeliveryReasonText</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+				</Controls>
+				<Caption>@ETISDelivery:ETISDeliveryResult</Caption>
+			</FormControl>
+			<Parent>TabHeaderGeneral</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>Baseinfo</PreviousSibling>
+		</AxFormExtensionControl>
 	</Controls>
 	<DataSourceModifications />
 	<DataSourceReferences />

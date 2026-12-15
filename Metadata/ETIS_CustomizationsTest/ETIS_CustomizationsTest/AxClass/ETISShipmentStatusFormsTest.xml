@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISShipmentStatusFormsTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Opens the forms that show the courier result (headless) in company erc.
+/// </summary>
+[SysTestTarget(formStr(ETISNonDeliveryReason), UtilElementType::Form),
+ SysTestTransaction(TestTransactionMode::AutoRollback),
+ SysTestCaseDataDependency('erc')]
+public class ETISShipmentStatusFormsTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>openForm</Name>
+				<Source><![CDATA[
+    private void openForm(str _formName, str _controlName)
+    {
+        FormRun formRun = classFactory.formRunClass(new Args(_formName));
+
+        formRun.init();
+        formRun.run();
+        this.assertNotNull(formRun.design().controlName(_controlName), _formName + ' shows ' + _controlName);
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testFormsOpen</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testFormsOpen()
+    {
+        this.openForm(formStr(SalesTable), 'SalesTable_ETISNonDeliveryReasonText');
+        this.openForm(formStr(SalesTableListPage), 'SalesTable_ETISNonDeliveryReasonText');
+
+        FormRun formRun = classFactory.formRunClass(new Args(formStr(ETISNonDeliveryReason)));
+        formRun.init();
+        formRun.run();
+        this.assertNotNull(formRun, formStr(ETISNonDeliveryReason));
+        formRun.close();
+
+        this.assertNotNull(new MenuFunction(menuItemDisplayStr(ETISNonDeliveryReason), MenuItemType::Display), 'Reasons menu item');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

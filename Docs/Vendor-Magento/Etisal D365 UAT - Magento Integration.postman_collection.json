@@ -3,7 +3,7 @@
     "_postman_id": "7a44acc7-5d6f-4619-bfb5-dc4dc8c7b6d4",
     "name": "Etisal D365 UAT - Magento Integration",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Etisal Dynamics 365 Finance & Operations <-> Magento integration (UAT).\n\n1. Customers: find or create by phone (available in UAT).\n2. Sales orders: create with MagentoOrderNumber, courier, shipping address, payment; duplicates return Status Existing (next UAT deployment).\n3. Order picked: sample of the notification D365 sends to Magento's endpoint (Magento builds it).\n\nSetup: import with the environment 'Etisal D365 UAT - Magento Integration', fill tenant_id, client_id, client_secret (from Etisal, secure channel) and, for folder 3, magento_picked_url and magento_auth_token. Send requests one at a time; 1.1, 1.3, 2.1 and 2.3 create real UAT records.\n\nSee 'Etisal D365 - Magento Integration Guide.md' for the full contract."
+    "description": "Etisal Dynamics 365 Finance & Operations <-> Magento integration (UAT).\n\n1. Customers: find or create by phone (available in UAT).\n2. Sales orders: create with MagentoOrderNumber, courier, shipping address, payment; duplicates return Status Existing (next UAT deployment).\n3. Order picked: sample of the notification D365 sends to Magento's endpoint (Magento builds it).\n4. Shipment status: send the courier result; delivered is invoiced, not delivered is cancelled (next UAT deployment).\n\nSetup: import with the environment 'Etisal D365 UAT - Magento Integration', fill tenant_id, client_id, client_secret (from Etisal, secure channel) and, for folder 3, magento_picked_url and magento_auth_token. Send requests one at a time; 1.1, 1.3, 2.1 and 2.3 create real UAT records.\n\nSee 'Etisal D365 - Magento Integration Guide.md' for the full contract."
   },
   "auth": {
     "type": "bearer",
@@ -783,6 +783,160 @@
           }
         }
       ]
+    },
+    {
+      "name": "4. Shipment status (courier result)",
+      "description": "Courier result per packing slip. NOT in UAT yet: arrives with the next UAT deployment (until then these return 404/500).\n\nNeeds orders whose packing slip Etisal has posted. 4.1 invoices and 4.3 cancels for real, so use two different orders: set packing_slip_id and packing_slip_id_returned / magento_order_number_returned in the environment.",
+      "item": [
+        {
+          "name": "4.1 Delivered",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Status Invoiced', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Invoiced'); }); pm.collectionVariables.set('invoice_id', r.Invoice ? r.Invoice.InvoiceId : '');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISShipmentStatusService/updateShipmentStatus",
+            "description": "Invoices the packing slip. Expect Status = Invoiced and the invoice number.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"Company\": \"{{company}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number}}\",\n    \"PackingSlipId\": \"{{packing_slip_id}}\",\n    \"Status\": \"Delivered\",\n    \"StatusDateTime\": \"2026-12-15T14:05:00+02:00\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "4.2 Repeat 4.1 (duplicate)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Status Existing', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Existing'); }); pm.test('Same invoice', () => pm.expect(r.Invoice.InvoiceId).to.eql(pm.variables.get('invoice_id')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISShipmentStatusService/updateShipmentStatus",
+            "description": "The same result again, as a retry after a timeout would send. Nothing is posted twice.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"Company\": \"{{company}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number}}\",\n    \"PackingSlipId\": \"{{packing_slip_id}}\",\n    \"Status\": \"Delivered\",\n    \"StatusDateTime\": \"2026-12-15T14:05:00+02:00\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "4.3 Not delivered",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Status Cancelled', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Cancelled'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISShipmentStatusService/updateShipmentStatus",
+            "description": "Cancels the packing slip and the order and saves the reason. Expect Status = Cancelled.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"Company\": \"{{company}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_returned}}\",\n    \"PackingSlipId\": \"{{packing_slip_id_returned}}\",\n    \"Status\": \"NotDelivered\",\n    \"StatusDateTime\": \"2026-12-15T14:05:00+02:00\",\n    \"ReasonCode\": \"REFUSED\",\n    \"ReasonText\": \"Customer changed their mind\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "4.4 Error - not delivered without a reason",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Business error', () => { pm.expect(r.Success).to.eql(false); pm.expect(r.Status).to.eql('Error'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISShipmentStatusService/updateShipmentStatus",
+            "description": "ReasonCode or ReasonText is required. Nothing is saved.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"Company\": \"{{company}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_returned}}\",\n    \"PackingSlipId\": \"{{packing_slip_id_returned}}\",\n    \"Status\": \"NotDelivered\",\n    \"StatusDateTime\": \"2026-12-15T14:05:00+02:00\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "variable": [
@@ -832,6 +986,10 @@
     },
     {
       "key": "customer_account_m",
+      "value": ""
+    },
+    {
+      "key": "invoice_id",
       "value": ""
     }
   ]

@@ -1,0 +1,340 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISShipmentStatusTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// End-to-end test of the courier result API in company erc: creates Magento orders, posts their packing slips
+/// and sends Delivered and NotDelivered. Commits: leaves the orders, packing slips and invoices.
+/// Results go to C:\Temp\ETISShipmentStatusTest.
+/// </summary>
+[SysTestTarget(classStr(ETISShipmentStatusService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISShipmentStatusTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISShipmentStatusTest';
+    public const str Customer     = 'B2C-86136';
+    public const str Store        = 'E-Comm';
+    public const str Item         = '5301AQDK';
+
+    str report;
+    str stamp;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>seedReasons</Name>
+				<Source><![CDATA[
+    private static void seedReasons()
+    {
+        ETISNonDeliveryReason reason;
+
+        select firstonly RecId from reason;
+
+        if (reason.RecId)
+        {
+            return;
+        }
+
+        container reasons = [
+            ['REFUSED',            'Customer refused the order (demo)'],
+            ['NO_ANSWER',          'Customer did not answer (demo)'],
+            ['WRONG_ADDRESS',      'Wrong or incomplete address (demo)'],
+            ['CUSTOMER_CANCELLED', 'Customer cancelled the order (demo)'],
+            ['DAMAGED',            'Shipment damaged or lost (demo)']];
+
+        ttsbegin;
+
+        for (int i = 1; i <= conLen(reasons); i++)
+        {
+            reason.clear();
+            reason.initValue();
+            [reason.ReasonCode, reason.Description] = conPeek(reasons, i);
+            reason.insert();
+        }
+
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>order</Name>
+				<Source><![CDATA[
+    private SalesId order(str _suffix, Qty _qty, str _serial = '')
+    {
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+        request.parmCompany('erc');
+        request.parmCustomerAccount(Customer);
+        request.parmStoreCode(Store);
+        request.parmMagentoOrderNumber(this.number(_suffix));
+        request.parmLines(new List(Types::Class));
+
+        ETISSalesOrderLineContract line = new ETISSalesOrderLineContract();
+        line.parmItemId(Item);
+        line.parmQuantity(_qty);
+        line.parmSalesPrice(1000);
+
+        if (_serial)
+        {
+            List serials = new List(Types::String);
+            serials.addEnd(_serial);
+            line.parmSerialNumbers(serials);
+        }
+
+        request.parmLines().addEnd(line);
+
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+
+        return response.parmSalesId();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>number</Name>
+				<Source><![CDATA[
+    private str number(str _suffix)
+    {
+        return 'MAG-DLV-' + stamp + '-' + _suffix;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>ship</Name>
+				<Source><![CDATA[
+    /// Reserves (unless picked) and posts a packing slip of the given quantity.
+    private PackingSlipId ship(SalesId _salesId, Qty _qty, boolean _reserve = true)
+    {
+        SalesLine salesLine;
+
+        ttsbegin;
+
+        select forupdate firstonly salesLine where salesLine.SalesId == _salesId;
+        salesLine.SalesDeliverNow  = _qty;
+        salesLine.InventDeliverNow = _qty;
+        salesLine.update();
+
+        if (_reserve)
+        {
+            InventUpd_Reservation::newMovement(InventMovement::construct(salesLine), -_qty, true).updateNow();
+        }
+
+        ttscommit;
+
+        SalesFormLetter formLetter = SalesFormLetter::construct(DocumentStatus::PackingSlip);
+        formLetter.update(SalesTable::find(_salesId), systemDateGet(), SalesUpdate::DeliverNow, AccountOrder::None, NoYes::No, NoYes::No);
+
+        CustPackingSlipJour jour = formLetter.parmJournalRecord() as CustPackingSlipJour;
+        this.assertTrue(jour.RecId != 0, 'Packing slip posted for ' + _salesId);
+
+        // Standard D365 keeps packing slip versions per second: a cancellation in the same second fails.
+        sleep(1500);
+
+        return jour.PackingSlipId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>send</Name>
+				<Source><![CDATA[
+    private ETISShipmentStatusResponse send(str _suffix, str _packingSlipId, str _status, str _reasonCode = '', str _reasonText = '')
+    {
+        ETISShipmentStatusRequest request = new ETISShipmentStatusRequest();
+        request.parmCompany('erc');
+        request.parmMagentoOrderNumber(this.number(_suffix));
+        request.parmPackingSlipId(_packingSlipId);
+        request.parmStatus(_status);
+        request.parmStatusDateTime('2026-12-15T14:05:00+02:00');
+        request.parmReasonCode(_reasonCode);
+        request.parmReasonText(_reasonText);
+
+        ETISShipmentStatusResponse response = new ETISShipmentStatusService().updateShipmentStatus(request);
+
+        report += strFmt('%1 %2 %3\r\n  %4\r\n  %5\r\n', _suffix, _packingSlipId, _status,
+            FormJsonSerializer::serializeClass(request), FormJsonSerializer::serializeClass(response));
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllText(System.IO.Path::Combine(OutputFolder, 'result.txt'), report);
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>onHand</Name>
+				<Source><![CDATA[
+    private static Qty onHand()
+    {
+        InventSum   inventSum;
+        InventDim   inventDim;
+
+        select sum(AvailPhysical), sum(PhysicalInvent) from inventSum
+            where inventSum.ItemId == Item
+               && inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.InventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == 'E-Commerce';
+
+        return inventSum.AvailPhysical;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>freeSerial</Name>
+				<Source><![CDATA[
+    private static InventSerialId freeSerial()
+    {
+        InventSum   inventSum;
+        InventDim   inventDim;
+
+        select firstonly inventDim
+            where inventDim.InventLocationId == 'E-Commerce'
+               && inventDim.inventSerialId   != ''
+            exists join inventSum
+                where inventSum.InventDimId   == inventDim.InventDimId
+                   && inventSum.ItemId        == Item
+                   && inventSum.Closed        == NoYes::No
+                   && inventSum.AvailPhysical >= 1;
+
+        return inventDim.inventSerialId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCourierResults</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testCourierResults()
+    {
+        ETISShipmentStatusResponse response;
+        SalesTable salesTable;
+        SalesId    salesId;
+
+        stamp = strRem(strRem(strRem(DateTimeUtil::toStr(DateTimeUtil::utcNow()), '-'), ':'), 'T');
+        ETISShipmentStatusTest::seedReasons();
+
+        Qty before = ETISShipmentStatusTest::onHand();
+
+        // A. Delivered, without the packing slip number; repeated; then contradicted.
+        salesId = this.order('A', 1);
+        response = this.send('A', '', 'Delivered');
+        this.assertFalse(response.parmSuccess(), 'No packing slip yet');
+        PackingSlipId slip = this.ship(salesId, 1);
+        response = this.send('A', '', 'Delivered');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals('Invoiced', response.parmStatus());
+        this.assertTrue(response.parmInvoice() != null && response.parmInvoice().parmInvoiceId() != '', 'Invoice number returned');
+        salesTable = SalesTable::find(salesId);
+        this.assertEquals(SalesStatus::Invoiced, salesTable.SalesStatus);
+        this.assertEquals(ETISDeliveryStatus::Delivered, salesTable.ETISDeliveryStatus);
+        this.assertEquals(15\12\2026, DateTimeUtil::date(salesTable.ETISDeliveryStatusDateTime));
+        str invoiceId = response.parmInvoice().parmInvoiceId();
+        response = this.send('A', slip, 'Delivered');
+        this.assertEquals('Existing', response.parmStatus());
+        this.assertEquals(invoiceId, response.parmInvoice().parmInvoiceId());
+        CustInvoiceJour invoices;
+        select count(RecId) from invoices where invoices.SalesId == salesId;
+        this.assertEquals(1, any2Int(invoices.RecId), 'Invoiced once');
+        response = this.send('A', slip, 'NotDelivered', 'REFUSED');
+        this.assertFalse(response.parmSuccess(), 'An invoiced packing slip cannot be cancelled');
+        this.assertEquals(before - 1, ETISShipmentStatusTest::onHand(), 'A left the stock');
+
+        // B. Not delivered, reserved stock, reason code and text.
+        salesId = this.order('B', 1);
+        slip = this.ship(salesId, 1);
+        this.assertEquals(before - 2, ETISShipmentStatusTest::onHand(), 'B left the stock');
+        response = this.send('B', slip, 'NotDelivered', 'NO-SUCH');
+        this.assertFalse(response.parmSuccess(), 'Unknown reason');
+        response = this.send('B', slip, 'NotDelivered');
+        this.assertFalse(response.parmSuccess(), 'Reason required');
+        response = this.send('B', slip, 'NotDelivered', 'REFUSED', 'Customer changed their mind');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals('Cancelled', response.parmStatus());
+        salesTable = SalesTable::find(salesId);
+        this.assertEquals(SalesStatus::Canceled, salesTable.SalesStatus);
+        this.assertEquals(ETISDeliveryStatus::NotDelivered, salesTable.ETISDeliveryStatus);
+        this.assertEquals('REFUSED', salesTable.ETISNonDeliveryReasonCode);
+        this.assertEquals('Customer changed their mind', salesTable.ETISNonDeliveryReasonText);
+        this.assertEquals(before - 1, ETISShipmentStatusTest::onHand(), 'B is back in stock');
+        response = this.send('B', slip, 'NotDelivered', 'REFUSED');
+        this.assertEquals('Existing', response.parmStatus());
+        response = this.send('B', slip, 'Delivered');
+        this.assertFalse(response.parmSuccess(), 'A cancelled packing slip cannot be invoiced');
+
+        // C. Not delivered, serial number picked by the order API, free text only.
+        salesId = this.order('C', 1, ETISShipmentStatusTest::freeSerial());
+        slip = this.ship(salesId, 1, false);
+        response = this.send('C', slip, 'NotDelivered', '', 'Phone switched off');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals(SalesStatus::Canceled, SalesTable::find(salesId).SalesStatus);
+        this.assertEquals(before - 1, ETISShipmentStatusTest::onHand(), 'C is back in stock');
+
+        // D. Three units: two packing slips, one delivered, one not, one unit never shipped.
+        salesId = this.order('D', 3);
+        PackingSlipId slip1 = this.ship(salesId, 1);
+        PackingSlipId slip2 = this.ship(salesId, 1);
+        response = this.send('D', '', 'Delivered');
+        this.assertFalse(response.parmSuccess(), 'Two packing slips: the number is required');
+        response = this.send('D', slip1, 'NotDelivered', 'NO_ANSWER');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        SalesLine salesLine;
+        select firstonly salesLine where salesLine.SalesId == salesId;
+        this.assertEquals(SalesStatus::Backorder, salesLine.SalesStatus, 'The unit not shipped stays open');
+        this.assertEquals(1, salesLine.RemainSalesPhysical, 'Only the returned unit is cancelled');
+        response = this.send('D', slip2, 'Delivered');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals(slip2, response.parmPackingSlipId());
+        this.assertEquals('NO_ANSWER', SalesTable::find(salesId).ETISNonDeliveryReasonCode, 'The reason is kept');
+        response = this.send('D', slip1, 'NotDelivered', 'NO_ANSWER');
+        this.assertEquals('Existing', response.parmStatus());
+        this.assertEquals(before - 2, ETISShipmentStatusTest::onHand(), 'D: one unit left the stock');
+
+        // E. Errors.
+        response = this.send('Z', '', 'Delivered');
+        this.assertFalse(response.parmSuccess(), 'Unknown order');
+        response = this.send('A', '', 'Lost');
+        this.assertFalse(response.parmSuccess(), 'Unknown status');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>tearDown</Name>
+				<Source><![CDATA[
+    /// The test orders must never reach the real Magento: stop their waiting notifications.
+    public void tearDown()
+    {
+        ETISMagentoOutboundQueue    queue;
+        List                        recIds = new List(Types::Int64);
+        str                         pattern = 'MAG-DLV-' + stamp + '*';
+
+        if (stamp)
+        {
+            while select RecId from queue where queue.MagentoOrderNumber like pattern
+            {
+                recIds.addEnd(queue.RecId);
+            }
+
+            ListEnumerator enumerator = recIds.getEnumerator();
+
+            while (enumerator.moveNext())
+            {
+                ETISMagentoOutboundQueue::cancel(enumerator.current());
+            }
+        }
+
+        super();
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

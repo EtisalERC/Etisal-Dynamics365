@@ -1,0 +1,715 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISShipmentStatusService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Custom service that takes the courier result of a shipped Magento order and finishes the order.
+/// Exposed as /api/services/ETISSalesOrderServices/ETISShipmentStatusService/updateShipmentStatus.
+/// </summary>
+/// <remarks>
+/// Delivered: the packing slip is invoiced. NotDelivered: the packing slip is cancelled (the stock comes back),
+/// the quantities of the packing slip are cancelled on the order and the reason is saved on the order.
+/// Everything runs in one transaction, while the caller waits: when anything fails, nothing is saved.
+/// The result is kept on the packing slip, so a repeated call changes nothing and answers Existing.
+/// </remarks>
+public class ETISShipmentStatusService
+{
+    public const str StatusInvoiced  = 'Invoiced';
+    public const str StatusCancelled = 'Cancelled';
+    public const str StatusExisting  = 'Existing';
+    public const str StatusError     = 'Error';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>updateShipmentStatus</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Processes the courier result of one packing slip.
+    /// </summary>
+    /// <param name = "_contract">The courier result.</param>
+    /// <returns>What was posted, or the reason why nothing was.</returns>
+    public ETISShipmentStatusResponse updateShipmentStatus(ETISShipmentStatusRequest _contract)
+    {
+        ETISShipmentStatusResponse response;
+        int         infologStart = infologLine();
+        DataAreaId  company = ETISSalesOrderService::DefaultCompany;
+        RefRecId    salesTableRecId;
+
+        ETISApiRequestLogger logger = ETISApiRequestLogger::construct(ETISApiOperation::ShipmentStatusUpdate);
+
+        if (_contract)
+        {
+            logger.parmRequestId(_contract.parmRequestId());
+            logger.parmCorrelationId(_contract.parmCorrelationId());
+            logger.parmExternalReference(_contract.parmMagentoOrderNumber());
+
+            if (strLRTrim(_contract.parmCompany()))
+            {
+                company = strLRTrim(_contract.parmCompany());
+            }
+        }
+
+        logger.parmLegalEntity(xDataArea::exist(company) ? xDataArea::find(company).Id : company);
+        logger.start(_contract);
+
+        try
+        {
+            if (!_contract)
+            {
+                throw error("The request is empty: send the courier result in _contract.");
+            }
+
+            if (!xDataArea::exist(company))
+            {
+                throw error(strFmt("Company %1 does not exist.", company));
+            }
+
+            company = xDataArea::find(company).Id;
+
+            changecompany(company)
+            {
+                response = this.process(_contract);
+                salesTableRecId = SalesTable::find(response.parmSalesId()).RecId;
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            System.Exception clrException = CLRInterop::getLastException();
+            str clrMessage = clrException ? clrException.get_Message() : '';
+
+            if (clrException && clrException.get_InnerException())
+            {
+                clrMessage = clrException.get_InnerException().get_Message();
+            }
+
+            response = ETISShipmentStatusService::errorResponse(_contract, company, strLRTrim(ETISMagentoHttpSender::infologText(infologStart) + ' ' + clrMessage));
+        }
+        catch
+        {
+            response = ETISShipmentStatusService::errorResponse(_contract, company, ETISMagentoHttpSender::infologText(infologStart));
+        }
+
+        // The outcome is in the response: do not leave the posting messages in the infolog.
+        if (infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        response.parmRequestId(logger.parmRequestId());
+
+        ETISApiLogStatus logStatus = ETISApiLogStatus::Error;
+
+        if (response.parmSuccess())
+        {
+            logStatus = response.parmIsDuplicate() ? ETISApiLogStatus::Existing : ETISApiLogStatus::Success;
+        }
+
+        logger.finish(
+            logStatus,
+            response.parmSalesId(),
+            salesTableRecId,
+            response,
+            response.parmSuccess() ? '' : response.parmMessage());
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>process</Name>
+				<Source><![CDATA[
+    private ETISShipmentStatusResponse process(ETISShipmentStatusRequest _contract)
+    {
+        ETISShipmentStatusResponse response;
+
+        // Checked before the transaction starts.
+        ETISDeliveryStatus  deliveryStatus = ETISShipmentStatusService::parseStatus(_contract.parmStatus());
+        utcdatetime         statusDateTime = ETISShipmentStatusService::parseDateTime(_contract.parmStatusDateTime());
+        ETISNonDeliveryReasonCode reasonCode;
+        ETISNonDeliveryReasonText reasonText;
+
+        if (deliveryStatus == ETISDeliveryStatus::NotDelivered)
+        {
+            [reasonCode, reasonText] = ETISShipmentStatusService::findReason(_contract);
+        }
+
+        ttsbegin;
+
+        // Locks the order: a second call for the same order waits here, then finds the result of the first one.
+        SalesTable          salesTable  = this.findOrder(_contract);
+        CustPackingSlipJour packingSlip = this.findPackingSlip(salesTable, _contract.parmPackingSlipId());
+        CustInvoiceJour     custInvoiceJour;
+        boolean             isDuplicate = packingSlip.ETISDeliveryStatus == deliveryStatus;
+
+        if (deliveryStatus == ETISDeliveryStatus::Delivered)
+        {
+            if (packingSlip.isCanceled())
+            {
+                throw error(strFmt("Packing slip %1 of order %2 was cancelled, so it cannot be set to Delivered.", packingSlip.PackingSlipId, salesTable.SalesId));
+            }
+
+            if (!isDuplicate && !packingSlip.isFullyInvoiced())
+            {
+                this.invoicePackingSlip(salesTable, packingSlip);
+            }
+
+            custInvoiceJour = ETISShipmentStatusService::findInvoice(packingSlip);
+        }
+        else if (!isDuplicate)
+        {
+            this.cancelShipment(salesTable, packingSlip);
+        }
+
+        if (!isDuplicate)
+        {
+            this.saveResult(salesTable.SalesId, packingSlip.RecId, deliveryStatus, statusDateTime, reasonCode, reasonText);
+        }
+
+        response = this.buildResponse(salesTable.SalesId, packingSlip.PackingSlipId, deliveryStatus, isDuplicate, custInvoiceJour);
+
+        ttscommit;
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parseStatus</Name>
+				<Source><![CDATA[
+    private static ETISDeliveryStatus parseStatus(str _status)
+    {
+        switch (strLwr(strLRTrim(_status)))
+        {
+            case 'delivered':
+                return ETISDeliveryStatus::Delivered;
+
+            case 'notdelivered':
+                return ETISDeliveryStatus::NotDelivered;
+        }
+
+        throw error(strFmt("Status %1 is not valid. Use Delivered or NotDelivered.", _status));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parseDateTime</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Converts an ISO 8601 date and time to UTC; a value without an offset is taken as UTC.
+    /// </summary>
+    /// <returns>The date and time; now when the text is empty.</returns>
+    private static utcdatetime parseDateTime(str _text)
+    {
+        utcdatetime result = DateTimeUtil::utcNow();
+        str         text = strLRTrim(_text);
+
+        if (text)
+        {
+            try
+            {
+                System.DateTimeOffset parsed = System.DateTimeOffset::Parse(
+                    text,
+                    System.Globalization.CultureInfo::get_InvariantCulture(),
+                    System.Globalization.DateTimeStyles::AssumeUniversal);
+                result = Global::clrSystemDateTime2UtcDateTime(parsed.get_UtcDateTime());
+            }
+            catch (Exception::CLRError)
+            {
+                throw error(strFmt("StatusDateTime %1 is not a valid date and time. Use for example 2026-12-15T14:05:00Z.", text));
+            }
+        }
+
+        return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findReason</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the non-delivery reason: a code of the reason setup, a free text, or both.
+    /// </summary>
+    /// <returns>The reason code and the text; the text is the description of the code when none is sent.</returns>
+    private static container findReason(ETISShipmentStatusRequest _contract)
+    {
+        ETISNonDeliveryReasonCode reasonCode = strLRTrim(_contract.parmReasonCode());
+        ETISNonDeliveryReasonText reasonText = strLRTrim(_contract.parmReasonText());
+
+        if (!reasonCode && !reasonText)
+        {
+            throw error("ReasonCode or ReasonText is required when Status is NotDelivered.");
+        }
+
+        if (reasonCode)
+        {
+            ETISNonDeliveryReason reason = ETISNonDeliveryReason::find(reasonCode);
+
+            if (!reason.RecId)
+            {
+                throw error(strFmt("Non-delivery reason %1 does not exist in company %2. Set it up in Etisal integrations > Setup > Non-delivery reasons, or send only ReasonText.", reasonCode, curExt()));
+            }
+
+            if (!reason.Active)
+            {
+                throw error(strFmt("Non-delivery reason %1 is not active.", reasonCode));
+            }
+
+            reasonCode = reason.ReasonCode;
+            reasonText = reasonText ? reasonText : reason.Description;
+        }
+
+        return [reasonCode, reasonText];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findOrder</Name>
+				<Source><![CDATA[
+    private SalesTable findOrder(ETISShipmentStatusRequest _contract)
+    {
+        SalesTable              salesTable;
+        ETISMagentoOrderNumber  magentoOrderNumber = strLRTrim(_contract.parmMagentoOrderNumber());
+        SalesId                 salesId = strLRTrim(_contract.parmSalesId());
+
+        if (!magentoOrderNumber)
+        {
+            throw error("MagentoOrderNumber is required.");
+        }
+
+        select pessimisticlock firstonly salesTable
+            order by RecId
+            where salesTable.ETISMagentoOrderNumber == magentoOrderNumber
+               && (salesId == '' || salesTable.SalesId == salesId);
+
+        if (!salesTable.RecId)
+        {
+            throw error(salesId
+                ? strFmt("Sales order %1 with Magento order number %2 does not exist in company %3.", salesId, magentoOrderNumber, curExt())
+                : strFmt("No sales order with Magento order number %1 exists in company %2.", magentoOrderNumber, curExt()));
+        }
+
+        return salesTable;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findPackingSlip</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the packing slip: the one sent, or else the only one of the order still waiting for a courier result.
+    /// </summary>
+    private CustPackingSlipJour findPackingSlip(SalesTable _salesTable, str _packingSlipId)
+    {
+        CustPackingSlipJour     packingSlip;
+        CustPackingSlipJour     found;
+        CustPackingSlipTrans    otherOrder;
+        PackingSlipId           packingSlipId = strLRTrim(_packingSlipId);
+
+        if (packingSlipId)
+        {
+            select firstonly found
+                order by RecId desc
+                where found.SalesId       == _salesTable.SalesId
+                   && found.PackingSlipId == packingSlipId;
+
+            if (!found.RecId)
+            {
+                throw error(strFmt("Packing slip %1 does not exist for order %2.", packingSlipId, _salesTable.SalesId));
+            }
+        }
+        else
+        {
+            int open;
+
+            while select packingSlip
+                order by RecId
+                where packingSlip.SalesId == _salesTable.SalesId
+            {
+                if (packingSlip.ETISDeliveryStatus == ETISDeliveryStatus::None && !packingSlip.isCanceled() && !packingSlip.isFullyInvoiced())
+                {
+                    open++;
+                    found = packingSlip.data();
+                }
+                else if (!open)
+                {
+                    // Nothing waiting: the last one, so that a repeated call gets its earlier result.
+                    found = packingSlip.data();
+                }
+            }
+
+            if (open > 1)
+            {
+                throw error(strFmt("Order %1 has %2 packing slips waiting for a courier result. Send PackingSlipId.", _salesTable.SalesId, open));
+            }
+
+            if (!found.RecId)
+            {
+                throw error(strFmt("Order %1 has no posted packing slip yet.", _salesTable.SalesId));
+            }
+        }
+
+        select firstonly RecId from otherOrder
+            where otherOrder.SalesId       == found.SalesId
+               && otherOrder.PackingSlipId == found.PackingSlipId
+               && otherOrder.DeliveryDate  == found.DeliveryDate
+               && otherOrder.OrigSalesId   != _salesTable.SalesId;
+
+        if (otherOrder.RecId)
+        {
+            throw error(strFmt("Packing slip %1 covers more than one order. Process it in Dynamics 365.", found.PackingSlipId));
+        }
+
+        return CustPackingSlipJour::findRecId(found.RecId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>invoicePackingSlip</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts the invoice of one packing slip, dated today.
+    /// </summary>
+    private void invoicePackingSlip(SalesTable _salesTable, CustPackingSlipJour _packingSlip)
+    {
+        TmpFrmVirtual   selected;
+        List            selection = new List(Types::Record);
+
+        // The same selection as the "Select packing slip" button of the invoice posting form.
+        selected.TableNum = _packingSlip.TableId;
+        selected.RecordNo = _packingSlip.RecId;
+        selected.NoYes    = NoYes::Yes;
+        selected.Id       = _packingSlip.SalesId;
+        selection.addEnd(selected);
+
+        SalesFormLetter salesFormLetter = SalesFormLetter::construct(DocumentStatus::Invoice);
+        salesFormLetter.update(
+            SalesTable::find(_salesTable.SalesId),
+            DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone()),
+            SalesUpdate::PackingSlip,
+            AccountOrder::None,
+            NoYes::No,      // proforma
+            NoYes::No,      // print
+            NoYes::No,      // print management
+            NoYes::No,      // credit remaining
+            selection.pack());
+
+        if (!CustPackingSlipJour::findRecId(_packingSlip.RecId).isFullyInvoiced())
+        {
+            throw error(strFmt("The invoice of packing slip %1 could not be posted.", _packingSlip.PackingSlipId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cancelShipment</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Cancels the packing slip, which returns the stock, and then the same quantities on the order.
+    /// </summary>
+    /// <remarks>
+    /// An order shipped with one packing slip ends as Canceled. Other packing slips and quantities not shipped yet are left alone.
+    /// </remarks>
+    private void cancelShipment(SalesTable _salesTable, CustPackingSlipJour _packingSlip)
+    {
+        CustPackingSlipTrans    packingSlipTrans;
+        SalesLine               salesLine;
+        Map                     quantities = new Map(Types::String, Types::Container);
+        boolean                 nothingElseOpen;
+
+        if (_packingSlip.isInvoiceMatched() || (!_packingSlip.isCanceled() && _packingSlip.isFullyInvoiced()))
+        {
+            throw error(strFmt("Packing slip %1 of order %2 is already invoiced, so it cannot be set to NotDelivered. Use a return order in Dynamics 365.", _packingSlip.PackingSlipId, _salesTable.SalesId));
+        }
+
+        if (_packingSlip.isCanceled())
+        {
+            // Cancelled by hand before the courier result came: only save the result when the order is cancelled too.
+            if (_salesTable.SalesStatus != SalesStatus::Canceled)
+            {
+                throw error(strFmt("Packing slip %1 was already cancelled in Dynamics 365, but order %2 is still open. Cancel the order in Dynamics 365.", _packingSlip.PackingSlipId, _salesTable.SalesId));
+            }
+
+            return;
+        }
+
+        while select packingSlipTrans
+            where packingSlipTrans.SalesId       == _packingSlip.SalesId
+               && packingSlipTrans.PackingSlipId == _packingSlip.PackingSlipId
+               && packingSlipTrans.DeliveryDate  == _packingSlip.DeliveryDate
+        {
+            SalesQty    salesQty;
+            InventQty   inventQty;
+
+            if (quantities.exists(packingSlipTrans.InventTransId))
+            {
+                [salesQty, inventQty] = quantities.lookup(packingSlipTrans.InventTransId);
+            }
+
+            quantities.insert(packingSlipTrans.InventTransId, [salesQty + packingSlipTrans.Qty, inventQty + packingSlipTrans.InventQty]);
+        }
+
+        select firstonly RecId from salesLine
+            where salesLine.SalesId             == _salesTable.SalesId
+               && salesLine.RemainSalesPhysical != 0;
+        nothingElseOpen = !salesLine.RecId;
+
+        this.cancelPackingSlip(_packingSlip);
+
+        MapEnumerator enumerator = quantities.getEnumerator();
+
+        while (enumerator.moveNext())
+        {
+            this.releasePicked(SalesLine::findInventTransId(enumerator.currentKey()));
+        }
+
+        if (nothingElseOpen)
+        {
+            if (!SalesUpdateRemain::construct().cancelOpenOrderLinesDeliveryRemainder(SalesTable::find(_salesTable.SalesId, true)))
+            {
+                throw error(strFmt("Order %1 could not be cancelled.", _salesTable.SalesId));
+            }
+        }
+        else
+        {
+            enumerator.reset();
+
+            while (enumerator.moveNext())
+            {
+                SalesQty    salesQty;
+                InventQty   inventQty;
+                [salesQty, inventQty] = enumerator.currentValue();
+
+                salesLine = SalesLine::findInventTransId(enumerator.currentKey(), true);
+
+                if (!SalesUpdateRemain::construct().updateDeliverRemainder(
+                    salesLine,
+                    salesLine.RemainSalesPhysical - salesQty,
+                    salesLine.RemainInventPhysical - inventQty))
+                {
+                    throw error(strFmt("Line %1 of order %2 could not be cancelled.", salesLine.LineNum, _salesTable.SalesId));
+                }
+            }
+        }
+
+        // The "order picked" notification must not go out any more when it was still waiting.
+        ETISMagentoOutboundQueue queue = ETISMagentoOutboundQueue::findBySalesId(_salesTable.SalesId, _packingSlip.PackingSlipId, ETISMagentoOutboundEvent::OrderPicked);
+
+        if (queue.canCancel())
+        {
+            ETISMagentoOutboundQueue::cancel(queue.RecId);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cancelPackingSlip</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Runs the standard "Cancel" of the packing slip journal, dated today.
+    /// </summary>
+    private void cancelPackingSlip(CustPackingSlipJour _packingSlip)
+    {
+        SalesFormLetter_PackingSlip salesFormLetter = SalesFormLetter::construct(DocumentStatus::PackingSlip);
+
+        salesFormLetter.parmCallerTable(_packingSlip);
+        salesFormLetter.parmVersioningUpdateType(VersioningUpdateType::Cancel);
+        salesFormLetter.allowEmptyTable(false);
+        salesFormLetter.update(
+            _packingSlip,
+            DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone()),
+            SalesUpdate::All,
+            AccountOrder::None,
+            NoYes::No,      // proforma
+            NoYes::No);     // print
+
+        if (!CustPackingSlipJour::findRecId(_packingSlip.RecId).isCanceled())
+        {
+            throw error(strFmt("Packing slip %1 could not be cancelled.", _packingSlip.PackingSlipId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>releasePicked</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Takes back the picking of an order line, such as the serial numbers picked by the sales order API:
+    /// a picked quantity cannot be cancelled.
+    /// </summary>
+    private void releasePicked(SalesLine _salesLine)
+    {
+        InventTrans         inventTrans;
+        InventTransOrigin   inventTransOrigin;
+        InventDimParm       activeParm;
+        List                picked = new List(Types::Container);
+
+        while select InventDimId, Qty from inventTrans
+            where inventTrans.StatusIssue   == StatusIssue::Picked
+               && inventTrans.StatusReceipt == StatusReceipt::None
+            exists join inventTransOrigin
+                where inventTransOrigin.RecId         == inventTrans.InventTransOrigin
+                   && inventTransOrigin.InventTransId == _salesLine.InventTransId
+        {
+            picked.addEnd([inventTrans.InventDimId, inventTrans.Qty]);
+        }
+
+        InventDimGroupSetup::newItemId(_salesLine.ItemId).inventDimParmActive(activeParm);
+
+        ListEnumerator enumerator = picked.getEnumerator();
+
+        while (enumerator.moveNext())
+        {
+            InventDimId inventDimId;
+            InventQty   qty;
+            [inventDimId, qty] = enumerator.current();
+
+            InventDim inventDim = InventDim::find(inventDimId);
+            InventUpd_Picked::newParameters(InventMovement::construct(_salesLine), inventDim, activeParm, inventDim, activeParm, -qty).updateNow();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>saveResult</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Saves the courier result on the order and on the packing slip. A delivered packing slip keeps the reason of another one.
+    /// </summary>
+    private void saveResult(SalesId _salesId, RefRecId _packingSlipRecId, ETISDeliveryStatus _deliveryStatus, utcdatetime _statusDateTime,
+        ETISNonDeliveryReasonCode _reasonCode, ETISNonDeliveryReasonText _reasonText)
+    {
+        CustPackingSlipJour packingSlip;
+        SalesTable          salesTable = SalesTable::find(_salesId, true);
+
+        salesTable.ETISDeliveryStatus         = _deliveryStatus;
+        salesTable.ETISDeliveryStatusDateTime = _statusDateTime;
+
+        if (_deliveryStatus == ETISDeliveryStatus::NotDelivered)
+        {
+            salesTable.ETISNonDeliveryReasonCode = _reasonCode;
+            salesTable.ETISNonDeliveryReasonText = _reasonText;
+        }
+
+        salesTable.update();
+
+        select forupdate firstonly packingSlip
+            where packingSlip.RecId == _packingSlipRecId;
+
+        packingSlip.ETISDeliveryStatus = _deliveryStatus;
+        packingSlip.update();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findInvoice</Name>
+				<Source><![CDATA[
+    private static CustInvoiceJour findInvoice(CustPackingSlipJour _packingSlip)
+    {
+        CustInvoiceTrans                    custInvoiceTrans;
+        CustInvoicePackingSlipQuantityMatch quantityMatch;
+        CustPackingSlipTrans                packingSlipTrans;
+
+        select firstonly custInvoiceTrans
+            order by RecId desc
+            exists join quantityMatch
+                where quantityMatch.InvoiceSourceDocumentLine == custInvoiceTrans.SourceDocumentLine
+            exists join packingSlipTrans
+                where packingSlipTrans.SourceDocumentLine == quantityMatch.PackingSlipSourceDocumentLine
+                   && packingSlipTrans.SalesId            == _packingSlip.SalesId
+                   && packingSlipTrans.PackingSlipId      == _packingSlip.PackingSlipId
+                   && packingSlipTrans.DeliveryDate       == _packingSlip.DeliveryDate;
+
+        return custInvoiceTrans.custInvoiceJour();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildResponse</Name>
+				<Source><![CDATA[
+    private ETISShipmentStatusResponse buildResponse(SalesId _salesId, PackingSlipId _packingSlipId, ETISDeliveryStatus _deliveryStatus,
+        boolean _isDuplicate, CustInvoiceJour _custInvoiceJour)
+    {
+        ETISShipmentStatusResponse response = new ETISShipmentStatusResponse();
+        SalesTable  salesTable = SalesTable::find(_salesId);
+        boolean     delivered = _deliveryStatus == ETISDeliveryStatus::Delivered;
+
+        response.parmSuccess(true);
+        response.parmIsDuplicate(_isDuplicate);
+        response.parmStatus(_isDuplicate ? StatusExisting : (delivered ? StatusInvoiced : StatusCancelled));
+        response.parmCompany(salesTable.DataAreaId);
+        response.parmMagentoOrderNumber(salesTable.ETISMagentoOrderNumber);
+        response.parmSalesId(salesTable.SalesId);
+        response.parmPackingSlipId(_packingSlipId);
+        response.parmDeliveryStatus(enum2Symbol(enumNum(ETISDeliveryStatus), enum2int(_deliveryStatus)));
+        response.parmSalesStatus(enum2Symbol(enumNum(SalesStatus), enum2int(salesTable.SalesStatus)));
+
+        if (delivered)
+        {
+            response.parmMessage(strFmt("Packing slip %1 is invoiced with invoice %2.", _packingSlipId, _custInvoiceJour.InvoiceId));
+        }
+        else
+        {
+            response.parmReasonCode(salesTable.ETISNonDeliveryReasonCode);
+            response.parmReasonText(salesTable.ETISNonDeliveryReasonText);
+            response.parmMessage(salesTable.SalesStatus == SalesStatus::Canceled
+                ? strFmt("Packing slip %1 and sales order %2 are cancelled.", _packingSlipId, _salesId)
+                : strFmt("Packing slip %1 is cancelled. Sales order %2 stays open for its other quantities.", _packingSlipId, _salesId));
+        }
+
+        if (_custInvoiceJour.RecId)
+        {
+            ETISSalesOrderInvoiceResponse invoice = new ETISSalesOrderInvoiceResponse();
+            invoice.parmInvoiceId(_custInvoiceJour.InvoiceId);
+            invoice.parmInvoiceDate(ETISSalesOrderService::dateText(_custInvoiceJour.InvoiceDate));
+            invoice.parmInvoiceAmount(_custInvoiceJour.InvoiceAmount);
+            invoice.parmTaxAmount(_custInvoiceJour.SumTax);
+            invoice.parmVoucher(_custInvoiceJour.LedgerVoucher);
+            response.parmInvoice(invoice);
+        }
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>errorResponse</Name>
+				<Source><![CDATA[
+    private static ETISShipmentStatusResponse errorResponse(ETISShipmentStatusRequest _contract, DataAreaId _company, str _message)
+    {
+        ETISShipmentStatusResponse response = new ETISShipmentStatusResponse();
+
+        response.parmSuccess(false);
+        response.parmStatus(StatusError);
+        response.parmCompany(_company);
+        response.parmMessage(_message ? _message : "The request failed.");
+
+        if (_contract)
+        {
+            response.parmMagentoOrderNumber(_contract.parmMagentoOrderNumber());
+            response.parmPackingSlipId(_contract.parmPackingSlipId());
+        }
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISShipmentStatusRequest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Courier result of one packing slip, sent by Magento.
+/// </summary>
+[DataContractAttribute]
+public final class ETISShipmentStatusRequest
+{
+    str company;
+    str magentoOrderNumber;
+    str salesId;
+    str packingSlipId;
+    str status;
+    str statusDateTime;
+    str reasonCode;
+    str reasonText;
+    str requestId;
+    str correlationId;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmCompany</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Company')]
+    public str parmCompany(str _value = company)
+    {
+        company = _value;
+        return company;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMagentoOrderNumber</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('MagentoOrderNumber')]
+    public str parmMagentoOrderNumber(str _value = magentoOrderNumber)
+    {
+        magentoOrderNumber = _value;
+        return magentoOrderNumber;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SalesId')]
+    public str parmSalesId(str _value = salesId)
+    {
+        salesId = _value;
+        return salesId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPackingSlipId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PackingSlipId')]
+    public str parmPackingSlipId(str _value = packingSlipId)
+    {
+        packingSlipId = _value;
+        return packingSlipId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStatus</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Status')]
+    public str parmStatus(str _value = status)
+    {
+        status = _value;
+        return status;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStatusDateTime</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('StatusDateTime')]
+    public str parmStatusDateTime(str _value = statusDateTime)
+    {
+        statusDateTime = _value;
+        return statusDateTime;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmReasonCode</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('ReasonCode')]
+    public str parmReasonCode(str _value = reasonCode)
+    {
+        reasonCode = _value;
+        return reasonCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmReasonText</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('ReasonText')]
+    public str parmReasonText(str _value = reasonText)
+    {
+        reasonText = _value;
+        return reasonText;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRequestId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('RequestId')]
+    public str parmRequestId(str _value = requestId)
+    {
+        requestId = _value;
+        return requestId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCorrelationId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CorrelationId')]
+    public str parmCorrelationId(str _value = correlationId)
+    {
+        correlationId = _value;
+        return correlationId;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -881,6 +881,86 @@
       <Name>ETISTax_en-US</Name>
       <Link>AxLabelFile\ETISTax_en-US</Link>
     </Content>
+    <Content Include="AxClass\ETISShipmentStatusService">
+      <SubType>Content</SubType>
+      <Name>ETISShipmentStatusService</Name>
+      <Link>Classes\ETISShipmentStatusService</Link>
+    </Content>
+    <Content Include="AxClass\ETISShipmentStatusRequest">
+      <SubType>Content</SubType>
+      <Name>ETISShipmentStatusRequest</Name>
+      <Link>Classes\ETISShipmentStatusRequest</Link>
+    </Content>
+    <Content Include="AxClass\ETISShipmentStatusResponse">
+      <SubType>Content</SubType>
+      <Name>ETISShipmentStatusResponse</Name>
+      <Link>Classes\ETISShipmentStatusResponse</Link>
+    </Content>
+    <Content Include="AxEnum\ETISDeliveryStatus">
+      <SubType>Content</SubType>
+      <Name>ETISDeliveryStatus</Name>
+      <Link>Base Enums\ETISDeliveryStatus</Link>
+    </Content>
+    <Content Include="AxEdt\ETISNonDeliveryReasonCode">
+      <SubType>Content</SubType>
+      <Name>ETISNonDeliveryReasonCode</Name>
+      <Link>Extended Data Types\ETISNonDeliveryReasonCode</Link>
+    </Content>
+    <Content Include="AxEdt\ETISNonDeliveryReasonText">
+      <SubType>Content</SubType>
+      <Name>ETISNonDeliveryReasonText</Name>
+      <Link>Extended Data Types\ETISNonDeliveryReasonText</Link>
+    </Content>
+    <Content Include="AxTable\ETISNonDeliveryReason">
+      <SubType>Content</SubType>
+      <Name>ETISNonDeliveryReason</Name>
+      <Link>Tables\ETISNonDeliveryReason</Link>
+    </Content>
+    <Content Include="AxForm\ETISNonDeliveryReason">
+      <SubType>Content</SubType>
+      <Name>ETISNonDeliveryReason</Name>
+      <Link>Forms\ETISNonDeliveryReason</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISNonDeliveryReason">
+      <SubType>Content</SubType>
+      <Name>ETISNonDeliveryReason</Name>
+      <Link>Display Menu Items\ETISNonDeliveryReason</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISNonDeliveryReasonMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISNonDeliveryReasonMaintain</Name>
+      <Link>Security Privileges\ETISNonDeliveryReasonMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISNonDeliveryReasonView">
+      <SubType>Content</SubType>
+      <Name>ETISNonDeliveryReasonView</Name>
+      <Link>Security Privileges\ETISNonDeliveryReasonView</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISNonDeliveryReasonMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISNonDeliveryReasonMaintain</Name>
+      <Link>Security Duties\ETISNonDeliveryReasonMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISShipmentStatusService">
+      <SubType>Content</SubType>
+      <Name>ETISShipmentStatusService</Name>
+      <Link>Security Privileges\ETISShipmentStatusService</Link>
+    </Content>
+    <Content Include="AxService\ETISShipmentStatusService">
+      <SubType>Content</SubType>
+      <Name>ETISShipmentStatusService</Name>
+      <Link>Services\ETISShipmentStatusService</Link>
+    </Content>
+    <Content Include="AxLabelFile\ETISDelivery_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISDelivery_en-US</Name>
+      <Link>Label Files\ETISDelivery_en-US</Link>
+    </Content>
+    <Content Include="AxTableExtension\CustPackingSlipJour.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>CustPackingSlipJour.ETIS_Customizations</Name>
+      <Link>Table Extensions\CustPackingSlipJour.ETIS_Customizations</Link>
+    </Content>
 </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />
   <Import Project="$(BuildTasksDirectory)\Microsoft.Dynamics.Framework.Tools.BuildTasks.17.0.targets" />

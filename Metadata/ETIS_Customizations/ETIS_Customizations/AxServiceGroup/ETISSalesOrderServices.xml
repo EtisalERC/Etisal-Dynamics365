@@ -8,5 +8,9 @@
 			<Name>ETISSalesOrderService</Name>
 			<Service>ETISSalesOrderService</Service>
 		</AxServiceGroupService>
+		<AxServiceGroupService>
+			<Name>ETISShipmentStatusService</Name>
+			<Service>ETISShipmentStatusService</Service>
+		</AxServiceGroupService>
 	</Services>
 </AxServiceGroup>

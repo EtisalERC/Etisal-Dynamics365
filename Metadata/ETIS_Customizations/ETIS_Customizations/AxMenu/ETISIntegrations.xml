@@ -61,6 +61,11 @@
 				</AxMenuElement>
 				<AxMenuElement xmlns=""
 					i:type="AxMenuElementMenuItem">
+					<Name>ETISNonDeliveryReason</Name>
+					<MenuItemName>ETISNonDeliveryReason</MenuItemName>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
 					<Name>ETISMagentoOutboundParameters</Name>
 					<MenuItemName>ETISMagentoOutboundParameters</MenuItemName>
 				</AxMenuElement>

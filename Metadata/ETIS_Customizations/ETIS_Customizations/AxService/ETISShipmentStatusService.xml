@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxService xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISShipmentStatusService</Name>
+	<Class>ETISShipmentStatusService</Class>
+	<Description>Invoice or cancel a shipped Magento order after the courier result.</Description>
+	<ExternalName>ETISShipmentStatusService</ExternalName>
+	<ServiceOperations>
+		<AxServiceOperation>
+			<Name>updateShipmentStatus</Name>
+			<Method>updateShipmentStatus</Method>
+		</AxServiceOperation>
+	</ServiceOperations>
+</AxService>

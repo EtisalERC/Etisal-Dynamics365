@@ -18,6 +18,9 @@
 			<Name>ETISCourierMaintain</Name>
 		</AxSecurityDutyReference>
 		<AxSecurityDutyReference>
+			<Name>ETISNonDeliveryReasonMaintain</Name>
+		</AxSecurityDutyReference>
+		<AxSecurityDutyReference>
 			<Name>ETISMagentoOutboundMaintain</Name>
 		</AxSecurityDutyReference>
 		<AxSecurityDutyReference>
