@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoPayloadTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Checks the JSON of the "order picked" notification against the Magento specification. Reads only.
+/// </summary>
+[SysTestTarget(classStr(ETISMagentoPickNotify), UtilElementType::Class),
+ SysTestCaseDataDependency('erc')]
+public class ETISMagentoPayloadTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>testPayload</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testPayload()
+    {
+        ETISMagentoOutboundQueue    queue;
+        ETISMagentoOutboundQueue    openOrder;
+        str                         json;
+        str                         all;
+
+        while select queue where queue.PackingSlipId != ''
+        {
+            json = ETISMagentoPickNotify::buildPayload(queue);
+            all += json + '\r\n';
+            this.assertFalse(System.Text.RegularExpressions.Regex::IsMatch(json, @'":-?\d+\.0+[,}]'), 'Whole numbers have no decimals');
+        }
+
+        // An open order has no serial numbers issued yet.
+        openOrder.SalesId = 'SO-000059';
+        json = ETISMagentoPickNotify::buildPayload(openOrder);
+        all += json + '\r\n';
+        this.assertTrue(strScan(json, '"serialNumbers":[]', 1, strLen(json)) > 0, 'Empty serial numbers are an empty array');
+
+        this.assertEquals('{"orderedQuantity":1.5,"pickedQuantity":10,"lineNumber":2}',
+            ETISMagentoPickNotify::wholeNumbers('{"orderedQuantity":1.5,"pickedQuantity":10.0,"lineNumber":2.0}'), 'Fractions are kept');
+
+        System.IO.Directory::CreateDirectory(@'C:\Temp\ETISMagentoOutboundTest');
+        System.IO.File::WriteAllText(@'C:\Temp\ETISMagentoOutboundTest\payload-check.txt', all);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

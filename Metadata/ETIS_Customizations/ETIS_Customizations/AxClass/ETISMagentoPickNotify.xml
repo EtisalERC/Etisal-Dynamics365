@@ -222,7 +222,22 @@ public final class ETISMagentoPickNotify
     /// <returns>The JSON.</returns>
     public static str buildPayload(ETISMagentoOutboundQueue _queue)
     {
-        return FormJsonSerializer::serializeClass(ETISMagentoPickNotify::buildContract(_queue));
+        return ETISMagentoPickNotify::wholeNumbers(FormJsonSerializer::serializeClass(ETISMagentoPickNotify::buildContract(_queue)));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>wholeNumbers</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Writes whole line numbers and quantities as 1 instead of 1.0, as in the Magento specification.
+    /// Fractions are kept. Quotes inside JSON text values are escaped, so the pattern only matches field names.
+    /// </summary>
+    public static str wholeNumbers(str _json)
+    {
+        return System.Text.RegularExpressions.Regex::Replace(_json,
+            @'("(?:lineNumber|orderedQuantity|pickedQuantity)":-?\d+)\.0+(?=[,}])', '$1');
     }
 
 ]]></Source>
@@ -302,7 +317,8 @@ public final class ETISMagentoPickNotify
                 line.parmInventTransId(packingSlipTrans.InventTransId);
                 line.parmItemId(packingSlipTrans.ItemId);
                 line.parmProductName(packingSlipTrans.Name);
-                line.parmOrderedQuantity(packingSlipTrans.Ordered);
+                // Ordered on the packing slip line is only what was left to deliver; Magento gets the quantity of the order line.
+                line.parmOrderedQuantity(SalesLine::findInventTransId(packingSlipTrans.InventTransId).SalesQty);
                 line.parmPickedQuantity(packingSlipTrans.Qty);
                 line.parmUnit(packingSlipTrans.SalesUnit);
                 line.parmSerialNumbers(ETISMagentoPickNotify::packingSlipSerials(packingSlipTrans.InventTransId, _queue.PackingSlipId));

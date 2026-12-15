@@ -164,6 +164,13 @@ public class ETISMagentoOutboundTest extends SysTestCase
         str                             report;
         str                             partialMagentoNo = 'MAG-TEST-PARTIAL-' + strRem(DateTimeUtil::toStr(DateTimeUtil::utcNow()), '-:T');
 
+        str currentUrl = ETISMagentoOutboundParameters::find().PickConfirmEndpointUrl;
+        this.assertTrue(currentUrl == '' || strStartsWith(currentUrl, 'http://localhost'), 'Real Magento settings are present: this test would overwrite them');
+        if (currentUrl && !strStartsWith(currentUrl, 'http://localhost'))
+        {
+            return;
+        }
+
         select maxof(RecId) from lastLog;
         RefRecId fromLog = lastLog.RecId;
 
