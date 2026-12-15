@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISDailySalesTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the daily sales report against an invoice posted inside a rolled-back transaction.
+/// </summary>
+[SysTestTarget(classStr(ETISDailySalesCalc), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISDailySalesTest extends SysTestCase
+{
+    public const str Customer = 'B2C-86136';
+    public const str SerialItem = '5301AMUX';
+    public const str OtherItem = '5301AQDK';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>line</Name>
+				<Source><![CDATA[
+    private static ETISSalesOrderLineContract line(ItemId _itemId, real _qty, real _price, real _discount = 0)
+    {
+        ETISSalesOrderLineContract  line = new ETISSalesOrderLineContract();
+        List                        serials = new List(Types::String);
+        InventSum                   inventSum;
+        InventDim                   inventDim;
+
+        while select inventSum
+            where inventSum.ItemId == _itemId && inventSum.Closed == NoYes::No
+            join inventDim
+                order by inventSerialId
+                where inventDim.inventDimId == inventSum.InventDimId
+                   && inventDim.inventSerialId
+                   && inventDim.InventLocationId == 'E-Commerce'
+        {
+            if (inventSum.AvailPhysical >= 1 && serials.elements() < _qty)
+            {
+                serials.addEnd(inventDim.inventSerialId);
+            }
+        }
+
+        line.parmItemId(_itemId);
+        line.parmQuantity(_qty);
+        line.parmSalesPrice(_price);
+        line.parmLineDiscount(_discount);
+        line.parmSerialNumbers(serials);
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addCharge</Name>
+				<Source><![CDATA[
+    private static void addCharge(RefTableId _tableId, RefRecId _recId, AmountCur _amount)
+    {
+        MarkupTrans markupTrans;
+        markupTrans.TransTableId     = _tableId;
+        markupTrans.TransRecId       = _recId;
+        markupTrans.LineNum          = 1;
+        markupTrans.CurrencyCode     = 'EGP';
+        markupTrans.Value            = _amount;
+        markupTrans.CalculatedAmount = _amount;
+        markupTrans.doInsert();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>rowCount</Name>
+				<Source><![CDATA[
+    private static int rowCount(ETISDailySalesTmp _result)
+    {
+        ETISDailySalesTmp counter;
+        counter.linkPhysicalTableInstance(_result);
+        select count(RecId) from counter;
+        return any2Int(counter.RecId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testInvoiceLinesAreReported</Name>
+				<Source><![CDATA[
+    public void testInvoiceLinesAreReported()
+    {
+        TransDate today = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+
+        ttsbegin;
+
+        int rowsBefore = ETISDailySalesTest::rowCount(ETISDailySalesCalc::construct(today, today).run());
+
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+        request.parmCompany('ERC');
+        request.parmCustomerAccount(Customer);
+        request.parmStoreCode('E-Comm');
+        request.parmPostingOption('Invoice');
+        request.parmCustomerReference('DAILY-TEST');
+        request.parmLines(new List(Types::Class));
+        request.parmLines().addEnd(ETISDailySalesTest::line(SerialItem, 2, 150));
+        request.parmLines().addEnd(ETISDailySalesTest::line(OtherItem, 1, 250, 22));
+
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+
+        CustInvoiceJour jour;
+        select firstonly jour where jour.SalesId == response.parmSalesId();
+        info(strFmt('Invoice %1 InclTax %2 SumTax %3 InvoiceAmount %4', jour.InvoiceId, jour.InclTax, jour.SumTax, jour.InvoiceAmount));
+
+        CustInvoiceTrans trans;
+        while select trans where trans.SalesId == jour.SalesId
+        {
+            info(strFmt('posted %1 price %2 LineDisc %3 SumLineDisc %4 LineAmount %5 LineAmountTax %6 TaxAmount %7',
+                trans.ItemId, trans.SalesPrice, trans.LineDisc, trans.SumLineDisc, trans.LineAmount, trans.LineAmountTax, trans.TaxAmount));
+            if (trans.ItemId == OtherItem)
+            {
+                ETISDailySalesTest::addCharge(trans.TableId, trans.RecId, -10);
+            }
+        }
+        ETISDailySalesTest::addCharge(jour.TableId, jour.RecId, 50);
+
+        ETISDailySalesTmp result = ETISDailySalesCalc::construct(today, today).run();
+        this.assertEquals(rowsBefore + 2, ETISDailySalesTest::rowCount(result), 'One row per invoice line expected');
+
+        ETISDailySalesTmp row;
+        AmountMST net, tax, posted, charge;
+        row.linkPhysicalTableInstance(result);
+        while select row where row.SalesId == jour.SalesId
+        {
+            info(strFmt('%1|%2|%3|%4|%5|%6|%7|%8', row.SalesId, row.Brand, row.InventLocationId, row.InvoiceDate, row.InvoiceAccount, row.OrderAccount, row.CustGroup, row.Channel));
+            info(strFmt('%1|%2|%3|qty %4|%5|price %6|disc %7|charge %8', row.InvoicingName, row.ItemId, row.ItemName, row.Qty, row.TaxGroup, row.SalesPrice, row.LineDisc, row.ChargeDiscount));
+            info(strFmt('tax %1|incl %2|net %3|linetax %4|%5|%6|%7|%8', row.TaxAmount, row.LineAmountInclTax, row.NetSales, row.LineAmountTax, row.InvoiceId, row.LedgerVoucher, row.InvoiceCreatedDateTime, row.LineName));
+            info(strFmt('pay %1|ref %2|device %3|cat %4|family %5|model %6', row.Payment, row.CustomerRef, row.DeviceType, row.Category, row.Family, row.Model));
+            net     += row.NetSales;
+            tax     += row.LineAmountTax;
+            posted  += row.TaxAmount;
+            charge  += row.ChargeDiscount;
+
+            this.assertEquals('Honor', row.Brand);
+            this.assertEquals('E Commerce', row.Channel);
+            this.assertEquals('E-Commerce', row.InventLocationId);
+            this.assertEquals('DAILY-TEST', row.CustomerRef);
+            this.assertEquals(jour.LedgerVoucher, row.LedgerVoucher);
+            this.assertTrue(row.Category != '' && row.ItemName != '' && row.InvoicingName != '', 'Text columns missing');
+            this.assertEquals(row.NetSales + row.LineAmountTax, row.LineAmountInclTax);
+        }
+        this.assertEquals(jour.InvoiceAmount, net + tax, 'Report total must equal the invoice total');
+        this.assertEquals(jour.SumTax, tax);
+        this.assertEquals(jour.SumTax, posted, 'Posted tax must equal the invoice tax');
+        this.assertEquals(40.0, charge, 'Line charge plus allocated header charge');
+
+        // Filters.
+        this.assertEquals(0, ETISDailySalesTest::rowCount(ETISDailySalesCalc::construct(today, today, 'NoSuchSite').run()));
+        this.assertEquals(0, ETISDailySalesTest::rowCount(ETISDailySalesCalc::construct(today, today, '', '', 'NoGroup').run()));
+        this.assertTrue(ETISDailySalesTest::rowCount(ETISDailySalesCalc::construct(today, today, 'Etisal', 'E-Commerce', jour.CustGroup).run()) >= 2, 'Filters lost the lines');
+        ETISDailySalesTmp yesterday = ETISDailySalesCalc::construct(today - 1, today - 1).run();
+        select firstonly yesterday where yesterday.SalesId == jour.SalesId;
+        this.assertTrue(yesterday.RecId == 0, 'Another day must not show the invoice');
+
+        // The form opens and loads today's lines.
+        Args args = new Args(formStr(ETISDailySales));
+        FormRun formRun = classFactory.formRunClass(args);
+        formRun.init();
+        formRun.run();
+        formRun.close();
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testProductCategoryFallback</Name>
+				<Source><![CDATA[
+    public void testProductCategoryFallback()
+    {
+        // Item A2741H11 is in category Car Charger, under Charging; its DeviceType and Family dimensions are empty.
+        CustInvoiceJour     jour;
+        CustInvoiceTrans    trans;
+        TransDate           day = mkDate(1, 1, 2000);
+
+        ttsbegin;
+        jour.SalesId = 'DAILYTEST';
+        jour.InvoiceId = 'DAILYTEST';
+        jour.InvoiceDate = day;
+        jour.CurrencyCode = 'EGP';
+        jour.doInsert();
+
+        trans.SalesId = jour.SalesId;
+        trans.InvoiceId = jour.InvoiceId;
+        trans.InvoiceDate = day;
+        trans.CurrencyCode = 'EGP';
+        trans.ItemId = 'A2741H11';
+        trans.InventDimId = InventDim::inventDimIdBlank();
+        trans.doInsert();
+
+        ETISDailySalesTmp row = ETISDailySalesCalc::construct(day, day).run();
+        select firstonly row;
+        info(strFmt('brand %1|device %2|cat %3|family %4|item %5', row.Brand, row.DeviceType, row.Category, row.Family, row.ItemName));
+        this.assertEquals('Anker', row.Brand);
+        this.assertEquals('Car Charger', row.DeviceType);
+        this.assertEquals('Mobile Accessories', row.Category);
+        this.assertEquals('Charging', row.Family);
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testDateValidation</Name>
+				<Source><![CDATA[
+    public void testDateValidation()
+    {
+        this.assertFalse(ETISDailySalesCalc::construct(mkDate(2, 1, 2026), mkDate(1, 1, 2026)).validate());
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

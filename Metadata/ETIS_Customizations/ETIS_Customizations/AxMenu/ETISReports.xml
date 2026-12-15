@@ -10,6 +10,11 @@
 			<Elements>
 				<AxMenuElement xmlns=""
 					i:type="AxMenuElementMenuItem">
+					<Name>ETISDailySales</Name>
+					<MenuItemName>ETISDailySales</MenuItemName>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
 					<Name>ETISItemProfitability</Name>
 					<MenuItemName>ETISItemProfitability</MenuItemName>
 				</AxMenuElement>

@@ -5,6 +5,9 @@
 	<Label>@ETISReports:ETISSalesReportsView</Label>
 	<Privileges>
 		<AxSecurityPrivilegeReference>
+			<Name>ETISDailySalesView</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
 			<Name>ETISItemProfitabilityView</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>

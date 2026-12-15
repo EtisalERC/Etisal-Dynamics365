@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISDailySalesTmp</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Results of the daily sales report: one row per invoiced sales order line.
+/// </summary>
+public class ETISDailySalesTmp extends common
+{
+}
+]]></Declaration>
+		<Methods />
+	</SourceCode>
+	<DeveloperDocumentation>@ETISReports:ETISDailySalesDev</DeveloperDocumentation>
+	<Label>@ETISReports:ETISDailySales</Label>
+	<TableGroup>Transaction</TableGroup>
+	<TitleField1>SalesId</TitleField1>
+	<TitleField2>InvoiceId</TitleField2>
+	<ClusteredIndex>InvoiceLineIdx</ClusteredIndex>
+	<TableType>TempDB</TableType>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField><DataField>InvoiceDate</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>InvoiceId</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>SalesId</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>InvoicingName</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>ItemId</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>ItemName</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>Qty</DataField></AxTableFieldGroupField>
+				<AxTableFieldGroupField><DataField>NetSales</DataField></AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>SalesId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>SalesIdBase</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesSalesId</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Brand</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>DimensionValue</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesBrandHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesBrand</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InventLocationId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>InventLocationId</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesInventLocationIdHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesInventLocationId</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldDate">
+			<Name>InvoiceDate</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>InvoiceDate</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesInvoiceDate</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InvoiceAccount</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CustInvoiceAccount</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesInvoiceAccount</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>OrderAccount</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CustAccount</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesOrderAccount</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CustGroup</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CustGroupId</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesCustGroup</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Channel</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>DimensionValue</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesChannelHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesChannel</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InvoicingName</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CustName</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesInvoicingName</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ItemId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ItemId</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesItemId</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ItemName</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ItemName</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesItemName</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>Qty</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>SalesQty</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesQtyHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesQty</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>TaxGroup</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TaxGroup</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesTaxGroup</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>SalesPrice</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>SalesPrice</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesSalesPriceHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesSalesPrice</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>LineDisc</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>SalesSumLineDiscAmountMST</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesLineDiscHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesLineDisc</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>ChargeDiscount</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>MarkupAmountMST</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesChargeDiscountHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesChargeDiscount</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>TaxAmount</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TaxAmount</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesTaxAmountHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesTaxAmount</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>LineAmountInclTax</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>AmountMST</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesLineAmountInclTaxHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesLineAmountInclTax</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>NetSales</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>AmountMST</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesNetSalesHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesNetSales</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>LineAmountTax</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>LineAmountTaxMST</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesLineAmountTaxHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesLineAmountTax</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InvoiceId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CustInvoiceId</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesInvoiceId</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>LedgerVoucher</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Voucher</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesLedgerVoucher</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>InvoiceCreatedDateTime</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesInvoiceCreatedDateTimeHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesInvoiceCreatedDateTime</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>LineName</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ItemFreeTxtBase</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesLineNameHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesLineName</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ItemId1</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ItemId</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesItemId1Hlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesItemId1</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Brand1</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>DimensionValue</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesBrand1Hlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesBrand1</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Payment</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CustPaymTermId</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesPaymentHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesPayment</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>PAItemName</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ItemName</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesPAItemNameHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesPAItemName</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CustomerRef</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>CustRef</ExtendedDataType>
+			<Label>@ETISReports:ETISDailySalesCustomerRef</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>DeviceType</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>EcoResCategoryName</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesDeviceTypeHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesDeviceType</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Category</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>DimensionValue</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesCategoryHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesCategory</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Family</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>EcoResCategoryName</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesFamilyHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesFamily</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Model</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISProductModel</ExtendedDataType>
+			<HelpText>@ETISReports:ETISDailySalesModelHlp</HelpText>
+			<Label>@ETISReports:ETISDailySalesModel</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldReal">
+			<Name>LineNum</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>LineNum</ExtendedDataType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>InvoiceLineIdx</Name>
+			<AllowDuplicates>Yes</AllowDuplicates>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>InvoiceDate</DataField>
+				</AxTableIndexField>
+				<AxTableIndexField>
+					<DataField>InvoiceId</DataField>
+				</AxTableIndexField>
+				<AxTableIndexField>
+					<DataField>LineNum</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

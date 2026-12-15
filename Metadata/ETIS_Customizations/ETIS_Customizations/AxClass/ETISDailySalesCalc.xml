@@ -1,0 +1,424 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISDailySalesCalc</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Collects the lines of the daily sales report: one row per line of a posted sales order invoice or credit note.
+/// Free text invoices are not included.
+/// </summary>
+/// <remarks>
+/// Amounts are in company currency; only the sales price is as entered on the order (it includes VAT when the
+/// order prices include VAT). Brand, channel, category, device type, family and model are read from the financial
+/// dimensions of the line, with the fallbacks in <c>setProductDetails</c>.
+/// ItemId1, Brand1 and PAItemName are part of the requested layout but have no source in D365 yet: they stay empty.
+/// </remarks>
+public final class ETISDailySalesCalc
+{
+    FromDate            fromDate;
+    ToDate              toDate;
+    InventSiteId        siteId;
+    InventLocationId    warehouseId;
+    CustGroupId         custGroupId;
+
+    // Caches of one run.
+    Map                 dimensionNames = new Map(Types::Int64, Types::String);
+    Map                 dimensionValues = new Map(Types::Int64, Types::Class);
+    Map                 items = new Map(Types::String, Types::Container);
+    Map                 headerCharges = new Map(Types::Int64, Types::Container);
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmFromDate</Name>
+				<Source><![CDATA[
+    public FromDate parmFromDate(FromDate _value = fromDate)
+    {
+        fromDate = _value;
+        return fromDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmToDate</Name>
+				<Source><![CDATA[
+    public ToDate parmToDate(ToDate _value = toDate)
+    {
+        toDate = _value;
+        return toDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSiteId</Name>
+				<Source><![CDATA[
+    public InventSiteId parmSiteId(InventSiteId _value = siteId)
+    {
+        siteId = _value;
+        return siteId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmWarehouseId</Name>
+				<Source><![CDATA[
+    public InventLocationId parmWarehouseId(InventLocationId _value = warehouseId)
+    {
+        warehouseId = _value;
+        return warehouseId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCustGroupId</Name>
+				<Source><![CDATA[
+    public CustGroupId parmCustGroupId(CustGroupId _value = custGroupId)
+    {
+        custGroupId = _value;
+        return custGroupId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISDailySalesCalc construct(
+        FromDate            _fromDate,
+        ToDate              _toDate,
+        InventSiteId        _siteId = '',
+        InventLocationId    _warehouseId = '',
+        CustGroupId         _custGroupId = '')
+    {
+        ETISDailySalesCalc calc = new ETISDailySalesCalc();
+        calc.parmFromDate(_fromDate);
+        calc.parmToDate(_toDate);
+        calc.parmSiteId(_siteId);
+        calc.parmWarehouseId(_warehouseId);
+        calc.parmCustGroupId(_custGroupId);
+        return calc;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validate</Name>
+				<Source><![CDATA[
+    public boolean validate()
+    {
+        if (fromDate && toDate && fromDate > toDate)
+        {
+            return checkFailed("@ETISReports:ETISItemProfitabilityDateError");
+        }
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fills a new instance of the results table, one row per invoice line.
+    /// </summary>
+    /// <returns>The filled temporary table.</returns>
+    public ETISDailySalesTmp run()
+    {
+        ETISDailySalesTmp   tmp;
+        CustInvoiceTrans    trans;
+        CustInvoiceJour     jour;
+        InventDim           inventDim;
+        ToDate              endDate = toDate ? toDate : dateMax();
+
+        if (!this.validate())
+        {
+            throw error("@SYS18447");
+        }
+
+        this.initDimensionNames();
+
+        RecordInsertList insertList = new RecordInsertList(tableNum(ETISDailySalesTmp), true, true, true, false, false, tmp);
+
+        while select trans
+            where trans.InvoiceDate >= fromDate
+               && trans.InvoiceDate <= endDate
+               && trans.SalesId != ''
+            join jour
+                where jour.SalesId              == trans.SalesId
+                   && jour.InvoiceId            == trans.InvoiceId
+                   && jour.InvoiceDate          == trans.InvoiceDate
+                   && jour.numberSequenceGroup  == trans.numberSequenceGroup
+                   && (!custGroupId || jour.CustGroup == custGroupId)
+            join InventLocationId from inventDim
+                where inventDim.inventDimId == trans.InventDimId
+                   && (!siteId || inventDim.InventSiteId == siteId)
+                   && (!warehouseId || inventDim.InventLocationId == warehouseId)
+        {
+            tmp.clear();
+            tmp.SalesId                 = trans.SalesId;
+            tmp.InventLocationId        = inventDim.InventLocationId;
+            tmp.InvoiceDate             = trans.InvoiceDate;
+            tmp.InvoiceAccount          = jour.InvoiceAccount;
+            tmp.OrderAccount            = jour.OrderAccount;
+            tmp.CustGroup               = jour.CustGroup;
+            tmp.InvoicingName           = jour.InvoicingName;
+            tmp.ItemId                  = trans.ItemId;
+            tmp.Qty                     = trans.Qty;
+            tmp.TaxGroup                = trans.TaxGroup;
+            tmp.SalesPrice              = trans.SalesPrice;
+            tmp.LineDisc                = trans.SumLineDiscMST;
+            tmp.ChargeDiscount          = this.lineCharges(trans, jour);
+            tmp.TaxAmount               = this.postedTax(trans, jour);
+            tmp.NetSales                = trans.LineAmountMST;
+            tmp.LineAmountTax           = trans.LineAmountTaxMST;
+            tmp.LineAmountInclTax       = trans.LineAmountMST + trans.LineAmountTaxMST;
+            tmp.InvoiceId               = trans.InvoiceId;
+            tmp.LedgerVoucher           = jour.LedgerVoucher;
+            tmp.InvoiceCreatedDateTime  = jour.CreatedDateTime;
+            tmp.LineName                = trans.Name;
+            tmp.Payment                 = jour.Payment;
+            tmp.CustomerRef             = jour.CustomerRef;
+            tmp.LineNum                 = trans.LineNum;
+            this.setProductDetails(tmp, trans, jour);
+            insertList.add(tmp);
+        }
+        insertList.insertDatabase();
+
+        return tmp;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setProductDetails</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Item name, brand, channel, category, device type, family and model of a line. Dimensions come from the
+    /// invoice line, else from the item (channel: else from the invoice).
+    /// </summary>
+    private void setProductDetails(ETISDailySalesTmp _tmp, CustInvoiceTrans _trans, CustInvoiceJour _jour)
+    {
+        ItemName            itemName;
+        ETISProductModel    productModel;
+        EcoResCategoryName  categoryName, parentCategoryName;
+        DimensionDefault    itemDimension;
+
+        [itemName, productModel, categoryName, parentCategoryName, itemDimension] = this.itemDetails(_trans.ItemId);
+
+        Map line = this.dimensions(_trans.DefaultDimension);
+        Map item = this.dimensions(itemDimension);
+
+        str deviceType  = ETISDailySalesCalc::firstValue('DeviceType', line, item);
+        str family      = ETISDailySalesCalc::firstValue('Family', line, item);
+
+        _tmp.ItemName   = itemName ? itemName : _trans.Name;
+        _tmp.Brand      = ETISDailySalesCalc::firstValue('Brand', line, item);
+        _tmp.Channel    = ETISDailySalesCalc::firstValue('Channel', line, this.dimensions(_jour.DefaultDimension));
+        _tmp.Category   = ETISDailySalesCalc::firstValue('Category', line, item);
+        _tmp.DeviceType = deviceType ? deviceType : categoryName;
+        _tmp.Family     = family ? family : parentCategoryName;
+        _tmp.Model      = productModel ? productModel : ETISDailySalesCalc::firstValue('Model', line, item);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>firstValue</Name>
+				<Source><![CDATA[
+    private static str firstValue(str _dimension, Map _first, Map _second)
+    {
+        if (_first.exists(_dimension))
+        {
+            return _first.lookup(_dimension);
+        }
+
+        return _second.exists(_dimension) ? _second.lookup(_dimension) : '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>itemDetails</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Item data of a line: [name, model, sales category, parent of the sales category, default dimension].
+    /// The DeviceType and Family dimensions have no values in erc, so the product category (for example
+    /// Car Charger) and its parent (Charging) stand in for them.
+    /// </summary>
+    private container itemDetails(ItemId _itemId)
+    {
+        if (!_itemId)
+        {
+            return ['', '', '', '', 0];
+        }
+
+        if (!items.exists(_itemId))
+        {
+            InventTable             inventTable = InventTable::find(_itemId);
+            EcoResProductCategory   productCategory = EcoResProductCategory::findByProductIdCategoryHierarchyRole(
+                inventTable.Product, EcoResCategoryNamedHierarchyRole::Sales);
+            EcoResCategory          category, parentCategory;
+
+            if (productCategory.Category)
+            {
+                category = EcoResCategory::find(productCategory.Category);
+                parentCategory = EcoResCategory::find(category.ParentCategory);
+            }
+
+            items.insert(_itemId, [
+                inventTable.defaultProductName(),
+                inventTable.ETISProductModel,
+                category.Name,
+                parentCategory.Name,
+                inventTable.DefaultDimension]);
+        }
+
+        return items.lookup(_itemId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initDimensionNames</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the financial dimensions the report shows.
+    /// </summary>
+    private void initDimensionNames()
+    {
+        container names = ['Brand', 'Channel', 'Category', 'DeviceType', 'Family', 'Model'];
+
+        for (int i = 1; i <= conLen(names); i++)
+        {
+            DimensionAttribute attribute = DimensionAttribute::findByName(conPeek(names, i));
+            if (attribute.RecId)
+            {
+                dimensionNames.insert(attribute.RecId, conPeek(names, i));
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dimensions</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The report's dimension values in a default dimension: name to value, without empty ones.
+    /// </summary>
+    private Map dimensions(DimensionDefault _defaultDimension)
+    {
+        if (!dimensionValues.exists(_defaultDimension))
+        {
+            DimensionAttributeValueSetItemView  itemView;
+            Map                                 values = new Map(Types::String, Types::String);
+
+            if (_defaultDimension)
+            {
+                while select DimensionAttribute, DisplayValue from itemView
+                    where itemView.DimensionAttributeValueSet == _defaultDimension
+                {
+                    if (itemView.DisplayValue && dimensionNames.exists(itemView.DimensionAttribute))
+                    {
+                        values.insert(dimensionNames.lookup(itemView.DimensionAttribute), itemView.DisplayValue);
+                    }
+                }
+            }
+            dimensionValues.insert(_defaultDimension, values);
+        }
+
+        return dimensionValues.lookup(_defaultDimension);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>postedTax</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sales tax posted for a line, positive on invoices. CustInvoiceTrans.TaxAmount is not filled by normal posting.
+    /// </summary>
+    private AmountMST postedTax(CustInvoiceTrans _trans, CustInvoiceJour _jour)
+    {
+        TaxTrans taxTrans;
+
+        select sum(TaxAmount), count(RecId) from taxTrans
+            where taxTrans.SourceTableId == _trans.TableId
+               && taxTrans.SourceRecId   == _trans.RecId;
+
+        if (!taxTrans.RecId && _trans.InventTransId)
+        {
+            select sum(TaxAmount) from taxTrans
+                where taxTrans.Voucher       == _jour.LedgerVoucher
+                   && taxTrans.TransDate     == _jour.InvoiceDate
+                   && taxTrans.InventTransId == _trans.InventTransId;
+        }
+
+        return -taxTrans.TaxAmount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lineCharges</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Charges of a line: its own plus its share of the charges on the invoice header, by line amount.
+    /// </summary>
+    private AmountMST lineCharges(CustInvoiceTrans _trans, CustInvoiceJour _jour)
+    {
+        AmountCur   headerAmount;
+        AmountMST   invoiceNet;
+
+        if (!headerCharges.exists(_jour.RecId))
+        {
+            CustInvoiceTrans allLines;
+
+            headerAmount = this.charges(_jour.TableId, _jour.RecId);
+            if (headerAmount)
+            {
+                select sum(LineAmountMST) from allLines
+                    where allLines.SalesId             == _jour.SalesId
+                       && allLines.InvoiceId           == _jour.InvoiceId
+                       && allLines.InvoiceDate         == _jour.InvoiceDate
+                       && allLines.numberSequenceGroup == _jour.numberSequenceGroup;
+            }
+            headerCharges.insert(_jour.RecId, [headerAmount, allLines.LineAmountMST]);
+        }
+
+        [headerAmount, invoiceNet] = headerCharges.lookup(_jour.RecId);
+
+        AmountCur amount = this.charges(_trans.TableId, _trans.RecId);
+        if (headerAmount && invoiceNet)
+        {
+            amount += headerAmount * _trans.LineAmountMST / invoiceNet;
+        }
+
+        return amount ? _jour.amountMST(amount) : 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>charges</Name>
+				<Source><![CDATA[
+    private AmountCur charges(RefTableId _tableId, RefRecId _recId)
+    {
+        MarkupTrans markupTrans;
+
+        select sum(CalculatedAmount) from markupTrans
+            where markupTrans.TransTableId == _tableId
+               && markupTrans.TransRecId   == _recId;
+
+        return markupTrans.CalculatedAmount;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

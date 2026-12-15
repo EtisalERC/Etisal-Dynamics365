@@ -56,6 +56,31 @@
       <Name>ETISReports_en-US</Name>
       <Link>AxLabelFile\ETISReports_en-US</Link>
     </Content>
+    <Content Include="AxTable\ETISDailySalesTmp">
+      <SubType>Content</SubType>
+      <Name>ETISDailySalesTmp</Name>
+      <Link>AxTable\ETISDailySalesTmp</Link>
+    </Content>
+    <Content Include="AxClass\ETISDailySalesCalc">
+      <SubType>Content</SubType>
+      <Name>ETISDailySalesCalc</Name>
+      <Link>AxClass\ETISDailySalesCalc</Link>
+    </Content>
+    <Content Include="AxForm\ETISDailySales">
+      <SubType>Content</SubType>
+      <Name>ETISDailySales</Name>
+      <Link>AxForm\ETISDailySales</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISDailySales">
+      <SubType>Content</SubType>
+      <Name>ETISDailySales</Name>
+      <Link>AxMenuItemDisplay\ETISDailySales</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISDailySalesView">
+      <SubType>Content</SubType>
+      <Name>ETISDailySalesView</Name>
+      <Link>AxSecurityPrivilege\ETISDailySalesView</Link>
+    </Content>
     <Content Include="AxTable\ETISItemProfitabilityTmp">
       <SubType>Content</SubType>
       <Name>ETISItemProfitabilityTmp</Name>
