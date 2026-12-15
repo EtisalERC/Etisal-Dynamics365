@@ -164,6 +164,18 @@ public class ETISDailySalesTest extends SysTestCase
         FormRun formRun = classFactory.formRunClass(args);
         formRun.init();
         formRun.run();
+
+        FormDataSource      gridSource = formRun.dataSource(1);
+        ETISDailySalesTmp   shown = gridSource.getFirst();
+        int                 shownRows, shownOfOrder;
+        while (shown.RecId)
+        {
+            shownRows++;
+            shownOfOrder += shown.SalesId == jour.SalesId ? 1 : 0;
+            shown = gridSource.getNext();
+        }
+        info(strFmt("form rows %1, of the test order %2", shownRows, shownOfOrder));
+        this.assertEquals(2, shownOfOrder, "The grid must show both invoice lines when the form opens");
         formRun.close();
 
         ttsabort;
