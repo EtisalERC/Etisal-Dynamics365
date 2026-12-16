@@ -1,74 +1,57 @@
-# Etisal Dynamics 365 ↔ Magento: Integration Guide
+# Etisal D365 and Magento integration guide
 
-For the Magento development team. Version 1.1, 15 December 2026. Environment: **UAT**.
-
-This pack contains:
-
-| File | Purpose |
-|---|---|
-| `Etisal D365 - Magento Integration Guide.md` | This guide |
-| `Etisal D365 UAT - Magento Integration.postman_collection.json` | All requests: token, customers, sales orders, courier results, and a sample of the "order picked" call Magento must accept |
-| `Etisal D365 UAT - Magento Integration.postman_environment.json` | Environment with placeholders (no secrets) |
-
----
+Version 1.2 · Dec 16, 2026 · For the Magento development team
 
 ## 1. Overview
 
-```
-Magento                                   Dynamics 365 (company erc)
-  │  1. Find or create customer  ───────────►  returns CustomerAccount
-  │  2. Create sales order       ───────────►  returns SalesId
-  │                                            ... warehouse picks and packs,
-  │                                            packing slip is posted ...
-  │  3. "Order picked" notification ◄────────  D365 calls Magento's endpoint
-  ▼
-  hand shipment to courier
-  │
-  │  4. Courier result (delivered /  ────────►  delivered: invoices the packing slip
-  │     not delivered)                         not delivered: cancels packing slip
-  │                                            and order, stock comes back
-```
+Four calls connect Magento and Etisal's Dynamics 365, from the customer's checkout to the invoice or the return.
 
-| # | Direction | What | Built by |
-|---|---|---|---|
-| 1 | Magento → D365 | Customer find-or-create API | Etisal (ready) |
-| 2 | Magento → D365 | Sales order create API | Etisal (ready) |
-| 3 | D365 → Magento | "Order picked" notification | **Magento builds the endpoint**; D365 calls it |
-| 4 | Magento → D365 | Shipment status API (courier result) | Etisal (ready) |
+*Diagram: Magento makes three calls to D365 and receives one (The order cycle between Magento and Dynamics 365)*
 
-### Deployment status in UAT (as of 15 December 2026)
+| Call | Direction | Built by | In UAT on 16 December 2026 |
+| --- | --- | --- | --- |
+| 1. Find or create a customer | Magento to D365 | Etisal | Basic version available now; duplicate keys in the next deployment |
+| 2. Create a sales order | Magento to D365 | Etisal | Next deployment |
+| 3. Order picked notification | D365 to Magento | **Magento** | Next deployment, and needs Magento's URL and credentials |
+| 4. Send the courier result | Magento to D365 | Etisal | Next deployment |
 
-| Feature | In UAT |
-|---|---|
-| Customer find-or-create (basic) | **Yes**, available now |
-| Customer duplicate guard (`MagentoCustomerId`, `RequestId`) | Not yet: next UAT deployment |
-| Sales order create API | Not yet: next UAT deployment |
-| Sales order duplicate guard, `MagentoOrderNumber`, courier, shipping address | Not yet: next UAT deployment |
-| API request log | Not yet: next UAT deployment |
-| "Order picked" notification | Not yet: next UAT deployment, and needs Magento's URL and credentials |
-| Shipment status API (courier result) | Not yet: next UAT deployment |
+The Magento team can start building now from the formats in this guide. Etisal will confirm when UAT is updated. Until then, calls 2 and 4 return HTTP 404 or 500 in UAT.
 
-The contracts below are final for the first release and are what the next UAT deployment will contain, so the Magento team can start building now. Etisal will confirm when UAT is updated. Until then the sales order requests in Postman return HTTP 404 or 500 in UAT.
+## 2. What the Magento team builds
 
----
+Magento makes three calls to Dynamics 365 (D365) and receives one call from it.
 
-## 2. Environment and authentication
+1. **Customer:** at registration or checkout, call API 1 with `Phone`, `Name` and `MagentoCustomerId`. Save the returned `CustomerAccount` on the Magento customer.
+2. **Order:** after the order is placed or paid, call API 2 with `CustomerAccount`, `MagentoOrderNumber`, `StoreCode` and the lines. Add the courier, shipping address and payment when you have them. Save the returned `SalesId`.
+3. **Order picked:** build an endpoint that accepts the D365 notification. Match it by `magentoOrderNumber`, save `packingSlipId`, create the shipment with the courier and return 2xx.
+4. **Courier result:** when the courier reports the final result, call API 4 with `MagentoOrderNumber`, `PackingSlipId` and `Status`, plus the reason when the order was not delivered.
 
-| Item | Value |
-|---|---|
-| D365 URL (UAT) | `https://etisalerc-uat.sandbox.operations.eu.dynamics.com` |
-| Token endpoint | `POST https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token` |
+For every call to D365, Magento also needs to:
+
+- cache the access token and renew it after about 60 minutes;
+- treat `Existing` as success;
+- put a call that returns `Error` in an alert queue, log `Message`, and not resend it unchanged;
+- retry timeouts, 429 and 5xx with increasing waits.
+
+## 3. Connection and general rules
+
+### Environment
+
+| Item | UAT value |
+| --- | --- |
+| D365 URL | `https://etisalerc-uat.sandbox.operations.eu.dynamics.com` |
+| Token endpoint | `https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token` |
 | Scope | `https://etisalerc-uat.sandbox.operations.eu.dynamics.com/.default` |
 | Company | `erc` |
-| Tenant ID, Client ID, Client secret | Sent by Etisal over a secure channel. Never put them in source code, tickets or email. |
+| Tenant ID, client ID, client secret | Sent by Etisal over a secure channel. Never put them in source code, tickets or email. |
 
-Production URL and credentials will be provided before go-live; only the URL, scope and credentials change.
+Etisal provides the production URL and credentials before go-live. Only the URL, scope and credentials change.
 
-D365 uses Microsoft Entra ID (Azure AD), OAuth 2.0 client credentials. All D365 APIs use the same token.
+### Get an access token
 
-**Get a token**
+D365 uses Microsoft Entra ID with OAuth 2.0 client credentials. One token works for all three D365 APIs.
 
-```
+```http
 POST https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token
 Content-Type: application/x-www-form-urlencoded
 
@@ -78,61 +61,58 @@ grant_type=client_credentials
 &scope=https://etisalerc-uat.sandbox.operations.eu.dynamics.com/.default
 ```
 
-Response: `{ "token_type": "Bearer", "expires_in": 3599, "access_token": "eyJ0eXAiOi..." }`
-
-**Call the API** with `Authorization: Bearer {access_token}` and `Content-Type: application/json`.
-
-- Tokens last about 60 minutes. Cache and reuse the token; do not request one per call.
-- The scope is the D365 URL **without** a trailing slash, followed by `/.default`.
-- HTTP 401 with a fresh token usually means a wrong scope or that the app is not yet authorised in D365: contact Etisal.
-
----
-
-## 3. General rules (all D365 APIs)
-
-- Methods are `POST` with a JSON body. The fields are wrapped in one object: `_request` for customers, `_contract` for sales orders and shipment status. This wrapper is required by D365.
-- Field names are **case-sensitive**. Send only documented fields; unknown fields can make D365 reject the request.
-- **Business result = HTTP 200.** Always read `Success` and `Status`, not only the HTTP code. `Success = false` means nothing was saved; the reason is in `Message`.
-- `Status` values:
-
-| Status | Success | Meaning | Magento action |
-|---|---|---|---|
-| `Found` | true | Customer already existed | Success |
-| `Created` | true | Customer or order created | Success |
-| `Invoiced` / `Cancelled` | true | Courier result processed (API 4) | Success |
-| `Existing` | true | Repeat of a request already processed (`IsDuplicate = true`); the original result is returned | **Treat as success**, store the returned ID |
-| `Error` | false | Business error, nothing saved | Do not retry unchanged; log and alert |
-
-- Technical errors:
-
-| HTTP | Meaning | Action |
-|---|---|---|
-| 400 / 500 with a deserialisation message | Malformed JSON, missing wrapper, unknown field | Fix the request |
-| 401 | Missing, expired or wrong-scope token | Get a new token, retry once |
-| 403 | App not authorised for the service | Contact Etisal |
-| 404 | Wrong URL, or the service is not deployed yet | Check the URL |
-| 429 | Throttled | Wait for `Retry-After`, then retry |
-| 500 / 502 / 503 / 504, timeout | D365 temporarily unavailable | Retry with backoff (5 s, 30 s, 2 min, …) |
-
-- Recommended timeout: 60 seconds for customers, 120 seconds for sales orders and shipment status.
-- **Retries are safe** when you send the idempotency keys (`MagentoCustomerId` for customers, `MagentoOrderNumber` for orders, `MagentoOrderNumber` + `PackingSlipId` for courier results): a repeat returns the original result instead of processing it twice.
-- Optional `CorrelationId` (all APIs): any string, for example the Magento checkout or quote ID. It is stored in D365's API request log so both teams can trace one checkout across calls.
-- Every call is logged in D365 (request, response, status, timings). When reporting a problem, send the time (UTC), the `MagentoOrderNumber` / phone and the full response body.
-
----
-
-## 4. API 1: Customer find-or-create
-
+```json
+{ "token_type": "Bearer", "expires_in": 3599, "access_token": "eyJ0eXAiOi..." }
 ```
+
+Send `Authorization: Bearer {access_token}` and `Content-Type: application/json` on every call. Reuse the token until it expires; do not request one per call.
+
+### Request rules
+
+- All calls are `POST` with a JSON body.
+- The fields are wrapped in one object: `_request` for customers, `_contract` for sales orders and courier results.
+- Field names are case-sensitive. Send only the fields in this guide; an unknown field can make D365 reject the request.
+- Use a timeout of 60 seconds for customers and 120 seconds for sales orders and courier results.
+- `CorrelationId` is optional on all APIs. D365 stores it in its request log, so both teams can trace one checkout across calls.
+
+### Read the result
+
+A business result always returns HTTP 200. Read `Success` and `Status`, not only the HTTP code.
+
+| Status | Success | Meaning | What Magento does |
+| --- | --- | --- | --- |
+| `Found` | true | The customer already existed | Continue |
+| `Created` | true | The customer or order was created | Continue |
+| `Invoiced`, `Cancelled` | true | The courier result was processed | Continue |
+| `Existing` | true | Repeat of a request already processed; the original result is returned | Treat as success |
+| `Error` | false | Business error, nothing saved; the reason is in `Message` | Alert; do not resend unchanged |
+
+| HTTP code | Meaning | What Magento does |
+| --- | --- | --- |
+| 400, or 500 with a deserialisation message | Malformed JSON, missing wrapper or unknown field | Fix the request |
+| 401 | Token missing, expired or for the wrong scope | Get a new token and retry once |
+| 403 | The app is not authorised for the service | Contact Etisal |
+| 404 | Wrong URL, or the service is not deployed yet | Check the URL |
+| 429 | Too many requests | Wait for `Retry-After`, then retry |
+| 500, 502, 503, 504 or timeout | D365 is temporarily unavailable | Retry after 5 s, 30 s, 2 min and so on |
+
+### Retries are safe
+
+A repeated call returns the original result instead of processing twice, as long as Magento sends these keys:
+
+| API | Key |
+| --- | --- |
+| Customer | `MagentoCustomerId` |
+| Sales order | `MagentoOrderNumber` |
+| Courier result | `MagentoOrderNumber` and `PackingSlipId` |
+
+## 4. API 1: Find or create a customer
+
+```http
 POST {D365 URL}/api/services/ETISCustomerServices/ETISCustomerService/findOrCreateCustomer
 ```
 
-D365 normalises the phone number and searches company `erc` for a customer with that phone.
-
-- **Found**: returns the existing customer (`Status = Found`). Existing data is not changed.
-- **Not found**: creates a customer (group `CUST-B2C`, currency `EGP`) and returns it (`Status = Created`).
-
-Store the returned `CustomerAccount` on the Magento customer and send it on every order.
+D365 searches for a customer with the phone number. If one exists, D365 returns it unchanged (`Found`). If not, D365 creates the customer (`Created`). Save `CustomerAccount` and send it on every order.
 
 ### Request
 
@@ -141,7 +121,7 @@ Store the returned `CustomerAccount` on the Magento customer and send it on ever
   "_request": {
     "Company": "erc",
     "MagentoCustomerId": "M-552301",
-    "Phone": "01097376323",
+    "Phone": "01000000000",
     "Name": "Ahmed Hassan",
     "Email": "ahmed.hassan@example.com",
     "Street": "10 Tahrir Street",
@@ -152,25 +132,25 @@ Store the returned `CustomerAccount` on the Magento customer and send it on ever
 ```
 
 | Field | Required | Description |
-|---|---|---|
-| Phone | **Yes** | Customer phone, used to find the customer. See formats below. |
-| Name | **Yes** | Full name. Used only when a customer is created. |
-| Company | No | Send `erc`. |
-| MagentoCustomerId | No, recommended | Magento customer ID. A repeat returns the customer already returned for this ID (`Status = Existing`, `IsDuplicate = true`). *Next UAT deployment.* |
-| RequestId | No | Your own unique request key. A repeat returns the same result. *Next UAT deployment.* |
-| CorrelationId | No | Trace reference, stored in the log only. *Next UAT deployment.* |
-| Email | No | Primary email (new customers only). |
-| Street, City, State, ZipCode | No | Primary address (new customers only). |
-| CountryRegionId | No | Default `EGY`. |
-| SearchName | No | Short search name. |
-| IsMobilePhone | No | `true`/`false`. Egyptian mobiles are detected automatically. |
-| CustomerGroup, Currency | No | Defaults `CUST-B2C` and `EGP`. Do not send unless Etisal asks. |
+| --- | --- | --- |
+| Phone | Yes | Used to find the customer |
+| Name | Yes | Full name; used only when a customer is created |
+| Company | No | Send `erc` |
+| MagentoCustomerId | Recommended | Magento customer ID; a repeat returns the same customer with `Existing` |
+| RequestId | No | Your own unique request key; a repeat returns the same result |
+| CorrelationId | No | Trace reference, stored in the log only |
+| Email | No | Primary email, new customers only |
+| Street, City, State, ZipCode | No | Primary address, new customers only |
+| CountryRegionId | No | Default `EGY` |
+| SearchName | No | Short search name |
+| IsMobilePhone | No | `true` or `false`; Egyptian mobiles are detected automatically |
+| CustomerGroup, Currency | No | Defaults `CUST-B2C` and `EGP`; do not send unless Etisal asks |
 
-When the customer already exists, only `Phone` is used; other fields are ignored.
+Until the next UAT deployment, leave out `MagentoCustomerId`, `RequestId` and `CorrelationId` when calling UAT. The version there now does not know these fields.
 
-Until the next UAT deployment, leave `MagentoCustomerId`, `RequestId` and `CorrelationId` out when calling UAT, because the current UAT version does not know these fields yet.
+**Phone formats:** D365 treats `01000000000`, `+201000000000`, `+20 100 000 0000` and `00201000000000` as the same customer. Send `01000000000` or `+201000000000`.
 
-**Phone formats.** The number is reduced to the Egyptian national number before matching (spaces, dashes, brackets, `+20`, `0020` and leading zeros are removed). `01097376323`, `+201097376323`, `+20 109 737 6323`, `00201097376323` and `1097376323` are all the same customer. New customers are stored as `01097376323`. Recommended: send `+201097376323` or `01097376323`.
+**Same phone at the same time:** do not send two calls at once for the same new phone, for example on a double-click at checkout.
 
 ### Response
 
@@ -189,7 +169,7 @@ Until the next UAT deployment, leave `MagentoCustomerId`, `RequestId` and `Corre
   "Name": "Ahmed Hassan",
   "CustomerGroup": "CUST-B2C",
   "Currency": "EGP",
-  "Phone": "01097376323",
+  "Phone": "01000000000",
   "Email": "ahmed.hassan@example.com",
   "Address": "10 Tahrir Street\nCairo \nEGY",
   "Blocked": "No",
@@ -200,33 +180,28 @@ Until the next UAT deployment, leave `MagentoCustomerId`, `RequestId` and `Corre
 ```
 
 | Field | Description |
-|---|---|
-| Success, Status, Message | See section 3. Status is `Found`, `Created`, `Existing` or `Error`. |
-| IsNewCustomer | `true` when this call created the customer. |
-| IsDuplicate | `true` when the request repeated a `MagentoCustomerId`/`RequestId` already processed. |
-| RequestId | Your key, or one generated by D365. |
-| **CustomerAccount** | **D365 customer account. Store it in Magento.** Empty on error. |
-| PartyNumber, PartyType | D365 global address book reference. |
-| Name, Email, Phone, Address | As stored in D365 (phone in `01xxxxxxxxx` format). |
-| Blocked | `No` or the block reason (`All`, `Invoice`, …). Magento may stop orders for blocked customers. |
-| CreditLimit | Credit limit. |
-| MatchCount, MatchedAccounts | Customers sharing this phone. If several, the lowest account is returned. |
+| --- | --- |
+| **CustomerAccount** | D365 customer account. **Save it in Magento.** Empty on error. |
+| IsNewCustomer | `true` when this call created the customer |
+| IsDuplicate | `true` when the `MagentoCustomerId` or `RequestId` was already processed |
+| Name, Email, Phone, Address | As stored in D365 |
+| Blocked | `No`, or the block reason such as `All` or `Invoice` |
+| MatchCount, MatchedAccounts | Customers that share this phone; if several, the lowest account is returned |
+| PartyNumber, PartyType, CreditLimit | D365 reference data |
 
-Error example: `{ "Success": false, "Status": "Error", "Message": "Phone is required.", "CustomerAccount": "" }`
+Error example:
 
-Do not send two calls **at the same time** for the same new phone (for example a double-click at checkout); send `MagentoCustomerId` and call one after another.
-
----
-
-## 5. API 2: Sales order create
-
-> *Next UAT deployment.* Not callable in UAT yet.
-
+```json
+{ "Success": false, "Status": "Error", "Message": "Phone is required.", "CustomerAccount": "" }
 ```
+
+## 5. API 2: Create a sales order
+
+```http
 POST {D365 URL}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder
 ```
 
-Creates one sales order in company `erc` with its lines and, optionally, records the customer's payment. The whole request is one transaction: if anything fails, nothing is saved.
+Creates one sales order with its lines and, optionally, the customer's payment. If anything fails, nothing is saved. Save `SalesId`.
 
 ### Request
 
@@ -238,7 +213,7 @@ Creates one sales order in company `erc` with its lines and, optionally, records
     "MagentoOrderNumber": "100001234",
     "CorrelationId": "quote-778812",
     "StoreCode": "E-Comm",
-    "DeliveryDate": "2026-12-15",
+    "DeliveryDate": "2026-12-20",
     "CustomerReference": "100001234",
     "CourierCode": "ARAMEX",
     "ShippingAddress": {
@@ -264,78 +239,71 @@ Creates one sales order in company `erc` with its lines and, optionally, records
 }
 ```
 
-#### Order header
+### Order header
 
 | Field | Required | Description |
-|---|---|---|
-| CustomerAccount | **Yes** | From API 1. |
-| MagentoOrderNumber | **Yes for Magento** (technically optional) | Magento order increment ID. Saved on the D365 order and used as the **duplicate guard** (see below) and to match the "order picked" notification. |
-| Lines | **Yes** | At least one line. |
-| StoreCode | Recommended | Store code agreed with Etisal (UAT: `E-Comm`). Gives the warehouse, location and financial dimensions. |
-| Company | No | Default `erc`. |
-| CurrencyCode | No | Default `EGP`. |
-| DeliveryDate | No | `yyyy-MM-dd`. Requested delivery date. |
-| CustomerReference | No | Free text shown on the order (for example the Magento order number). |
-| PurchaseOrder | No | Free text. |
-| CourierCode | No | Courier chosen in Magento. Must exist and be active in D365's courier setup, otherwise the call fails with `Status = Error`. The code list will be agreed with Etisal (UAT demo codes: `ARAMEX`, `BOSTA`). |
-| ShippingAddress | No | Delivery address for this order. Not sent: the customer's default address is used. |
-| PostingOption | No | `Open` (default). Leave it as `Open` unless Etisal asks for `Invoice` (invoices immediately and cannot be undone). |
-| RequestId | No | Alternative idempotency key (see below). Generated when not sent. |
-| CorrelationId | No | Trace reference, stored in the log only. |
-| Site, Warehouse, SalesPoolId | No | Do not send; they come from `StoreCode`. |
+| --- | --- | --- |
+| CustomerAccount | Yes | From API 1 |
+| MagentoOrderNumber | Yes | Magento order increment ID. Prevents duplicate orders and links the later calls to this order. |
+| Lines | Yes | At least one line |
+| StoreCode | Recommended | Store code agreed with Etisal (UAT: `E-Comm`). Sets the warehouse and financial dimensions. |
+| Company | No | Default `erc` |
+| CurrencyCode | No | Default `EGP` |
+| DeliveryDate | No | Requested delivery date, `yyyy-MM-dd` |
+| CustomerReference, PurchaseOrder | No | Free text shown on the order |
+| CourierCode | No | Courier chosen in Magento. Must exist and be active in D365, otherwise the call returns `Error`. UAT demo codes: `ARAMEX`, `BOSTA`. |
+| ShippingAddress | No | Delivery address of this order; if not sent, the customer's default address is used |
+| Payment | No | Send it when the customer has already paid |
+| PostingOption | No | Do not send unless Etisal asks; `Invoice` invoices the order immediately and cannot be undone |
+| RequestId, CorrelationId | No | Alternative duplicate key, and trace reference |
+| Site, Warehouse, SalesPoolId | No | Do not send; they come from `StoreCode` |
 
-#### ShippingAddress
-
-| Field | Required | Description |
-|---|---|---|
-| Street | **Yes** (if ShippingAddress sent) | Street and house details. |
-| City | **Yes** (if ShippingAddress sent) | City. |
-| RecipientName | No | Name the courier delivers to (order delivery name). |
-| RecipientPhone | No | Recipient phone, saved with the address. |
-| BuildingNumber | No | Building number. |
-| District | No | District / area. |
-| State | No | Governorate code; must exist in D365 for the country. Leave empty if unsure. |
-| ZipCode | No | Postal code. |
-| CountryRegionId | No | Default `EGY`. |
-| Description | No | Address label, for example `Home`, `Work`. |
-
-The address is saved on the D365 customer (reused if the same address was sent before) and set as the order's delivery address. It does not change the customer's default address.
-
-#### Lines
+### Shipping address
 
 | Field | Required | Description |
-|---|---|---|
-| ItemId | **Yes** | D365 item number (SKU mapping agreed with Etisal). |
-| Quantity | **Yes** | Quantity in the item's sales unit. |
-| SalesPrice | **Yes** | Unit price **including VAT** (14%), in EGP. |
-| LineDiscount | No | Discount **per unit**, including VAT. |
-| SerialNumbers | No | Do not send: D365 assigns serial numbers in the warehouse and returns them in the "order picked" notification. |
+| --- | --- | --- |
+| Street | Yes | Street and house details |
+| City | Yes | City |
+| RecipientName | No | Name the courier delivers to |
+| RecipientPhone | No | Recipient phone |
+| BuildingNumber, District, ZipCode | No | Address details |
+| State | No | Governorate code; must exist in D365, so leave it out if unsure |
+| CountryRegionId | No | Default `EGY` |
+| Description | No | Address label, for example `Home` |
 
-#### Payment (optional)
+Street and City are required only when `ShippingAddress` is sent. The customer's default address does not change.
 
-Send when the customer has already paid in Magento (card, wallet, …). D365 records a customer payment against the order.
+### Lines
 
 | Field | Required | Description |
-|---|---|---|
-| PaymentMethod | **Yes** (if Payment sent) | Magento payment method code, exactly as Magento names it (for example `checkmo`, `cashondelivery`, `paymob_card`). Etisal maps each code to a D365 journal and bank account. **Send Etisal the list of codes** you will use. UAT demo code: `CASH`. An unmapped code fails the order. |
-| Amount | **Yes** (if Payment sent) | Amount paid, EGP. |
-| PaymentReference | No | Gateway transaction ID. |
-| PaymentDate | No | `yyyy-MM-dd`, default today. |
-| CurrencyCode | No | Default `EGP`. |
-| JournalName, OffsetBankAccount, Post | No | Do not send; controlled by the D365 mapping. |
+| --- | --- | --- |
+| ItemId | Yes | D365 item number |
+| Quantity | Yes | Greater than zero, in the item's sales unit |
+| SalesPrice | Yes | Unit price in EGP, **including 14% VAT** |
+| LineDiscount | No | Discount **per unit**, including VAT |
+| SerialNumbers | No | Do not send; D365 returns them in the order picked notification |
 
-For cash on delivery, either leave `Payment` out or agree a COD code with Etisal.
+### Payment
 
-#### Duplicate orders (idempotency)
+| Field | Required | Description |
+| --- | --- | --- |
+| PaymentMethod | Yes | Magento payment method code, for example `paymob_card`. Etisal maps each code, and an unmapped code fails the order. UAT demo code: `CASH`. |
+| Amount | Yes | Amount paid, greater than zero |
+| PaymentReference | No | Gateway transaction ID |
+| PaymentDate | No | `yyyy-MM-dd`, default today |
+| CurrencyCode | No | Default `EGP` |
+| JournalName, OffsetBankAccount, Post | No | Do not send; set by Etisal's mapping |
 
-- If an order with the same `MagentoOrderNumber` already exists in the company, D365 does **not** create a new one. It returns the existing order with `Success = true`, `Status = Existing`, `IsDuplicate = true` and its `SalesId`. **Magento must treat this as success.**
-- The same applies to a repeated `RequestId`.
-- If a second call arrives while the first one with the same number is still running (within 2 minutes), it gets `Status = Error` asking to retry. Retry after a short wait; the retry returns `Existing`.
-- Without `MagentoOrderNumber` or `RequestId` there is no duplicate guard. Always send `MagentoOrderNumber`.
+For cash on delivery, leave `Payment` out or agree a code with Etisal.
 
-This makes it safe to retry after a timeout or a 5xx.
+### Duplicate orders
+
+- If the `MagentoOrderNumber` already exists, D365 returns that order with `Status = Existing` and its `SalesId`. Treat this as success.
+- If the first call is still running, the second one returns `Error` and asks to retry. Wait a little and retry; it then returns `Existing`.
 
 ### Response
+
+Values are examples, and the second line is left out.
 
 ```json
 {
@@ -352,7 +320,7 @@ This makes it safe to retry after a timeout or a 5xx.
   "CurrencyCode": "EGP",
   "SalesStatus": "Backorder",
   "DocumentStatus": "None",
-  "DeliveryDate": "2026-12-15",
+  "DeliveryDate": "2026-12-20",
   "Site": "Etisal",
   "Warehouse": "E-Commerce",
   "StoreCode": "E-Comm",
@@ -371,70 +339,66 @@ This makes it safe to retry after a timeout or a 5xx.
   "LineCount": 2,
   "Lines": [
     {
-      "LineNum": 1.0, "ItemId": "5301AMUX", "ProductName": "Pad X9a 11.5 inch LTE 8GB+128GB Gray",
-      "Quantity": 2.0, "Unit": "Pcs", "SalesPrice": 150.0, "LineDiscount": 0.0, "LineAmount": 300.0,
-      "Site": "Etisal", "Warehouse": "E-Commerce", "Location": "E-Commerce",
-      "SerialNumbers": [], "InventTransId": "ERC-008265",
+      "LineNum": 1.0,
+      "ItemId": "5301AMUX",
+      "ProductName": "Pad X9a 11.5 inch LTE 8GB+128GB Gray",
+      "Quantity": 2.0,
+      "Unit": "Pcs",
+      "SalesPrice": 150.0,
+      "LineDiscount": 0.0,
+      "LineAmount": 300.0,
+      "Site": "Etisal",
+      "Warehouse": "E-Commerce",
+      "Location": "E-Commerce",
+      "SerialNumbers": [],
+      "InventTransId": "ERC-008265",
       "FinancialDimensions": "Category=Mobile; Channel=E Commerce; Brand=Honor; Branch=E Commerce; Customer=B2C-86136"
     }
   ],
   "Invoice": null,
   "Payment": {
-    "JournalNum": "ERC-000090", "JournalName": "CPHO", "Voucher": "CP-000005", "PaymentDate": "2026-12-13",
-    "Amount": 540.0, "CurrencyCode": "EGP", "BankAccount": "MISR-POS", "MethodOfPayment": "",
-    "PaymentReference": "PAY-889911", "Posted": false, "Settled": false
+    "JournalNum": "ERC-000090",
+    "JournalName": "CPHO",
+    "Voucher": "CP-000005",
+    "PaymentDate": "2026-12-16",
+    "Amount": 540.0,
+    "CurrencyCode": "EGP",
+    "BankAccount": "MISR-POS",
+    "MethodOfPayment": "",
+    "PaymentReference": "PAY-889911",
+    "Posted": false,
+    "Settled": false
   }
 }
 ```
 
-(Values are illustrative; the second line is left out.)
-
 | Field | Description |
-|---|---|
-| Success, Status, Message | `Created`, `Existing` (duplicate) or `Error`. |
-| IsDuplicate | `true` when the order already existed for this `MagentoOrderNumber`/`RequestId`. |
-| **SalesId** | **D365 sales order number. Store it in Magento.** |
-| MagentoOrderNumber, RequestId | Echoed back. |
-| SalesStatus, DocumentStatus | `Backorder` / `None` for a new open order. |
-| CourierCode, DeliveryName, DeliveryAddress | As saved on the order. |
-| LinesAmount, DiscountAmount, TaxAmount, OrderTotal | Totals; `TaxAmount` is the VAT included in the prices. |
-| PricesIncludeTax | `true`: prices include VAT. |
-| Lines[] | One per line. `InventTransId` is the unique D365 line ID and is repeated in the "order picked" notification. |
-| Invoice | `null` for open orders. |
-| Payment | `null` when no payment was sent; otherwise the D365 payment journal. |
+| --- | --- |
+| **SalesId** | D365 sales order number. **Save it in Magento.** |
+| IsDuplicate | `true` when the order already existed |
+| SalesStatus, DocumentStatus | `Backorder` and `None` for a new order |
+| LinesAmount, DiscountAmount, TaxAmount, OrderTotal | Order totals; `TaxAmount` is the VAT included in the prices |
+| Lines | One entry per line; `InventTransId` is the D365 line ID and returns in the order picked notification |
+| Invoice | `null` for a new order |
+| Payment | `null` when no payment was sent |
 
-Error example (nothing saved):
+Common errors: unknown customer, item or `StoreCode`; unknown or inactive `CourierCode`; unmapped `PaymentMethod`; missing `Street` or `City`.
 
-```json
-{ "Success": false, "Status": "Error", "SalesId": "", "Lines": [], "Invoice": null, "Payment": null,
-  "Message": "Customer NO-SUCH does not exist in company erc." }
-```
+## 6. Notification 3: Order picked
 
-Typical business errors: unknown customer, unknown item, unknown `StoreCode`, unknown or inactive `CourierCode`, unmapped `PaymentMethod`, missing `Street`/`City` in `ShippingAddress`.
+**Magento builds this endpoint and D365 calls it.** D365 sends the notification when the warehouse posts the packing slip of an order that has a `MagentoOrderNumber`. Magento can then hand the shipment to the courier.
 
----
+Orders currently ship complete on one packing slip, so expect one notification per order with `partial = false`. If an order ever ships in parts, each packing slip sends its own notification.
 
-## 6. Notification 3: "Order picked" (D365 → Magento)
+### Endpoint requirements
 
-> **Magento builds this endpoint.** D365 calls it. *Next UAT deployment*; D365 sending is switched on once Magento provides the URL and credentials.
+- Accept `POST` with `Content-Type: application/json`.
+- Use one of these authentication methods: a fixed bearer token, basic authentication, or a Magento admin token that D365 requests first from Magento's token URL.
+- Return any 2xx code, but only after the notification is safely stored.
+- Accept repeats. When the same `magentoOrderNumber` and `packingSlipId` arrive again, return 2xx and do not process them twice.
+- Ignore unknown fields, because courier and address fields will be added later.
 
-### When it is sent
-
-D365 sends one notification each time a **packing slip is posted** for an order created through API 2 (an order with a `MagentoOrderNumber`). If an order ships in parts, each packing slip gets its own notification with `partial: true`; the last one has `partial: false`.
-
-On receipt, Magento can mark the order as picked/ready and hand the shipment to the courier.
-
-### Transport
-
-- `POST {Magento URL}`, `Content-Type: application/json`.
-- Authentication, one of (Magento chooses):
-  - Bearer token (fixed integration token), or
-  - Basic (user/password), or
-  - Magento admin token: D365 first calls Magento's token URL with a user and password, then sends the token as Bearer.
-- Respond with any **2xx** to confirm receipt. A short JSON body such as `{"success": true}` is appreciated (D365 stores it in its log).
-- **Retries:** any non-2xx response, a timeout or no connection makes D365 try again: first after 10 minutes, then the wait doubles each time (up to one day), for at most 5 attempts. Both values can be changed if Magento prefers others.
-- **Idempotency:** the same notification can arrive more than once. Treat a repeat of `magentoOrderNumber` + `packingSlipId` as success (return 2xx) without processing it twice.
-- Do not return 2xx before the notification is safely stored on the Magento side.
+If D365 gets another code, a timeout or no connection, it retries after 10 minutes. The wait then doubles each time, for at most 5 attempts. Etisal can change both values.
 
 ### Payload
 
@@ -443,12 +407,12 @@ On receipt, Magento can mark the order as picked/ready and hand the shipment to 
   "magentoOrderNumber": "100001234",
   "salesOrderId": "SO-000070",
   "event": "picked",
-  "pickedDateTime": "2026-12-13T08:10:00Z",
+  "pickedDateTime": "2026-12-16T08:10:00Z",
   "company": "erc",
   "site": "Etisal",
   "warehouse": "E-Commerce",
   "packingSlipId": "ERC-000007",
-  "deliveryDate": "2026-12-13",
+  "deliveryDate": "2026-12-16",
   "partial": false,
   "lines": [
     {
@@ -466,55 +430,38 @@ On receipt, Magento can mark the order as picked/ready and hand the shipment to 
 ```
 
 | Field | Type | Meaning |
-|---|---|---|
-| magentoOrderNumber | string | The `MagentoOrderNumber` sent in API 2 |
-| salesOrderId | string | D365 sales order (`SalesId` from API 2) |
+| --- | --- | --- |
+| magentoOrderNumber | string | The `MagentoOrderNumber` from API 2 |
+| salesOrderId | string | The `SalesId` from API 2 |
 | event | string | Always `picked` |
-| pickedDateTime | string | When the packing slip was posted, UTC ISO 8601 |
-| company, site, warehouse | string | Where it was picked |
-| packingSlipId | string | D365 packing slip number, unique per notification |
+| pickedDateTime | string | When the packing slip was posted, UTC |
+| company, site, warehouse | string | Where the order was picked |
+| **packingSlipId** | string | D365 packing slip number. **Save it; API 4 needs it.** |
 | deliveryDate | string | Packing slip date, `yyyy-MM-dd` |
-| partial | boolean | `true` if quantities on the order still wait to be delivered |
-| lines[].lineNumber | number | Line number on the order |
-| lines[].inventTransId | string | Unique D365 line ID (same as in the API 2 response) |
-| lines[].itemId, productName, unit | string | The item |
-| lines[].orderedQuantity | number | Quantity on the order line |
-| lines[].pickedQuantity | number | Quantity on **this** packing slip |
-| lines[].serialNumbers | string[] | Serial numbers shipped; empty for non-serial items |
+| partial | boolean | `true` when the order still has quantities to ship |
+| lines.lineNumber | number | Line number on the order |
+| lines.inventTransId | string | D365 line ID, as in the API 2 response |
+| lines.itemId, productName, unit | string | The item |
+| lines.orderedQuantity | number | Quantity on the order line |
+| lines.pickedQuantity | number | Quantity on this packing slip |
+| lines.serialNumbers | string array | Serial numbers shipped; empty for items without serial numbers |
 
-Courier and delivery-address fields will be added to the payload in a later version. Magento should ignore unknown fields so that additions do not break the endpoint.
+## 7. API 4: Send the courier result
 
-### Still needed from the Magento team
-
-1. Endpoint URL for UAT (later production).
-2. Authentication method and UAT credentials (sent securely).
-3. Confirmation that the retry schedule (10 min, doubling, 5 attempts) is acceptable.
-4. Expected response body, if Magento wants D365 to check more than the HTTP status.
-
-The Postman collection contains a sample of this call (folder **3**) so you can test your endpoint with the exact payload.
-
----
-
-## 7. API 4: Shipment status (courier result)
-
-> *Next UAT deployment.* Not callable in UAT yet.
-
-```
+```http
 POST {D365 URL}/api/services/ETISSalesOrderServices/ETISShipmentStatusService/updateShipmentStatus
 ```
 
-Call it once per packing slip, when the courier reports the **final** result. Do not call it for intermediate statuses (out for delivery, second attempt, …).
+Call it once per packing slip, when the courier reports the **final** result. Do not send intermediate statuses such as out for delivery or a second attempt.
 
 | Status sent | What D365 does |
-|---|---|
-| `Delivered` | Invoices the packing slip. The response contains the invoice number. |
-| `NotDelivered` | Cancels the packing slip, so the items are back in stock, cancels the sales order and saves the reason on it. |
+| --- | --- |
+| `Delivered` | Invoices the packing slip and returns the invoice number |
+| `NotDelivered` | Cancels the packing slip, returns the items to stock, cancels the sales order and saves the reason on it |
 
-The call is processed immediately: the response tells whether the invoice or cancellation is posted. If anything fails, nothing is saved.
+D365 processes the call immediately, so the response confirms that the invoice or cancellation is posted. If anything fails, nothing is saved.
 
-### Request
-
-Delivered:
+### Request when delivered
 
 ```json
 {
@@ -523,12 +470,12 @@ Delivered:
     "MagentoOrderNumber": "100001234",
     "PackingSlipId": "ERC-000007",
     "Status": "Delivered",
-    "StatusDateTime": "2026-12-15T14:05:00+02:00"
+    "StatusDateTime": "2026-12-18T14:05:00+02:00"
   }
 }
 ```
 
-Not delivered:
+### Request when not delivered
 
 ```json
 {
@@ -537,7 +484,7 @@ Not delivered:
     "MagentoOrderNumber": "100001234",
     "PackingSlipId": "ERC-000007",
     "Status": "NotDelivered",
-    "StatusDateTime": "2026-12-15T14:05:00+02:00",
+    "StatusDateTime": "2026-12-18T14:05:00+02:00",
     "ReasonCode": "REFUSED",
     "ReasonText": "Customer changed their mind"
   }
@@ -545,16 +492,18 @@ Not delivered:
 ```
 
 | Field | Required | Description |
-|---|---|---|
-| MagentoOrderNumber | **Yes** | The number sent in API 2. |
-| PackingSlipId | Recommended | `packingSlipId` from the "order picked" notification. Can only be left out when the order has one packing slip waiting for a result. |
-| Status | **Yes** | `Delivered` or `NotDelivered`. |
-| ReasonCode | For `NotDelivered`: code, text or both | Code from the list agreed with Etisal. An unknown code fails the call. Demo codes: `REFUSED`, `NO_ANSWER`, `WRONG_ADDRESS`, `CUSTOMER_CANCELLED`, `DAMAGED`. |
-| ReasonText | See ReasonCode | Free text from the courier, at most 255 characters. |
-| StatusDateTime | No | When the courier reported the result, ISO 8601. Without an offset it is read as UTC. Default: now. The invoice and the cancellation are always dated the day of the call. |
-| Company | No | Default `erc`. |
-| SalesId | No | D365 order number, as an extra check. |
-| RequestId, CorrelationId | No | Trace references, stored in the log only. |
+| --- | --- | --- |
+| MagentoOrderNumber | Yes | The number sent in API 2 |
+| PackingSlipId | Recommended | `packingSlipId` from the order picked notification |
+| Status | Yes | `Delivered` or `NotDelivered` |
+| ReasonCode | With `NotDelivered` | Code from the list agreed with Etisal; an unknown code fails the call. Send the code, the text or both. |
+| ReasonText | With `NotDelivered` | Free text from the courier, at most 255 characters |
+| StatusDateTime | No | When the courier reported the result, ISO 8601. Without an offset it is read as UTC. Default: now. |
+| Company | No | Default `erc` |
+| SalesId | No | D365 order number, as an extra check |
+| RequestId, CorrelationId | No | Trace references, stored in the log only |
+
+The reason codes are not final. Test with these demo codes: `REFUSED`, `NO_ANSWER`, `WRONG_ADDRESS`, `CUSTOMER_CANCELLED`, `DAMAGED`. Keep the codes configurable in Magento.
 
 ### Response
 
@@ -573,91 +522,88 @@ Not delivered:
   "SalesStatus": "Invoiced",
   "ReasonCode": "",
   "ReasonText": "",
-  "Invoice": { "InvoiceId": "ERC-000042", "InvoiceDate": "2026-12-15", "InvoiceAmount": 1000.0, "TaxAmount": 122.81, "Voucher": "ERC-10000041" }
+  "Invoice": {
+    "InvoiceId": "ERC-000042",
+    "InvoiceDate": "2026-12-18",
+    "InvoiceAmount": 540.0,
+    "TaxAmount": 66.32,
+    "Voucher": "ERC-10000041"
+  }
 }
 ```
 
 | Field | Description |
-|---|---|
-| Status | `Invoiced`, `Cancelled`, `Existing` (repeat) or `Error`. |
-| SalesStatus | Order status afterwards: `Invoiced`, `Canceled`, or `Backorder` / `Delivered` when the order has other open quantities. |
-| Invoice | The invoice for `Delivered`; `null` otherwise. |
+| --- | --- |
+| Status | `Invoiced`, `Cancelled`, `Existing` or `Error` |
+| SalesStatus | Order status after the call: `Invoiced` when delivered, `Canceled` when not delivered |
+| Invoice | Invoice details when delivered, otherwise `null` |
 
 ### Rules
 
-- **Repeats are safe.** The same result for the same packing slip answers `Success = true`, `Status = Existing`.
-- **The first result is final.** A packing slip already invoiced cannot become `NotDelivered`, and a cancelled one cannot become `Delivered`; both answer `Error`. Etisal handles these by hand.
-- **Orders shipped in parts:** send one result per packing slip. `NotDelivered` cancels only the quantities of that packing slip; the rest of the order stays as it is.
-- One result covers the whole packing slip. A customer who accepts only some of the items cannot be reported with this API: contact Etisal.
-- Refunds of orders already paid are not made by this call.
+- **The first result is final.** An invoiced packing slip cannot become `NotDelivered`, and a cancelled one cannot become `Delivered`. Both return `Error`, and Etisal handles these cases by hand.
+- **One result covers the whole packing slip.** If a customer accepts only some of the items, contact Etisal.
+- **Refunds are separate.** This call does not refund an order that was already paid.
 
-Typical business errors: unknown order, no posted packing slip yet, several packing slips waiting and no `PackingSlipId`, missing reason, unknown `ReasonCode`, unknown `Status`.
+Common errors: unknown order, no posted packing slip yet, missing reason, unknown `ReasonCode`, unknown `Status`.
 
----
+## 8. Test with Postman
 
-## 8. Recommended Magento flow
+Two files come with this guide: a Postman collection with every request, and a Postman environment without secrets.
 
-1. **Customer** (registration or checkout): call API 1 with `Phone`, `Name` and `MagentoCustomerId`. Save `CustomerAccount`.
-2. **Order** (after the order is placed/paid): call API 2 with `CustomerAccount`, `MagentoOrderNumber`, `StoreCode`, lines, optional courier, shipping address and payment. Save `SalesId`.
-   - `Created` or `Existing` → success.
-   - `Error` → keep the order in a retry/alert queue and log `Message`; do not resend unchanged.
-   - 401 → new token, retry once. 429/5xx/timeout → retry with backoff (safe thanks to `MagentoOrderNumber`).
-3. **Picked**: accept D365's notification, match it by `magentoOrderNumber`, update the order, create the shipment with the courier, return 2xx. Save `packingSlipId`.
-4. **Courier result**: when the courier reports the final result, call API 4 with `MagentoOrderNumber`, `PackingSlipId` and `Status` (plus the reason when not delivered). `Invoiced`, `Cancelled` and `Existing` are success; handle `Error` and technical errors as in step 2.
+1. Import both files and select the environment **Etisal D365 UAT - Magento Integration**.
+2. Fill `tenant_id`, `client_id` and `client_secret` from Etisal.
+3. For folder 3, fill `magento_picked_url` and `magento_auth_token` with your own endpoint. The samples use a bearer token, so change the authorization if your endpoint uses another method.
+4. Send the requests one at a time, in order. The token is fetched automatically.
 
----
+Never share an exported environment that contains secrets.
 
-## 9. Data to agree before go-live
+| Request | Expected result | Works in UAT now |
+| --- | --- | --- |
+| 0. Get access token | HTTP 200 | Yes |
+| 1.1 Create customer | `Created` | Yes |
+| 1.2 Find the same customer, +20 format | `Found`, same account | Yes |
+| 1.3 Create customer with MagentoCustomerId | `Created` | Next deployment |
+| 1.4 Repeat 1.3 | `Existing`, same account | Next deployment |
+| 1.5 Missing phone | `Error` | Yes |
+| 2.1 Create a full order | `Created` with `SalesId` | Next deployment |
+| 2.2 Repeat 2.1 | `Existing`, same `SalesId` | Next deployment |
+| 2.3 Create a minimal order | `Created` | Next deployment |
+| 2.4 Unknown courier | `Error` | Next deployment |
+| 2.5 Unknown customer | `Error` | Next deployment |
+| 2.6 Shipping address without city | `Error` | Next deployment |
+| 2.7 No token | HTTP 401 | Yes |
+| 3.1 Order picked | 2xx from your endpoint | When your endpoint is ready |
+| 3.2 Repeat 3.1 | 2xx, not processed twice | When your endpoint is ready |
+| 3.3 Order picked, partial shipment | 2xx | When your endpoint is ready |
+| 4.1 Delivered | `Invoiced` with the invoice number | Next deployment |
+| 4.2 Repeat 4.1 | `Existing`, same invoice | Next deployment |
+| 4.3 Not delivered | `Cancelled` | Next deployment |
+| 4.4 Not delivered without a reason | `Error` | Next deployment |
 
-| Item | Owner | Notes |
-|---|---|---|
-| Magento store → D365 `StoreCode` | Etisal | UAT: `E-Comm` |
-| SKU → D365 `ItemId` | Both | Magento SKU should equal D365 item number where possible |
-| Payment method codes | Magento sends list, Etisal maps | Unmapped codes fail the order |
-| Courier codes | Both | Must match D365 courier setup |
-| Non-delivery reason codes | Both | Must match D365 non-delivery reasons setup |
-| Prices | Magento | Unit prices including 14% VAT |
-| "Order picked" URL + auth | Magento | See section 6 |
-| Production URL and credentials | Etisal | Before go-live |
+Requests 1.1, 1.3, 2.1 and 2.3 create real UAT records, so do not run them in a loop.
 
----
+Folder 4 needs two orders whose packing slips Etisal has posted, because 4.1 and 4.3 cannot be undone. Fill these environment variables first:
 
-## 10. Postman
+| Requests | Variables |
+| --- | --- |
+| 4.1, 4.2 | `magento_order_number_delivered`, `packing_slip_id_delivered` |
+| 4.3, 4.4 | `magento_order_number_returned`, `packing_slip_id_returned` |
 
-1. Import `Etisal D365 UAT - Magento Integration.postman_collection.json` and `Etisal D365 UAT - Magento Integration.postman_environment.json`.
-2. Select the environment **Etisal D365 UAT - Magento Integration**.
-3. Fill `tenant_id`, `client_id`, `client_secret` (from Etisal). For folder 3, fill `magento_picked_url` and `magento_auth_token` with your own endpoint. Keep secrets as secret values and never share an exported environment that contains them.
-4. Send requests one at a time in order. A token is fetched automatically.
+Send 4.4 before 4.3, while the second order is still open.
 
-| Folder / request | Expected |
-|---|---|
-| 0. Get access token | HTTP 200 |
-| 1.1 Create customer (new random phone) | `Created` (creates a real UAT customer) |
-| 1.2 Same phone in +20 format | `Found`, same account |
-| 1.3 Create customer with MagentoCustomerId | `Created` *(next deployment)* |
-| 1.4 Repeat the same MagentoCustomerId | `Existing`, `IsDuplicate = true`, same account *(next deployment)* |
-| 1.5 Error: missing phone | `Error` |
-| 2.1 Create order: full (courier, address, payment) | `Created`, SalesId *(next deployment)* |
-| 2.2 Repeat the same MagentoOrderNumber | `Existing`, `IsDuplicate = true`, same SalesId |
-| 2.3 Create order: minimal | `Created` |
-| 2.4 Error: unknown courier | `Error` |
-| 2.5 Error: unknown customer | `Error` |
-| 2.6 Error: shipping address without city | `Error` |
-| 2.7 Error: no token | HTTP 401 |
-| 3.1 Order picked (sample to Magento endpoint) | 2xx from **your** endpoint |
-| 3.2 Order picked: repeat (retry) | 2xx, not processed twice |
-| 3.3 Order picked: partial shipment | 2xx |
-| 4.1 Delivered | `Invoiced` with the invoice number *(next deployment)* |
-| 4.2 Repeat 4.1 | `Existing`, same invoice |
-| 4.3 Not delivered | `Cancelled` |
-| 4.4 Error: not delivered without a reason | `Error` |
+## 9. What we need from the Magento team
 
-Folder 2 creates real UAT orders: do not run it repeatedly as a loop.
+- [ ] URL of the order picked endpoint for UAT, and later for production
+- [ ] Authentication method of that endpoint, with UAT credentials sent over a secure channel
+- [ ] Confirmation of the retry schedule: 10 minutes, doubling, 5 attempts
+- [ ] List of Magento payment method codes
+- [ ] List of courier codes used in Magento
+- [ ] List of non-delivery reasons the courier reports
+- [ ] Confirmation that Magento SKUs equal the D365 item numbers, or a mapping list
+- [ ] Confirmation that prices are sent per unit and include 14% VAT
 
-Folder 4 needs an order whose packing slip Etisal has posted. Set `magento_order_number` and `packing_slip_id` (for 4.1) or `magento_order_number_returned` and `packing_slip_id_returned` (for 4.3) in the environment. 4.1 and 4.3 post for real and cannot be undone, so use two different orders.
+Etisal provides the UAT credentials, the store codes, the posted packing slips for testing, and the production URL and credentials before go-live.
 
----
+## 10. Support
 
-## 11. Support
-
-Contact the Etisal D365 team for credentials, access problems or unexpected errors. Include the request time (UTC), the `MagentoOrderNumber` or phone, and the full response body.
+Contact the Etisal D365 team for credentials, access problems or unexpected errors. Include the request time in UTC, the `MagentoOrderNumber` or phone, and the full response body.
