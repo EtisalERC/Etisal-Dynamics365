@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxFormExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>InventItemGroup.ETIS_Customizations</Name>
+	<ControlModifications />
+	<Controls>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISEtaCodeIdExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>InventItemGroup_ETISEtaCodeId</Name>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISEtaCodeId</DataField>
+				<DataSource>InventItemGroup</DataSource>
+			</FormControl>
+			<Parent>DetailsHeader</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>InventItemGroup_GroupName</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISEtaCodeNameExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>InventItemGroup_ETISEtaCodeName</Name>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataMethod>ETISInventItemGroup_Extension::etisEtaCodeName</DataMethod>
+				<DataSource>InventItemGroup</DataSource>
+			</FormControl>
+			<Parent>DetailsHeader</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>InventItemGroup_ETISEtaCodeId</PreviousSibling>
+		</AxFormExtensionControl>
+	</Controls>
+	<DataSourceModifications />
+	<DataSourceReferences />
+	<DataSources />
+	<Parts />
+	<PropertyModifications />
+</AxFormExtension>

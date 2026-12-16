@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISEtaCodeTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests of the ETA item codes and their assignment to item groups; everything is rolled back.
+/// </summary>
+[SysTestTarget(tableStr(ETISEtaCode), UtilElementType::Table),
+ SysTestTransaction(TestTransactionMode::AutoRollback),
+ SysTestCaseDataDependency('erc')]
+public class ETISEtaCodeTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>createCode</Name>
+				<Source><![CDATA[
+    private ETISEtaCode createCode(ETISEtaCodeId _codeId)
+    {
+        ETISEtaCode etaCode;
+
+        ttsbegin;
+        etaCode.CodeId      = _codeId;
+        etaCode.NameArabic  = 'اختبار';
+        etaCode.NameEnglish = 'Test';
+        etaCode.insert();
+        ttscommit;
+
+        return etaCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testAssignToItemGroup</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testAssignToItemGroup()
+    {
+        ETISEtaCode     etaCode = this.createCode('TEST-ETA-1');
+        InventItemGroup itemGroup;
+
+        ttsbegin;
+        select firstonly forupdate itemGroup;
+        this.assertTrue(itemGroup.RecId != 0, 'An item group exists');
+
+        itemGroup.ETISEtaCodeId = 'TEST-ETA-UNKNOWN';
+        this.assertFalse(itemGroup.validateField(fieldNum(InventItemGroup, ETISEtaCodeId)), 'Unknown code is refused');
+
+        itemGroup.ETISEtaCodeId = etaCode.CodeId;
+        this.assertTrue(itemGroup.validateField(fieldNum(InventItemGroup, ETISEtaCodeId)), 'Existing code is accepted');
+        itemGroup.update();
+        ttscommit;
+
+        this.assertEquals(etaCode.CodeId, InventItemGroup::find(itemGroup.ItemGroupId).ETISEtaCodeId, 'Saved');
+        this.assertEquals('Test', ETISInventItemGroup_Extension::etisEtaCodeName(itemGroup), 'Name shown on the item group');
+        this.assertFalse(etaCode.validateDelete(), 'A code in use cannot be deleted');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testRequiredFields</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testRequiredFields()
+    {
+        ETISEtaCode etaCode;
+
+        etaCode.CodeId = 'TEST-ETA-2';
+        this.assertFalse(etaCode.validateWrite(), 'Names are required');
+        etaCode.NameArabic  = 'اختبار';
+        etaCode.NameEnglish = 'Test';
+        this.assertTrue(etaCode.validateWrite(), 'Complete code');
+        this.assertEquals(ETISEtaItemType::EGS, etaCode.CodeType, 'EGS is the default');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testUnique</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testUnique()
+    {
+        DictIndex dictIndex = new DictIndex(tableNum(ETISEtaCode), indexNum(ETISEtaCode, CodeIdx));
+
+        this.assertFalse(dictIndex.allowDuplicates(), 'The code is unique');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testFormsOpen</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testFormsOpen()
+    {
+        FormRun formRun;
+
+        formRun = classFactory.formRunClass(new Args(formStr(ETISEtaCode)));
+        formRun.init();
+        formRun.run();
+        this.assertNotNull(formRun.design().controlName(formControlStr(ETISEtaCode, Grid_CodeId)), 'Code column');
+        formRun.close();
+
+        formRun = classFactory.formRunClass(new Args(formStr(InventItemGroup)));
+        formRun.init();
+        formRun.run();
+        this.assertNotNull(formRun.design().controlName('InventItemGroup_ETISEtaCodeId'), 'ETA item code on the item group');
+        this.assertNotNull(formRun.design().controlName('InventItemGroup_ETISEtaCodeName'), 'ETA code name on the item group');
+        formRun.close();
+
+        this.assertNotNull(new MenuFunction(menuItemDisplayStr(ETISEtaCode), MenuItemType::Display), 'Menu item');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISInventItemGroup_Extension</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Display methods of the item group for the Egyptian Tax Authority codes.
+/// </summary>
+public static class ETISInventItemGroup_Extension
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>etisEtaCodeName</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The English name of the ETA tax code of the item group.
+    /// </summary>
+    [SysClientCacheDataMethod(true)]
+    public static display ETISEtaCodeName etisEtaCodeName(InventItemGroup _this)
+    {
+        return ETISEtaCode::find(_this.ETISEtaCodeId).NameEnglish;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

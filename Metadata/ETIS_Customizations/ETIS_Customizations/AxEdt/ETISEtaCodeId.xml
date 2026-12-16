@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEdt xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns=""
+	i:type="AxEdtString">
+	<Name>ETISEtaCodeId</Name>
+	<HelpText>@ETISTax:ETISEtaCodeIdHelp</HelpText>
+	<Label>@ETISTax:ETISEtaCodeId</Label>
+	<ReferenceTable>ETISEtaCode</ReferenceTable>
+	<ArrayElements />
+	<Relations />
+	<TableReferences>
+		<AxEdtTableReference>
+			<RelatedField>CodeId</RelatedField>
+			<Table>ETISEtaCode</Table>
+		</AxEdtTableReference>
+	</TableReferences>
+	<StringSize>100</StringSize>
+</AxEdt>

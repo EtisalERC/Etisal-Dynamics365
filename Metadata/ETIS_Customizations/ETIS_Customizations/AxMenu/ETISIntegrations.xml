@@ -98,6 +98,11 @@
 						</AxMenuElement>
 						<AxMenuElement xmlns=""
 							i:type="AxMenuElementMenuItem">
+							<Name>ETISEtaCode</Name>
+							<MenuItemName>ETISEtaCode</MenuItemName>
+						</AxMenuElement>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
 							<Name>ETISTaxCodeMapping</Name>
 							<MenuItemName>ETISTaxCodeMapping</MenuItemName>
 						</AxMenuElement>

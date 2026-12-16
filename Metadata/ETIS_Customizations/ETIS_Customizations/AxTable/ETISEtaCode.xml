@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISEtaCode</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Item codes (EGS or GS1) registered at the Egyptian Tax Authority, per company; chosen on the item groups.
+/// </summary>
+public class ETISEtaCode extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds an ETA item code.
+    /// </summary>
+    /// <param name = "_codeId">The unique code.</param>
+    /// <param name = "_forUpdate">true to select the record for update.</param>
+    /// <returns>The ETA item code, or an empty buffer.</returns>
+    public static ETISEtaCode find(ETISEtaCodeId _codeId, boolean _forUpdate = false)
+    {
+        ETISEtaCode etaCode;
+
+        etaCode.selectForUpdate(_forUpdate);
+
+        if (_codeId)
+        {
+            select firstonly etaCode
+                where etaCode.CodeId == _codeId;
+        }
+
+        return etaCode;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISTax:ETISEtaCodeDev</DeveloperDocumentation>
+	<FormRef>ETISEtaCode</FormRef>
+	<Label>@ETISTax:ETISEtaCode</Label>
+	<TableGroup>Group</TableGroup>
+	<TitleField1>CodeId</TitleField1>
+	<TitleField2>NameEnglish</TitleField2>
+	<CacheLookup>Found</CacheLookup>
+	<ClusteredIndex>CodeIdx</ClusteredIndex>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>CodeIdx</PrimaryIndex>
+	<ReplacementKey>CodeIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>CodeType</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CodeId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>NameArabic</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>NameEnglish</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>CodeId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>NameEnglish</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>NameArabic</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CodeType</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>CodeId</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>CodeType</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<HelpText>@ETISTax:ETISEtaCodeTypeHelp</HelpText>
+			<Label>@ETISTax:ETISEtaCodeType</Label>
+			<EnumType>ETISEtaItemType</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CodeId</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISEtaCodeId</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>NameArabic</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISEtaCodeName</ExtendedDataType>
+			<Label>@ETISTax:ETISEtaCodeNameArabic</Label>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>NameEnglish</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISEtaCodeName</ExtendedDataType>
+			<Label>@ETISTax:ETISEtaCodeNameEnglish</Label>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>CodeIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>CodeId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

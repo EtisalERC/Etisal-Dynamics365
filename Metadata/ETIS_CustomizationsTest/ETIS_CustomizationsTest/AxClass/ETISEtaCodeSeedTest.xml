@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISEtaCodeSeedTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Seeds (commits) the 15 EGS codes registered at the Egyptian Tax Authority in company erc. Codes that already exist
+/// are left as they are. Run once per environment from the test console.
+/// </summary>
+[SysTestTarget(tableStr(ETISEtaCode), UtilElementType::Table),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISEtaCodeSeedTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>seed</Name>
+				<Source><![CDATA[
+    private void seed(str _suffix, ETISEtaCodeName _arabic, ETISEtaCodeName _english)
+    {
+        ETISEtaCodeId codeId  = 'EG-773934413-' + _suffix;
+        ETISEtaCode   etaCode = ETISEtaCode::find(codeId);
+
+        if (!etaCode.RecId)
+        {
+            etaCode.clear();
+            etaCode.CodeType    = ETISEtaItemType::EGS;
+            etaCode.CodeId      = codeId;
+            etaCode.NameArabic  = _arabic;
+            etaCode.NameEnglish = _english;
+            this.assertTrue(etaCode.validateWrite(), codeId);
+            etaCode.insert();
+        }
+
+        this.assertTrue(ETISEtaCode::find(codeId).RecId != 0, codeId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSeedCodes</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSeedCodes()
+    {
+        ttsbegin;
+        this.seed('1000', 'Televisions', 'Televisions');
+        this.seed('1700', 'Outdoor Heaters (Powered)', 'Outdoor Heaters (Powered)');
+        this.seed('1500', 'Clothes Washers', 'Clothes Washers');
+        this.seed('1600', 'Refrigerators', 'Refrigerators');
+        this.seed('1400', 'PlayStation', 'PlayStation');
+        this.seed('1100', 'Home Appliance', 'Home Appliance');
+        this.seed('1200', 'Air Conditioner', 'Air Conditioner');
+        this.seed('1300', 'Small Home Appliance', 'Small Home Appliance');
+        this.seed('700', 'خدمات اصلاح و صيانه', 'Maintenance Repair service');
+        this.seed('600', 'لاب توب كمبيوتر', 'labtop computer');
+        this.seed('300', 'قطع غيار الهاتف المحمول', 'mobile phone spare parts');
+        this.seed('400', 'تابلت', 'Tablet');
+        this.seed('500', 'شاشه كمبيوتر', 'computer monitor');
+        this.seed('200', 'اكسسوار هواتف محمولة', 'Mobile Accessories');
+        this.seed('100', 'هواتف محمولة', 'Mobile Phone');
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

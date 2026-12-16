@@ -701,6 +701,46 @@
       <Name>ETISTaxCustGroupMapping</Name>
       <Link>Tables\ETISTaxCustGroupMapping</Link>
     </Content>
+    <Content Include="AxEdt\ETISEtaCodeId">
+      <SubType>Content</SubType>
+      <Name>ETISEtaCodeId</Name>
+      <Link>Extended Data Types\ETISEtaCodeId</Link>
+    </Content>
+    <Content Include="AxEdt\ETISEtaCodeName">
+      <SubType>Content</SubType>
+      <Name>ETISEtaCodeName</Name>
+      <Link>Extended Data Types\ETISEtaCodeName</Link>
+    </Content>
+    <Content Include="AxTable\ETISEtaCode">
+      <SubType>Content</SubType>
+      <Name>ETISEtaCode</Name>
+      <Link>Tables\ETISEtaCode</Link>
+    </Content>
+    <Content Include="AxForm\ETISEtaCode">
+      <SubType>Content</SubType>
+      <Name>ETISEtaCode</Name>
+      <Link>Forms\ETISEtaCode</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISEtaCode">
+      <SubType>Content</SubType>
+      <Name>ETISEtaCode</Name>
+      <Link>Display Menu Items\ETISEtaCode</Link>
+    </Content>
+    <Content Include="AxTableExtension\InventItemGroup.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>InventItemGroup.ETIS_Customizations</Name>
+      <Link>Table Extensions\InventItemGroup.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxFormExtension\InventItemGroup.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>InventItemGroup.ETIS_Customizations</Name>
+      <Link>Form Extensions\InventItemGroup.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxClass\ETISInventItemGroup_Extension">
+      <SubType>Content</SubType>
+      <Name>ETISInventItemGroup_Extension</Name>
+      <Link>Classes\ETISInventItemGroup_Extension</Link>
+    </Content>
     <Content Include="AxTable\ETISTaxUnitMapping">
       <SubType>Content</SubType>
       <Name>ETISTaxUnitMapping</Name>
