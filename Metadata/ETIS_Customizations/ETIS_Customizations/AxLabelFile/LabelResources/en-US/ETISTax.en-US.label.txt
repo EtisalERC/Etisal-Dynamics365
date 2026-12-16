@@ -1,6 +1,6 @@
 ETISApiOperationTaxDocumentSubmit=Tax document submission (ETA)
 ETISEtaItemCode=ETA item code
-ETISEtaItemCodeHelp=The EGS or GS1 code of the item registered at the Egyptian Tax Authority. When empty, the item number is sent.
+ETISEtaItemCodeHelp=The EGS or GS1 code of the item registered at the Egyptian Tax Authority. When empty, the code of the item group is sent, or the item number when the group has no code.
 ETISEtaItemType=ETA item type
 ETISEtaItemTypeEGS=EGS
 ETISEtaItemTypeGS1=GS1

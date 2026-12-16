@@ -235,6 +235,56 @@ public class ETISTaxIntegrationTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>testItemCodeFallback</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Item code, then item group code (with its type), then item number.
+    /// </summary>
+    [SysTestMethod]
+    public void testItemCodeFallback()
+    {
+        CustInvoiceJour jour;
+        InventTable     inventTable;
+        InventItemGroup itemGroup;
+        ETISEtaCode     etaCode;
+
+        this.setupData();
+        jour = this.createInvoice('TEST-CODE-1', 1, B2CCustomer);
+
+        ttsbegin;
+        etaCode.CodeType    = ETISEtaItemType::GS1;
+        etaCode.CodeId      = 'TEST-GROUP-CODE';
+        etaCode.NameArabic  = 'Test';
+        etaCode.NameEnglish = 'Test';
+        etaCode.insert();
+
+        itemGroup = InventItemGroup::find(InventTable::find(ItemId).itemGroupId(), true);
+        this.assertTrue(itemGroup.RecId != 0, 'The test item has an item group');
+        itemGroup.ETISEtaCodeId = etaCode.CodeId;
+        itemGroup.update();
+        ttscommit;
+
+        this.assertTrue(strScan(this.buildFor(jour), '"internalCode":"6221234567890","isGs1":true', 1, 100000) > 0, 'The item code wins');
+
+        ttsbegin;
+        inventTable = InventTable::find(ItemId, true);
+        inventTable.ETISEtaItemCode = '';
+        inventTable.ETISEtaItemType = ETISEtaItemType::EGS;
+        inventTable.doUpdate();
+        ttscommit;
+        this.assertTrue(strScan(this.buildFor(jour), '"internalCode":"TEST-GROUP-CODE","isGs1":true', 1, 100000) > 0, 'The group code is next');
+
+        ttsbegin;
+        itemGroup = InventItemGroup::find(itemGroup.ItemGroupId, true);
+        itemGroup.ETISEtaCodeId = '';
+        itemGroup.update();
+        ttscommit;
+        this.assertTrue(strScan(this.buildFor(jour), strFmt('"internalCode":"%1","isGs1":false', ItemId), 1, 100000) > 0, 'The item number is last');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testCreditNote</Name>
 				<Source><![CDATA[
     [SysTestMethod]

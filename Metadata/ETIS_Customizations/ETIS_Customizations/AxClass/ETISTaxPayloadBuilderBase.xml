@@ -16,7 +16,7 @@
 /// order number; paymentTerms = terms of payment. Customer: id = customer account, type from the parameters,
 /// address from the invoice address (country as ISO 2-letter code), taxNumberId = VAT number, phone = primary phone.
 /// Lines: amount = unit price excluding VAT, quantity, discount = discount amount of the line, internalCode =
-/// ETA item code (or item number), isGs1, unit = mapped ETA unit code, taxes / subTaxes from the sales tax code
+/// ETA code of the item, else of its item group, else the item number (see lineItemCode), isGs1, unit = mapped ETA unit code, taxes / subTaxes from the sales tax code
 /// mapping, rates = tax percentage, valueDifference = 0.
 /// Every field of the sample is always written (empty string or 0 when unknown). E-invoices and credit notes
 /// leave out posSerialNumber, customer.nationalId and customer.phoneNumber (provider's e-invoice format).
@@ -409,7 +409,7 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
 				<Source><![CDATA[
     protected void writeLine(CustInvoiceTrans _trans)
     {
-        InventTable         inventTable = InventTable::find(_trans.ItemId);
+        container           itemCode    = this.lineItemCode(_trans);
         container           tax         = this.lineTax(_trans);
         real                taxRate     = conPeek(tax, 1);
         ETISEtaTaxType      taxType     = conPeek(tax, 2);
@@ -433,8 +433,8 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
         writer.writeNumber('amount', unitPrice);
         writer.writeString('description', _trans.Name ? _trans.Name : _trans.itemName());
         writer.writeNumber('discount', discount);
-        writer.writeString('internalCode', inventTable.ETISEtaItemCode ? inventTable.ETISEtaItemCode : _trans.ItemId);
-        writer.writeBoolean('isGs1', inventTable.ETISEtaItemType == ETISEtaItemType::GS1);
+        writer.writeString('internalCode', conPeek(itemCode, 1));
+        writer.writeBoolean('isGs1', conPeek(itemCode, 2) == ETISEtaItemType::GS1);
         writer.writeNumber('quantity', quantity);
         writer.writeString('rates', ETISTaxJsonWriter::formatNumber(taxRate, 2));
         writer.writeString('subTaxes', taxSubType);
@@ -442,6 +442,34 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
         writer.writeString('unit', ETISTaxUnitMapping::etaUnitType(_trans.SalesUnit));
         writer.writeNumber('valueDifference', 0);
         writer.endObject();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lineItemCode</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The item code sent for an invoice line: [code, ETISEtaItemType]. The ETA code of the item wins, then the ETA
+    /// code of its item group, then the item number.
+    /// </summary>
+    protected container lineItemCode(CustInvoiceTrans _trans)
+    {
+        InventTable inventTable = InventTable::find(_trans.ItemId);
+        ETISEtaCode etaCode;
+
+        if (inventTable.ETISEtaItemCode)
+        {
+            return [inventTable.ETISEtaItemCode, inventTable.ETISEtaItemType];
+        }
+
+        etaCode = ETISEtaCode::find(InventItemGroup::find(inventTable.itemGroupId()).ETISEtaCodeId);
+        if (etaCode.RecId)
+        {
+            return [etaCode.CodeId, etaCode.CodeType];
+        }
+
+        return [_trans.ItemId, inventTable.ETISEtaItemType];
     }
 
 ]]></Source>
