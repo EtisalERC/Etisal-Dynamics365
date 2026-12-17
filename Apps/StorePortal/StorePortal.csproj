@@ -1,0 +1,14 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- .NET 10 (LTS). To build with an older SDK for a quick check: dotnet build -p:PortalTargetFramework=net9.0 -->
+    <PortalTargetFramework Condition="'$(PortalTargetFramework)' == ''">net10.0</PortalTargetFramework>
+    <TargetFramework>$(PortalTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>StorePortal</RootNamespace>
+    <UserSecretsId>etisal-store-portal</UserSecretsId>
+  </PropertyGroup>
+
+</Project>
+

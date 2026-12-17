@@ -1,0 +1,46 @@
+@inject Microsoft.Extensions.Options.IOptions<PortalOptions> PortalSettings
+@{
+    var title = PortalSettings.Value.Title;
+    var signedIn = User.Identity?.IsAuthenticated == true;
+    var current = ViewContext.RouteData.Values["page"] as string ?? "";
+    string Active(string prefix) => current.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? "active" : "";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@(ViewData["Title"] is string t ? $"{t} - {title}" : title)</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" asp-page="/Index">@title</a>
+        @if (signedIn && !User.MustChangePassword())
+        {
+            <nav class="nav">
+                <a class="@(current == "/Index" ? "active" : "")" asp-page="/Index">My warehouses</a>
+                <a class="@Active("/Transfers/Index")" asp-page="/Transfers/Index" asp-route-direction="incoming">Incoming</a>
+                <a class="@Active("/Transfers/Index")" asp-page="/Transfers/Index" asp-route-direction="outgoing">Outgoing</a>
+                <a class="@Active("/Transfers/Create")" asp-page="/Transfers/Create">New transfer</a>
+                <a class="@Active("/Stock")" asp-page="/Stock/Index">Stock</a>
+            </nav>
+        }
+        @if (signedIn)
+        {
+            <div class="user">
+                <span>@User.DisplayName()</span>
+                <a asp-page="/Account/ChangePassword">Password</a>
+                <form method="post" asp-page="/Account/Logout" class="inline">
+                    <button type="submit" class="link">Sign out</button>
+                </form>
+            </div>
+        }
+    </header>
+    <main class="page">
+        @RenderBody()
+    </main>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

@@ -1,0 +1,33 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "My warehouses";
+}
+<h1>My warehouses</h1>
+<partial name="_Messages" model="Model" />
+
+@if (Model.Cards.Count == 0)
+{
+    <p class="alert info">No warehouse is assigned to you yet. Ask your D365 administrator to assign one.</p>
+}
+
+<div class="cards">
+    @foreach (var card in Model.Cards)
+    {
+        <section class="card">
+            <h2>@card.Warehouse.WarehouseId</h2>
+            <p class="muted">@card.Warehouse.Name @(string.IsNullOrEmpty(card.Warehouse.StoreCode) ? "" : $"(store {card.Warehouse.StoreCode})")</p>
+            <dl class="stats">
+                <div><dt>To receive</dt><dd><a asp-page="/Transfers/Index" asp-route-direction="incoming" asp-route-warehouseId="@card.Warehouse.WarehouseId">@card.ToReceive</a></dd></div>
+                <div><dt>To ship</dt><dd><a asp-page="/Transfers/Index" asp-route-direction="outgoing" asp-route-warehouseId="@card.Warehouse.WarehouseId">@card.ToShip</a></dd></div>
+                <div><dt>Sent, in transit</dt><dd>@card.InTransitOut</dd></div>
+                <div><dt>Missing stock reported</dt><dd class="@(card.WithIssues > 0 ? "warn" : "")">@card.WithIssues</dd></div>
+            </dl>
+            <div class="actions">
+                <a class="button" asp-page="/Transfers/Index" asp-route-direction="incoming" asp-route-warehouseId="@card.Warehouse.WarehouseId">Receive</a>
+                <a class="button" asp-page="/Transfers/Create" asp-route-fromWarehouseId="@card.Warehouse.WarehouseId">New transfer</a>
+                <a class="button" asp-page="/Stock/Index" asp-route-warehouseId="@card.Warehouse.WarehouseId">Stock</a>
+            </div>
+        </section>
+    }
+</div>

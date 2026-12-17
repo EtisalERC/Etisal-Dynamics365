@@ -1,0 +1,142 @@
+@page "{id}"
+@model StorePortal.Pages.Transfers.DetailsModel
+@{
+    var t = Model.Transfer;
+    ViewData["Title"] = t is null ? "Transfer" : $"Transfer {t.TransferId}";
+}
+<p><a asp-page="/Transfers/Index" asp-route-direction="@(t is not null && Model.MyWarehouses.Any(w => w.WarehouseId == t.ToWarehouseId) ? "incoming" : "outgoing")">&larr; Transfers</a></p>
+<partial name="_Messages" model="Model" />
+
+@if (t is not null)
+{
+    <h1>Transfer @t.TransferId <span class="status @t.Status.ToLowerInvariant()">@t.Status</span>@if (t.HasOpenIssues) {<span class="status issue">Missing reported</span>}</h1>
+
+    <dl class="header-fields">
+        <div><dt>From</dt><dd>@t.FromWarehouseId <span class="muted">@t.FromName</span></dd></div>
+        <div><dt>To</dt><dd>@t.ToWarehouseId <span class="muted">@t.ToName</span></dd></div>
+        <div><dt>Created</dt><dd>@Display.DateTime(t.CreatedAt) <span class="muted">@t.CreatedBy</span></dd></div>
+        <div><dt>Shipped by</dt><dd>@t.ShippedBy</dd></div>
+        <div><dt>Received by</dt><dd>@t.ReceivedBy</dd></div>
+        <div><dt>Ship / receive date</dt><dd>@Display.Date(t.ShipDate) / @Display.Date(t.ReceiveDate)</dd></div>
+    </dl>
+
+    <h2>Lines</h2>
+    <table class="grid">
+        <thead>
+            <tr><th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Shipped</th><th class="num">Received</th><th class="num">In transit</th><th>Serial numbers</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var l in t.Lines)
+            {
+                <tr>
+                    <td>@l.Line</td>
+                    <td>@l.ItemId<br /><span class="muted">@l.ItemName</span></td>
+                    <td class="num">@Display.Qty(l.Qty) @l.Unit</td>
+                    <td class="num">@Display.Qty(l.QtyShipped)</td>
+                    <td class="num">@Display.Qty(l.QtyReceived)</td>
+                    <td class="num">@Display.Qty(l.QtyInTransit)</td>
+                    <td>
+                        @if (l.SerialTracked)
+                        {
+                            @if (l.ReceivedSerials.Count > 0) { <div><span class="muted">Received:</span> @string.Join(", ", l.ReceivedSerials)</div> }
+                            @if (l.InTransitSerials.Count > 0) { <div><span class="muted">In transit:</span> @string.Join(", ", l.InTransitSerials)</div> }
+                            @if (l.ShippedSerials.Count == 0) { <span class="muted">Not shipped yet</span> }
+                        }
+                        else
+                        {
+                            <span class="muted">No serial numbers</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (t.Issues.Count > 0)
+    {
+        <h2>Missing stock reported</h2>
+        <table class="grid">
+            <thead><tr><th>#</th><th>Item</th><th>Serial</th><th class="num">Qty</th><th>Status</th><th>Reported</th><th>Note</th><th>Resolved</th></tr></thead>
+            <tbody>
+                @foreach (var i in t.Issues)
+                {
+                    <tr>
+                        <td>@((int)i.LineNum)</td><td>@i.ItemId</td><td>@i.Serial</td><td class="num">@Display.Qty(i.Qty)</td>
+                        <td><span class="status @(i.Status == "Open" ? "issue" : "received")">@i.Status</span></td>
+                        <td>@Display.DateTime(i.ReportedAt) <span class="muted">@i.ReportedBy</span></td>
+                        <td>@i.Note</td>
+                        <td>@Display.DateTime(i.ResolvedAt) <span class="muted">@i.ResolvedBy</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    @if (Model.CanShipHere)
+    {
+        var serialLines = t.Lines.Where(l => l.SerialTracked && l.QtyRemainShip > 0).ToList();
+        <section id="ship" class="card">
+            <h2>Ship in full</h2>
+            <p class="muted">Everything left on the order is shipped from @t.FromWarehouseId. Scan the serial number of every unit of the serial items below, one per line.</p>
+            <form method="post" asp-page-handler="Ship" asp-route-id="@t.TransferId" class="scan-form">
+                @foreach (var l in serialLines)
+                {
+                    <div class="scan-line">
+                        <label for="ship-@l.Line">Line @l.Line: @l.ItemId <span class="muted">@l.ItemName</span></label>
+                        <textarea id="ship-@l.Line" name="ShipSerials[@l.Line]" rows="4" data-serial-count="@((int)l.QtyRemainShip)" placeholder="Scan serial numbers">@(Model.ShipSerials.GetValueOrDefault(l.Line))</textarea>
+                        <div class="scan-status" data-for="ship-@l.Line"></div>
+                        <a class="small" asp-page="/Stock/Serials" asp-route-warehouseId="@t.FromWarehouseId" asp-route-itemId="@l.ItemId" target="_blank">Available serial numbers</a>
+                    </div>
+                }
+                <button type="submit" class="primary" data-confirm="Ship transfer @t.TransferId in full?">Ship</button>
+            </form>
+        </section>
+    }
+
+    @if (Model.CanReceiveHere)
+    {
+        <section id="receive" class="card">
+            <h2>Receive</h2>
+            <form method="post" asp-page-handler="ReceiveAll" asp-route-id="@t.TransferId" class="inline-form">
+                <button type="submit" class="primary" data-confirm="Receive everything in transit on @t.TransferId?">Receive everything</button>
+                <span class="muted">All @Display.Qty(t.QtyInTransit) in transit, with all serial numbers.</span>
+            </form>
+
+            <details @(Model.Error is not null && Request.Method == "POST" ? "open" : "")>
+                <summary>Something is missing? Receive only what arrived</summary>
+                <p class="muted">Untick or do not count what did not arrive. It is reported as missing and stays in transit; receiving it later closes the report.</p>
+                <form method="post" asp-page-handler="Receive" asp-route-id="@t.TransferId">
+                    <label for="scan-receive">Scan to find a serial number</label>
+                    <input id="scan-receive" class="scan-find" placeholder="Scan a serial number and press Enter" autocomplete="off" />
+                    <div class="scan-status" id="scan-receive-status"></div>
+
+                    @foreach (var l in t.Lines.Where(l => l.QtyInTransit > 0))
+                    {
+                        <fieldset>
+                            <legend>Line @l.Line: @l.ItemId <span class="muted">@l.ItemName</span></legend>
+                            @if (l.SerialTracked)
+                            {
+                                <div class="serial-list">
+                                    @foreach (var s in l.InTransitSerials)
+                                    {
+                                        <label class="check"><input type="checkbox" name="ReceivedSerials" value="@l.Line|@s" data-serial="@s" checked /> @s</label>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <label>Quantity received (of @Display.Qty(l.QtyInTransit))
+                                    <input type="number" name="ReceivedQty[@l.Line]" min="0" max="@l.QtyInTransit" step="any" value="@l.QtyInTransit" />
+                                </label>
+                            }
+                        </fieldset>
+                    }
+
+                    <label asp-for="Note">Note on what is missing</label>
+                    <textarea asp-for="Note" rows="2" maxlength="500"></textarea>
+                    <button type="submit" class="primary" data-confirm="Receive what is ticked and report the rest missing?">Receive and report missing</button>
+                </form>
+            </details>
+        </section>
+    }
+}

@@ -1,0 +1,10 @@
+@model PortalPageModel
+@if (!string.IsNullOrEmpty(Model.Notice))
+{
+    <div class="alert ok" role="status">@Model.Notice</div>
+}
+@if (!string.IsNullOrEmpty(Model.Error))
+{
+    <div class="alert error" role="alert">@Model.Error</div>
+}
+<div asp-validation-summary="ModelOnly" class="alert error validation"></div>

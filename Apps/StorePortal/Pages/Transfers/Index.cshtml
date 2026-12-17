@@ -1,0 +1,83 @@
+@page
+@model StorePortal.Pages.Transfers.IndexModel
+@{
+    var heading = Model.Direction switch { "incoming" => "Incoming transfers", "outgoing" => "Outgoing transfers", _ => "Transfers" };
+    ViewData["Title"] = heading;
+}
+<h1>@heading</h1>
+<partial name="_Messages" model="Model" />
+
+<form method="get" class="filters">
+    <label>Direction
+        <select asp-for="Direction">
+            <option value="incoming">Incoming (to my warehouses)</option>
+            <option value="outgoing">Outgoing (from my warehouses)</option>
+            <option value="all">Both</option>
+        </select>
+    </label>
+    <label>Warehouse
+        <select asp-for="WarehouseId">
+            <option value="">All my warehouses</option>
+            @foreach (var w in Model.MyWarehouses)
+            {
+                <option value="@w.WarehouseId">@w.Display</option>
+            }
+        </select>
+    </label>
+    <label>Status
+        <select asp-for="Status">
+            <option value="open">Open (not fully received)</option>
+            <option value="created">Created, not shipped</option>
+            <option value="shipped">Shipped, in transit</option>
+            <option value="received">Received</option>
+            <option value="all">All</option>
+        </select>
+    </label>
+    <button type="submit">Show</button>
+    @if (Model.Direction != "incoming")
+    {
+        <a class="button primary" asp-page="/Transfers/Create" asp-route-fromWarehouseId="@Model.WarehouseId">New transfer</a>
+    }
+</form>
+
+@if (Model.Transfers.Count == 0 && Model.Error is null)
+{
+    <p class="muted">No transfers match.</p>
+}
+else
+{
+    <table class="grid">
+        <thead>
+            <tr>
+                <th>Transfer</th><th>From</th><th>To</th><th>Status</th><th>Created</th>
+                <th class="num">Qty</th><th class="num">Shipped</th><th class="num">Received</th><th class="num">In transit</th><th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var t in Model.Transfers)
+            {
+                <tr>
+                    <td><a asp-page="/Transfers/Details" asp-route-id="@t.TransferId">@t.TransferId</a></td>
+                    <td title="@t.FromName">@t.FromWarehouseId</td>
+                    <td title="@t.ToName">@t.ToWarehouseId</td>
+                    <td><span class="status @t.Status.ToLowerInvariant()">@t.Status</span>@if (t.HasOpenIssues) {<span class="status issue" title="Missing stock reported">Missing</span>}</td>
+                    <td>@Display.DateTime(t.CreatedAt)<br /><span class="muted">@t.CreatedBy</span></td>
+                    <td class="num">@Display.Qty(t.Qty)</td>
+                    <td class="num">@Display.Qty(t.QtyShipped)</td>
+                    <td class="num">@Display.Qty(t.QtyReceived)</td>
+                    <td class="num">@Display.Qty(t.QtyInTransit)</td>
+                    <td>
+                        @if (t.CanReceive && Model.MyWarehouses.Any(w => w.WarehouseId == t.ToWarehouseId))
+                        {
+                            <a class="button primary small" asp-page="/Transfers/Details" asp-route-id="@t.TransferId" asp-fragment="receive">Receive</a>
+                        }
+                        else if (t.CanShip && Model.MyWarehouses.Any(w => w.WarehouseId == t.FromWarehouseId))
+                        {
+                            <a class="button primary small" asp-page="/Transfers/Details" asp-route-id="@t.TransferId" asp-fragment="ship">Ship</a>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

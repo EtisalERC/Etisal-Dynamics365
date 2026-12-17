@@ -1,0 +1,59 @@
+@page
+@model StorePortal.Pages.Stock.IndexModel
+@{
+    ViewData["Title"] = "Stock";
+}
+<h1>Stock in @Model.WarehouseId</h1>
+<partial name="_Messages" model="Model" />
+
+<form method="get" class="filters">
+    <label>Warehouse
+        <select asp-for="WarehouseId">
+            @foreach (var w in Model.MyWarehouses)
+            {
+                <option value="@w.WarehouseId">@w.Display</option>
+            }
+        </select>
+    </label>
+    <label>Item number or name
+        <input asp-for="Search" placeholder="Search" />
+    </label>
+    <label class="check"><input type="checkbox" name="inStockOnly" value="true" checked="@Model.InStockOnly" /> Only items in stock</label>
+    <button type="submit">Show</button>
+</form>
+
+@if (Model.Rows.Count == 0 && Model.Error is null)
+{
+    <p class="muted">No items match.</p>
+}
+else
+{
+    <table class="grid">
+        <thead>
+            <tr><th>Item</th><th>Name</th><th>Unit</th><th class="num">On hand</th><th class="num">Reserved</th><th class="num">Available</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var r in Model.Rows)
+            {
+                <tr>
+                    <td>@r.ItemId</td>
+                    <td>@r.ItemName</td>
+                    <td>@r.Unit</td>
+                    <td class="num">@Display.Qty(r.OnHand)</td>
+                    <td class="num">@Display.Qty(r.Reserved)</td>
+                    <td class="num">@Display.Qty(r.Available)</td>
+                    <td>
+                        @if (r.SerialTracked)
+                        {
+                            <a asp-page="/Stock/Serials" asp-route-warehouseId="@Model.WarehouseId" asp-route-itemId="@r.ItemId">Serial numbers</a>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (Model.Rows.Count >= 500)
+    {
+        <p class="muted">Showing the first 500 items. Search to narrow the list.</p>
+    }
+}

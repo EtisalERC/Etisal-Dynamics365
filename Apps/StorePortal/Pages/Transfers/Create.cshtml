@@ -1,0 +1,60 @@
+@page
+@model StorePortal.Pages.Transfers.CreateModel
+@{
+    ViewData["Title"] = "New transfer";
+}
+<h1>New transfer</h1>
+<partial name="_Messages" model="Model" />
+
+<form method="get" class="filters">
+    <label>Send from
+        <select name="fromWarehouseId" onchange="this.form.submit()">
+            @foreach (var w in Model.MyWarehouses)
+            {
+                <option value="@w.WarehouseId" selected="@(w.WarehouseId == Model.FromWarehouseId)">@w.Display</option>
+            }
+        </select>
+    </label>
+    <noscript><button type="submit">Change</button></noscript>
+</form>
+
+<form method="post" id="create-form">
+    <input type="hidden" asp-for="FromWarehouseId" />
+
+    <label asp-for="ToWarehouseId">Send to</label>
+    <select asp-for="ToWarehouseId" required>
+        <option value="">Choose a warehouse</option>
+        @foreach (var w in Model.Destinations)
+        {
+            <option value="@w.WarehouseId">@w.Display @(w.Assigned ? "(mine)" : "")</option>
+        }
+    </select>
+
+    <label class="check"><input asp-for="ShipNow" /> Ship now (the stock leaves @Model.FromWarehouseId right away)</label>
+
+    <datalist id="stock-items">
+        @foreach (var s in Model.Stock)
+        {
+            <option value="@s.ItemId" data-serial="@(s.SerialTracked ? "1" : "0")">@s.ItemName (available @Display.Qty(s.Available))</option>
+        }
+    </datalist>
+
+    <table class="grid lines" id="lines">
+        <thead><tr><th>Item</th><th class="num">Qty</th><th>Serial numbers (scan one per line)</th><th></th></tr></thead>
+        <tbody>
+            @for (var i = 0; i < Model.Lines.Count; i++)
+            {
+                <tr class="line-row">
+                    <td><input name="Lines[@i].ItemId" value="@Model.Lines[i].ItemId" list="stock-items" autocomplete="off" placeholder="Item number" /></td>
+                    <td class="num"><input name="Lines[@i].Qty" value="@Model.Lines[i].Qty" type="number" min="0" step="any" class="qty" placeholder="Qty" /></td>
+                    <td><textarea name="Lines[@i].Serials" rows="2" placeholder="Only for items with serial numbers">@Model.Lines[i].Serials</textarea></td>
+                    <td><button type="button" class="link remove-line" title="Remove row">Remove</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p><button type="button" id="add-line">Add row</button></p>
+    <p class="muted">For an item with serial numbers, scanning the serial numbers is enough: the quantity is the number of serials.</p>
+
+    <button type="submit" class="primary">Create transfer</button>
+</form>

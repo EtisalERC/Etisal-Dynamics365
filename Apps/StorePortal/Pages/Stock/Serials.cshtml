@@ -1,0 +1,32 @@
+@page
+@model StorePortal.Pages.Stock.SerialsModel
+@{
+    ViewData["Title"] = $"Serial numbers of {Model.ItemId}";
+}
+<p><a asp-page="/Stock/Index" asp-route-warehouseId="@Model.WarehouseId" asp-route-search="@Model.ItemId">&larr; Stock</a></p>
+<h1>Serial numbers of @Model.ItemId in @Model.WarehouseId</h1>
+<partial name="_Messages" model="Model" />
+
+@if (Model.Rows.Count > 0)
+{
+    <p class="muted">@Model.Rows.Count serial numbers on hand, @Model.Rows.Count(r => r.Available > 0) available.</p>
+    <input class="table-filter" data-table="serials" placeholder="Filter serial numbers" autocomplete="off" />
+    <table class="grid" id="serials">
+        <thead><tr><th>Serial number</th><th>State</th><th class="num">On hand</th><th class="num">Available</th></tr></thead>
+        <tbody>
+            @foreach (var r in Model.Rows)
+            {
+                <tr>
+                    <td class="mono">@r.Serial</td>
+                    <td><span class="status @(r.State == "Available" ? "received" : "shipped")">@r.State</span></td>
+                    <td class="num">@Display.Qty(r.OnHand)</td>
+                    <td class="num">@Display.Qty(r.Available)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+else if (Model.Error is null)
+{
+    <p class="muted">No serial numbers of this item are on hand here.</p>
+}
