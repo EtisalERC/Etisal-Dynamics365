@@ -92,14 +92,17 @@ D365 has its own session timeout in the parameters), `D365:TimeoutSeconds`.
 
 ## 4. Develop
 
-```powershell
-cd Apps/StorePortal
-dotnet user-secrets set "D365:ClientSecret" "<secret>"
-dotnet run
+Open `Apps/StorePortal/StorePortal.sln` in Visual Studio (its own solution, separate from the D365 one)
+and press F5. Put the D365 connection in user secrets (right-click the project > Manage User Secrets):
+
+```json
+{ "D365": { "BaseUrl": "https://<environment>", "TenantId": "...", "ClientId": "...", "ClientSecret": "..." } }
 ```
 
-The project targets .NET 10. With an older SDK, a compile check still works with
-`dotnet build -p:PortalTargetFramework=net9.0`.
+The app targets .NET 10 (LTS) for production. Visual Studio 2022 ships only the .NET 9 SDK, so with that
+SDK the project builds for .NET 9 automatically (fine for development; .NET 9 is out of support, so do not
+deploy that build). Publish for IIS with the .NET 10 SDK (or Visual Studio 2026), which builds for .NET 10.
+To force a target: `dotnet build -p:PortalTargetFramework=net10.0`.
 
 The D365 side is tested by `ETISStorePortalTest` in the `ETIS_CustomizationsTest` model
 (sign-in, lockout, password change, stock and serials, create + ship with serials,
