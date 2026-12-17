@@ -1,0 +1,1332 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The API of the store portal web application:
+/// /api/services/ETISStorePortalServices/ETISStorePortalService/&lt;operation&gt;, body {"_request": "&lt;JSON text&gt;"}.
+/// </summary>
+/// <remarks>
+/// Every operation takes the request as JSON text and answers JSON text: {"success":..,"code":..,"message":..,"data":..}.
+/// The web application calls with its own Microsoft Entra application; the store user is identified by the session
+/// token that login returns, and every operation checks that the user is assigned to the warehouses it touches.
+/// </remarks>
+public class ETISStorePortalService
+{
+    public const int AuthNone          = 0;
+    public const int AuthSession       = 1;
+    public const int AuthAllowExpiredPassword = 2;
+
+    ETISStorePortalJson     req;
+    ETISStorePortalUser     portalUser;
+    Set                     assignedWarehouses;
+    str                     errorCode;
+    str                     token;
+    str                     recordId;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>login</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Signs in: {"userId","password"} -> session token, user and warehouses.
+    /// </summary>
+    public str login(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doLogin), ETISStorePortalService::AuthNone, true, ETISApiOperation::StorePortalLogin);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>logout</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Signs out: {"token"}.
+    /// </summary>
+    public str logout(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doLogout), ETISStorePortalService::AuthNone);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>changePassword</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Changes the password of the signed-in user: {"token","currentPassword","newPassword"} -> new session token.
+    /// </summary>
+    public str changePassword(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doChangePassword), ETISStorePortalService::AuthAllowExpiredPassword);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getSession</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The signed-in user and their warehouses: {"token"}.
+    /// </summary>
+    public str getSession(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doSession), ETISStorePortalService::AuthAllowExpiredPassword);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getWarehouses</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// All warehouses a transfer can go to: {"token"}.
+    /// </summary>
+    public str getWarehouses(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doWarehouses), ETISStorePortalService::AuthSession);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getTransfers</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Transfer orders of the user's warehouses: {"token","warehouseId"?,"direction":"incoming|outgoing|all","status":"open|all|created|shipped|received","top"?}.
+    /// </summary>
+    public str getTransfers(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doTransfers), ETISStorePortalService::AuthSession);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getTransfer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// One transfer order with its lines, serial numbers and issues: {"token","transferId"}.
+    /// </summary>
+    public str getTransfer(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doTransfer), ETISStorePortalService::AuthSession);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createTransfer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates a transfer order and, with shipNow, ships it:
+    /// {"token","fromWarehouseId","toWarehouseId","shipNow":true,"lines":[{"itemId","qty","serials":[..]}]}.
+    /// </summary>
+    public str createTransfer(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doCreateTransfer), ETISStorePortalService::AuthSession, true, ETISApiOperation::StorePortalTransferCreate);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>shipTransfer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Ships the rest of a transfer order in full: {"token","transferId","lines":[{"lineNum","serials":[..]}]}.
+    /// </summary>
+    public str shipTransfer(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doShipTransfer), ETISStorePortalService::AuthSession, true, ETISApiOperation::StorePortalTransferShip);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>receiveTransfer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Receives a transfer order: {"token","transferId","mode":"full|partial","note","lines":[{"lineNum","qty","serials":[..]}]}.
+    /// In a partial receipt, what is not scanned is saved as missing and stays in transit.
+    /// </summary>
+    public str receiveTransfer(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doReceiveTransfer), ETISStorePortalService::AuthSession, true, ETISApiOperation::StorePortalTransferReceive);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getStock</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// On-hand and available stock of a warehouse: {"token","warehouseId","search"?,"inStockOnly":true,"top"?}.
+    /// </summary>
+    public str getStock(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doStock), ETISStorePortalService::AuthSession);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The serial numbers of an item in a warehouse: {"token","warehouseId","itemId"}.
+    /// </summary>
+    public str getSerials(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doSerials), ETISStorePortalService::AuthSession);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Runs an operation: reads the request, checks the session, catches every error and logs the call when asked.
+    /// </summary>
+    private str run(str _request, str _method, int _authMode, boolean _log = false, ETISApiOperation _operation = ETISApiOperation::StorePortalLogin)
+    {
+        int         infologStart = infologLine();
+        str         response;
+        str         data;
+        DataAreaId  company = ETISSalesOrderService::DefaultCompany;
+        ETISApiRequestLogger logger;
+        boolean     success;
+        str         message;
+
+        errorCode = '';
+        recordId  = '';
+        token     = '';
+
+        try
+        {
+            req   = ETISStorePortalJson::construct(_request);
+            token = req.getStr('token');
+
+            if (req.getStr('company'))
+            {
+                company = req.getStr('company');
+            }
+
+            if (!xDataArea::exist(company))
+            {
+                throw error(strFmt("Company %1 does not exist.", company));
+            }
+
+            company = xDataArea::find(company).Id;
+
+            if (_log)
+            {
+                logger = ETISApiRequestLogger::construct(_operation);
+                logger.parmLegalEntity(company);
+                logger.parmExternalReference(req.getStr('transferId'));
+                logger.start(ETISStorePortalLogPayload::construct(req.getStr('userId'), this.redact(_request)));
+            }
+
+            changecompany(company)
+            {
+                if (_authMode != ETISStorePortalService::AuthNone)
+                {
+                    this.authenticate(_authMode == ETISStorePortalService::AuthAllowExpiredPassword);
+                }
+
+                data = new DictClass(classNum(ETISStorePortalService)).callObject(_method, this);
+            }
+
+            success  = true;
+            response = ETISStorePortalService::envelope(true, '', '', data);
+        }
+        catch (Exception::CLRError)
+        {
+            System.Exception clrException = CLRInterop::getLastException();
+            str clrMessage = clrException ? clrException.get_Message() : '';
+
+            if (clrException && clrException.get_InnerException())
+            {
+                clrMessage = clrException.get_InnerException().get_Message();
+            }
+
+            message  = strLRTrim(ETISMagentoHttpSender::infologText(infologStart) + ' ' + clrMessage);
+            response = ETISStorePortalService::envelope(false, errorCode ? errorCode : 'ERROR', message, '');
+        }
+        catch
+        {
+            message  = ETISMagentoHttpSender::infologText(infologStart);
+            response = ETISStorePortalService::envelope(false, errorCode ? errorCode : 'ERROR', message ? message : "The request failed.", '');
+        }
+
+        if (infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        if (logger)
+        {
+            logger.finish(
+                success ? ETISApiLogStatus::Success : ETISApiLogStatus::Error,
+                recordId,
+                0,
+                ETISStorePortalLogPayload::construct(portalUser.UserId, this.redact(response)),
+                success ? '' : message);
+        }
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>redact</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Removes the session token and the passwords from a text before it is logged.
+    /// </summary>
+    private str redact(str _text)
+    {
+        str text = _text;
+        str secret;
+
+        if (token)
+        {
+            text = strReplace(text, token, '***');
+        }
+
+        if (req)
+        {
+            secret = req.getStr('password');
+            if (secret)
+            {
+                text = strReplace(text, ETISMagentoHttpSender::jsonEscape(secret), '***');
+            }
+        }
+
+        // A new session token in a login answer.
+        if (strScan(text, '"token":"', 1, strLen(text)))
+        {
+            int start = strScan(text, '"token":"', 1, strLen(text)) + strLen('"token":"');
+            int stop  = strScan(text, '"', start, strLen(text));
+            if (stop > start)
+            {
+                text = subStr(text, 1, start - 1) + '***' + subStr(text, stop, strLen(text));
+            }
+        }
+
+        return text;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>envelope</Name>
+				<Source><![CDATA[
+    private static str envelope(boolean _success, str _code, str _message, str _dataJson)
+    {
+        return strFmt('{"success":%1,"code":"%2","message":"%3","data":%4}',
+            _success ? 'true' : 'false',
+            ETISMagentoHttpSender::jsonEscape(_code),
+            ETISMagentoHttpSender::jsonEscape(_message),
+            _dataJson ? _dataJson : 'null');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fail</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Stops the operation with an error code the web application acts on (AUTH: sign in again).
+    /// </summary>
+    private void fail(str _code, str _message)
+    {
+        errorCode = _code;
+        throw error(_message);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>authenticate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the user of the session token and extends the session.
+    /// </summary>
+    private void authenticate(boolean _allowExpiredPassword)
+    {
+        ETISStorePortalSession      session;
+        ETISStorePortalParameters   parameters = ETISStorePortalParameters::find();
+        utcdatetime                 now = DateTimeUtil::utcNow();
+        int                         minutes = parameters.SessionMinutes > 0 ? parameters.SessionMinutes : 480;
+
+        if (!token)
+        {
+            this.fail('AUTH', "Sign in first.");
+        }
+
+        session = ETISStorePortalSession::findByToken(token);
+
+        if (!session || session.ExpiresDateTime < now)
+        {
+            this.fail('AUTH', "Your session has ended. Sign in again.");
+        }
+
+        portalUser = ETISStorePortalUser::find(session.UserId);
+
+        if (!portalUser || !portalUser.Active || portalUser.isLocked())
+        {
+            this.fail('AUTH', "Your user is blocked. Contact the administrator.");
+        }
+
+        if (portalUser.MustChangePassword && !_allowExpiredPassword)
+        {
+            this.fail('PASSWORD_CHANGE', "Choose a new password first.");
+        }
+
+        // Sliding expiry, written at most once per half session.
+        if (session.ExpiresDateTime < DateTimeUtil::addMinutes(now, minutes div 2))
+        {
+            ttsbegin;
+            session = ETISStorePortalSession::findByToken(token, true);
+            session.ExpiresDateTime = DateTimeUtil::addMinutes(now, minutes);
+            session.update();
+            ttscommit;
+        }
+
+        this.loadWarehouses();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>loadWarehouses</Name>
+				<Source><![CDATA[
+    private void loadWarehouses()
+    {
+        ETISStorePortalUserWarehouse userWarehouse;
+
+        assignedWarehouses = new Set(Types::String);
+
+        while select InventLocationId from userWarehouse
+            where userWarehouse.UserId == portalUser.UserId
+        {
+            assignedWarehouses.add(userWarehouse.InventLocationId);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkAssigned</Name>
+				<Source><![CDATA[
+    private void checkAssigned(InventLocationId _inventLocationId)
+    {
+        if (!_inventLocationId || !assignedWarehouses.in(_inventLocationId))
+        {
+            this.fail('FORBIDDEN', strFmt("You are not assigned to warehouse %1.", _inventLocationId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeUser</Name>
+				<Source><![CDATA[
+    private str writeUser(str _newToken, utcdatetime _expires)
+    {
+        ETISTaxJsonWriter               writer = new ETISTaxJsonWriter();
+        ETISStorePortalUserWarehouse    userWarehouse;
+        InventLocation                  inventLocation;
+
+        writer.beginObject();
+
+        if (_newToken)
+        {
+            writer.writeString('token', _newToken);
+            writer.writeString('expiresAt', ETISStorePortalService::dateTimeText(_expires));
+        }
+
+        writer.writeString('userId', portalUser.UserId);
+        writer.writeString('name', portalUser.Name);
+        writer.writeBoolean('mustChangePassword', portalUser.MustChangePassword == NoYes::Yes);
+        writer.writeString('company', curExt());
+
+        writer.beginArray('warehouses');
+
+        while select InventLocationId from userWarehouse
+            order by InventLocationId
+            where userWarehouse.UserId == portalUser.UserId
+            join Name from inventLocation
+                where inventLocation.InventLocationId == userWarehouse.InventLocationId
+        {
+            writer.beginObject();
+            writer.writeString('warehouseId', userWarehouse.InventLocationId);
+            writer.writeString('name', inventLocation.Name);
+            writer.writeString('storeCode', ETISStoreMapping::find(userWarehouse.InventLocationId).StoreCode);
+            writer.endObject();
+        }
+
+        writer.endArray();
+        writer.endObject();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doLogin</Name>
+				<Source><![CDATA[
+    public str doLogin()
+    {
+        ETISStorePortalParameters   parameters = ETISStorePortalParameters::find();
+        ETISStorePortalSession      session;
+        str                         userId   = req.getStr('userId');
+        str                         password = req.getStr('password');
+        utcdatetime                 now      = DateTimeUtil::utcNow();
+        utcdatetime                 expires  = DateTimeUtil::addMinutes(now, parameters.SessionMinutes > 0 ? parameters.SessionMinutes : 480);
+        boolean                     wrongPassword;
+        str                         newToken;
+
+        if (!userId || !password)
+        {
+            this.fail('AUTH', "Enter your user name and password.");
+        }
+
+        ttsbegin;
+
+        portalUser = ETISStorePortalUser::find(userId, true);
+
+        if (portalUser && portalUser.Active && !portalUser.isLocked() && portalUser.PasswordHash)
+        {
+            if (portalUser.verifyPassword(password))
+            {
+                portalUser.FailedLoginCount  = 0;
+                portalUser.LockedUntil       = DateTimeUtil::minValue();
+                portalUser.LastLoginDateTime = now;
+                portalUser.update();
+
+                newToken = ETISStorePortalPassword::newToken();
+
+                session.clear();
+                session.TokenHash       = ETISStorePortalPassword::sha256Hex(newToken);
+                session.UserId          = portalUser.UserId;
+                session.ExpiresDateTime = expires;
+                session.insert();
+            }
+            else
+            {
+                wrongPassword = true;
+                portalUser.FailedLoginCount++;
+
+                if (parameters.MaxFailedLogins > 0 && portalUser.FailedLoginCount >= parameters.MaxFailedLogins)
+                {
+                    portalUser.LockedUntil      = DateTimeUtil::addMinutes(now, parameters.LockoutMinutes > 0 ? parameters.LockoutMinutes : 15);
+                    portalUser.FailedLoginCount = 0;
+                }
+
+                portalUser.update();
+            }
+        }
+
+        ttscommit;
+
+        if (portalUser && portalUser.isLocked())
+        {
+            this.fail('LOCKED', "Too many wrong passwords. Try again later or ask the administrator to unlock your user.");
+        }
+
+        if (!newToken || wrongPassword)
+        {
+            // The same answer for an unknown user, a blocked user and a wrong password.
+            this.fail('AUTH', "Wrong user name or password.");
+        }
+
+        recordId = portalUser.UserId;
+
+        ETISStorePortalSession::deleteExpired();
+
+        return this.writeUser(newToken, expires);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doLogout</Name>
+				<Source><![CDATA[
+    public str doLogout()
+    {
+        ETISStorePortalSession session;
+
+        if (token)
+        {
+            ttsbegin;
+            session = ETISStorePortalSession::findByToken(token, true);
+            if (session)
+            {
+                session.delete();
+            }
+            ttscommit;
+        }
+
+        return '{}';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doChangePassword</Name>
+				<Source><![CDATA[
+    public str doChangePassword()
+    {
+        ETISStorePortalParameters   parameters = ETISStorePortalParameters::find();
+        ETISStorePortalSession      session;
+        str                         currentPassword = req.getStr('currentPassword');
+        str                         newPassword     = req.getStr('newPassword');
+        utcdatetime                 expires = DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), parameters.SessionMinutes > 0 ? parameters.SessionMinutes : 480);
+        str                         newToken;
+
+        if (!portalUser.verifyPassword(currentPassword))
+        {
+            this.fail('WRONG_PASSWORD', "The current password is wrong.");
+        }
+
+        if (newPassword == currentPassword)
+        {
+            this.fail('INVALID', "The new password must be different from the current one.");
+        }
+
+        if (!portalUser.checkPassword(newPassword))
+        {
+            this.fail('INVALID', "Choose another password.");
+        }
+
+        ttsbegin;
+
+        portalUser = ETISStorePortalUser::find(portalUser.UserId, true);
+        portalUser.setPassword(newPassword);
+        portalUser.MustChangePassword = NoYes::No;
+        portalUser.update();    // ends all sessions of the user
+
+        newToken = ETISStorePortalPassword::newToken();
+        session.TokenHash       = ETISStorePortalPassword::sha256Hex(newToken);
+        session.UserId          = portalUser.UserId;
+        session.ExpiresDateTime = expires;
+        session.insert();
+
+        ttscommit;
+
+        return this.writeUser(newToken, expires);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doSession</Name>
+				<Source><![CDATA[
+    public str doSession()
+    {
+        return this.writeUser('', DateTimeUtil::minValue());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doWarehouses</Name>
+				<Source><![CDATA[
+    public str doWarehouses()
+    {
+        ETISTaxJsonWriter   writer = new ETISTaxJsonWriter();
+        InventLocation      inventLocation;
+
+        writer.beginArray();
+
+        while select InventLocationId, Name from inventLocation
+            order by InventLocationId
+            where inventLocation.InventLocationType == InventLocationType::Standard
+        {
+            writer.beginObject();
+            writer.writeString('warehouseId', inventLocation.InventLocationId);
+            writer.writeString('name', inventLocation.Name);
+            writer.writeString('storeCode', ETISStoreMapping::find(inventLocation.InventLocationId).StoreCode);
+            writer.writeBoolean('assigned', assignedWarehouses.in(inventLocation.InventLocationId));
+            writer.endObject();
+        }
+
+        writer.endArray();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doTransfers</Name>
+				<Source><![CDATA[
+    public str doTransfers()
+    {
+        ETISTaxJsonWriter   writer = new ETISTaxJsonWriter();
+        InventTransferTable header;
+        str                 warehouseId = req.getStr('warehouseId');
+        str                 direction   = req.getStr('direction') ? req.getStr('direction') : 'all';
+        str                 statusFilter = req.getStr('status') ? req.getStr('status') : 'open';
+        int                 top = req.getReal('top') > 0 ? real2int(req.getReal('top')) : 200;
+        int                 rows;
+        boolean             incoming;
+        boolean             outgoing;
+        QueryRun            queryRun;
+
+        if (warehouseId)
+        {
+            this.checkAssigned(warehouseId);
+        }
+
+        writer.beginArray();
+
+        queryRun = new QueryRun(this.transferQuery(warehouseId, direction));
+
+        while (queryRun.next())
+        {
+            header = queryRun.get(tableNum(InventTransferTable));
+
+            incoming = assignedWarehouses.in(header.InventLocationIdTo)   && (!warehouseId || header.InventLocationIdTo   == warehouseId);
+            outgoing = assignedWarehouses.in(header.InventLocationIdFrom) && (!warehouseId || header.InventLocationIdFrom == warehouseId);
+
+            if ((direction == 'incoming' && !incoming)
+             || (direction == 'outgoing' && !outgoing)
+             || (!incoming && !outgoing))
+            {
+                continue;
+            }
+
+            if (!ETISStorePortalService::statusMatches(header, statusFilter))
+            {
+                continue;
+            }
+
+            this.writeHeader(writer, header, incoming, outgoing);
+
+            rows++;
+            if (rows >= top)
+            {
+                break;
+            }
+        }
+
+        writer.endArray();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>transferQuery</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The transfer orders from or to the user's warehouses (or one of them), newest first.
+    /// </summary>
+    private Query transferQuery(InventLocationId _warehouseId, str _direction)
+    {
+        Query                   query = new Query();
+        QueryBuildDataSource    qbds  = query.addDataSource(tableNum(InventTransferTable));
+        SetEnumerator           warehouseEnum = assignedWarehouses.getEnumerator();
+        str                     expression;
+        str                     warehouse;
+
+        qbds.addSortField(fieldNum(InventTransferTable, TransferId), SortOrder::Descending);
+
+        while (warehouseEnum.moveNext())
+        {
+            warehouse = warehouseEnum.current();
+
+            if (_warehouseId && warehouse != _warehouseId)
+            {
+                continue;
+            }
+
+            if (_direction != 'outgoing')
+            {
+                expression += (expression ? ' || ' : '') + strFmt('(%1 == %2)', fieldStr(InventTransferTable, InventLocationIdTo), queryValue(warehouse));
+            }
+
+            if (_direction != 'incoming')
+            {
+                expression += (expression ? ' || ' : '') + strFmt('(%1 == %2)', fieldStr(InventTransferTable, InventLocationIdFrom), queryValue(warehouse));
+            }
+        }
+
+        if (!expression)
+        {
+            // No warehouse: nothing to show.
+            expression = strFmt('(%1 == %2)', fieldStr(InventTransferTable, TransferId), queryValue('#none#'));
+        }
+
+        qbds.addRange(fieldNum(InventTransferTable, InventLocationIdTo)).value('(' + expression + ')');
+
+        return query;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>statusMatches</Name>
+				<Source><![CDATA[
+    private static boolean statusMatches(InventTransferTable _header, str _filter)
+    {
+        switch (_filter)
+        {
+            case 'all':
+                return true;
+            case 'created':
+                return _header.TransferStatus == InventTransferStatus::Created;
+            case 'shipped':
+                return _header.TransferStatus == InventTransferStatus::Shipped;
+            case 'received':
+                return _header.TransferStatus == InventTransferStatus::Received;
+            default:    // open
+                return _header.TransferStatus != InventTransferStatus::Received
+                    || ETISStorePortalTransferIssue::hasOpenIssues(_header.TransferId);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeHeader</Name>
+				<Source><![CDATA[
+    private void writeHeader(ETISTaxJsonWriter _writer, InventTransferTable _header, boolean _incoming, boolean _outgoing)
+    {
+        InventTransferLine line;
+
+        select count(RecId), sum(QtyTransfer), sum(QtyShipped), sum(QtyReceived), sum(QtyRemainShip) from line
+            where line.TransferId == _header.TransferId;
+
+        _writer.beginObject();
+        _writer.writeString('transferId', _header.TransferId);
+        _writer.writeString('fromWarehouseId', _header.InventLocationIdFrom);
+        _writer.writeString('fromName', InventLocation::find(_header.InventLocationIdFrom).Name);
+        _writer.writeString('toWarehouseId', _header.InventLocationIdTo);
+        _writer.writeString('toName', InventLocation::find(_header.InventLocationIdTo).Name);
+        _writer.writeString('status', ETISStorePortalService::statusText(_header.TransferStatus));
+        _writer.writeString('direction', _incoming && _outgoing ? 'both' : (_incoming ? 'incoming' : 'outgoing'));
+        _writer.writeString('shipDate', ETISStorePortalService::dateText(_header.ShipDate));
+        _writer.writeString('receiveDate', ETISStorePortalService::dateText(_header.ReceiveDate));
+        _writer.writeString('createdAt', ETISStorePortalService::dateTimeText(_header.CreatedDateTime));
+        _writer.writeString('createdBy', _header.ETISPortalCreatedBy ? _header.ETISPortalCreatedBy : _header.CreatedBy);
+        _writer.writeString('shippedBy', _header.ETISPortalShippedBy);
+        _writer.writeString('receivedBy', _header.ETISPortalReceivedBy);
+        _writer.writeNumber('lineCount', line.RecId);
+        _writer.writeNumber('qty', line.QtyTransfer);
+        _writer.writeNumber('qtyShipped', line.QtyShipped);
+        _writer.writeNumber('qtyReceived', line.QtyReceived);
+        _writer.writeNumber('qtyInTransit', line.QtyShipped - line.QtyReceived);
+        _writer.writeNumber('qtyRemainShip', line.QtyRemainShip);
+        _writer.writeBoolean('hasOpenIssues', ETISStorePortalTransferIssue::hasOpenIssues(_header.TransferId));
+        _writer.writeBoolean('canShip', _outgoing && line.QtyRemainShip > 0);
+        _writer.writeBoolean('canReceive', _incoming && line.QtyShipped - line.QtyReceived > 0);
+        _writer.endObject();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doTransfer</Name>
+				<Source><![CDATA[
+    public str doTransfer()
+    {
+        ETISTaxJsonWriter           writer = new ETISTaxJsonWriter();
+        InventTransferTable         header = this.findTransfer(req.getStr('transferId'));
+        InventTransferLine          line;
+        ETISStorePortalTransferIssue issue;
+        boolean                     incoming = assignedWarehouses.in(header.InventLocationIdTo);
+        boolean                     outgoing = assignedWarehouses.in(header.InventLocationIdFrom);
+        boolean                     serialTracked;
+
+        writer.beginObject();
+        writer.writeString('transferId', header.TransferId);
+        writer.writeString('fromWarehouseId', header.InventLocationIdFrom);
+        writer.writeString('fromName', InventLocation::find(header.InventLocationIdFrom).Name);
+        writer.writeString('toWarehouseId', header.InventLocationIdTo);
+        writer.writeString('toName', InventLocation::find(header.InventLocationIdTo).Name);
+        writer.writeString('transitWarehouseId', header.InventLocationIdTransit);
+        writer.writeString('status', ETISStorePortalService::statusText(header.TransferStatus));
+        writer.writeString('direction', incoming && outgoing ? 'both' : (incoming ? 'incoming' : 'outgoing'));
+        writer.writeString('shipDate', ETISStorePortalService::dateText(header.ShipDate));
+        writer.writeString('receiveDate', ETISStorePortalService::dateText(header.ReceiveDate));
+        writer.writeString('createdAt', ETISStorePortalService::dateTimeText(header.CreatedDateTime));
+        writer.writeString('createdBy', header.ETISPortalCreatedBy ? header.ETISPortalCreatedBy : header.CreatedBy);
+        writer.writeString('shippedBy', header.ETISPortalShippedBy);
+        writer.writeString('receivedBy', header.ETISPortalReceivedBy);
+        writer.writeBoolean('canShip', outgoing && header.TransferStatus == InventTransferStatus::Created);
+        select firstonly RecId from line
+            where line.TransferId == header.TransferId
+               && line.QtyShipped  > line.QtyReceived;
+        writer.writeBoolean('canReceive', incoming && line.RecId != 0);
+
+        writer.beginArray('lines');
+
+        while select line
+            order by LineNum
+            where line.TransferId == header.TransferId
+        {
+            serialTracked = ETISStorePortalTransfer::isSerialTracked(line.ItemId);
+
+            writer.beginObject();
+            writer.writeNumber('lineNum', line.LineNum);
+            writer.writeString('itemId', line.ItemId);
+            writer.writeString('itemName', InventTable::find(line.ItemId).defaultProductName());
+            writer.writeString('unit', line.UnitId);
+            writer.writeBoolean('serialTracked', serialTracked);
+            writer.writeNumber('qty', line.QtyTransfer);
+            writer.writeNumber('qtyShipped', line.QtyShipped);
+            writer.writeNumber('qtyReceived', line.QtyReceived);
+            writer.writeNumber('qtyInTransit', line.QtyShipped - line.QtyReceived - line.QtyScrapped);
+            writer.writeNumber('qtyRemainShip', line.QtyRemainShip);
+
+            if (serialTracked)
+            {
+                this.writeSerials(writer, 'shippedSerials', line.InventTransId, 0);
+                this.writeSerials(writer, 'inTransitSerials', line.InventTransIdTransitFrom, 1);
+                this.writeSerials(writer, 'receivedSerials', line.InventTransIdReceive, 2);
+            }
+
+            writer.endObject();
+        }
+
+        writer.endArray();
+
+        writer.beginArray('issues');
+
+        while select issue
+            order by LineNum, InventSerialId
+            where issue.TransferId == header.TransferId
+        {
+            writer.beginObject();
+            writer.writeNumber('lineNum', issue.LineNum);
+            writer.writeString('itemId', issue.ItemId);
+            writer.writeString('serial', issue.InventSerialId);
+            writer.writeNumber('qty', issue.Qty);
+            writer.writeString('status', (issue.Status == ETISStorePortalIssueStatus::Open ? 'Open' : 'Resolved'));
+            writer.writeString('note', issue.Note);
+            writer.writeString('reportedBy', issue.ReportedBy);
+            writer.writeString('reportedAt', ETISStorePortalService::dateTimeText(issue.ReportedDateTime));
+            writer.writeString('resolvedBy', issue.ResolvedBy);
+            writer.writeString('resolvedAt', ETISStorePortalService::dateTimeText(issue.ResolvedDateTime));
+            writer.endObject();
+        }
+
+        writer.endArray();
+        writer.endObject();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Writes the serial numbers of a transfer line's transactions.
+    /// </summary>
+    /// <param name = "_kind">0: shipped from the warehouse; 1: in transit, not received yet; 2: received.</param>
+    private void writeSerials(ETISTaxJsonWriter _writer, str _name, InventTransId _inventTransId, int _kind)
+    {
+        InventTransOriginId originId = InventTransOrigin::findByInventTransId(_inventTransId).RecId;
+        InventTrans         inventTrans;
+        InventDim           inventDim;
+
+        _writer.beginArray(_name);
+
+        if (originId)
+        {
+            while select sum(Qty) from inventTrans
+                where inventTrans.InventTransOrigin == originId
+                   && ((_kind == 0 && inventTrans.StatusIssue == StatusIssue::Sold)
+                    || (_kind == 1 && inventTrans.StatusIssue >= StatusIssue::Picked && inventTrans.StatusIssue <= StatusIssue::ReservPhysical)
+                    || (_kind == 2 && inventTrans.StatusReceipt == StatusReceipt::Purchased))
+                join inventSerialId from inventDim
+                    group by inventSerialId
+                    where inventDim.inventDimId == inventTrans.inventDimId
+                       && inventDim.inventSerialId != ''
+            {
+                if (inventTrans.Qty)
+                {
+                    _writer.writeString('', inventDim.inventSerialId);
+                }
+            }
+        }
+
+        _writer.endArray();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findTransfer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds a transfer order that the user may see.
+    /// </summary>
+    private InventTransferTable findTransfer(InventTransferId _transferId)
+    {
+        InventTransferTable header = InventTransferTable::find(_transferId);
+
+        if (!header)
+        {
+            this.fail('NOT_FOUND', strFmt("Transfer order %1 does not exist.", _transferId));
+        }
+
+        if (!assignedWarehouses.in(header.InventLocationIdFrom) && !assignedWarehouses.in(header.InventLocationIdTo))
+        {
+            this.fail('FORBIDDEN', strFmt("Transfer order %1 is not for your warehouses.", _transferId));
+        }
+
+        return header;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>serialsOf</Name>
+				<Source><![CDATA[
+    private List serialsOf(str _path)
+    {
+        return req.getStrList(_path + '.serials');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doCreateTransfer</Name>
+				<Source><![CDATA[
+    public str doCreateTransfer()
+    {
+        ETISStorePortalTransfer transfer = ETISStorePortalTransfer::construct(portalUser.UserId);
+        InventTransferTable     header;
+        InventTransferLine      line;
+        str                     fromId  = req.getStr('fromWarehouseId');
+        str                     toId    = req.getStr('toWarehouseId');
+        boolean                 shipNow = req.getBool('shipNow', true);
+        int                     lines   = req.countOf('lines');
+        int                     i;
+        str                     path;
+        Map                     serialsByLine = new Map(Types::Real, Types::Class);
+        List                    serials;
+
+        this.checkAssigned(fromId);
+
+        if (!lines)
+        {
+            this.fail('INVALID', "Add at least one item.");
+        }
+
+        ttsbegin;
+
+        header = transfer.createHeader(fromId, toId);
+
+        for (i = 0; i < lines; i++)
+        {
+            path    = strFmt('lines[%1]', i);
+            line    = transfer.addLine(header, req.getStr(path + '.itemId'), req.getReal(path + '.qty'), i + 1);
+            serials = this.serialsOf(path);
+
+            if (serials.elements())
+            {
+                if (!ETISStorePortalTransfer::isSerialTracked(line.ItemId))
+                {
+                    throw error(strFmt("Item %1 has no serial numbers.", line.ItemId));
+                }
+                serialsByLine.insert(line.LineNum, serials);
+            }
+        }
+
+        if (shipNow)
+        {
+            transfer.ship(header.TransferId, serialsByLine);
+        }
+
+        ttscommit;
+
+        recordId = header.TransferId;
+
+        return this.transferResult(header.TransferId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doShipTransfer</Name>
+				<Source><![CDATA[
+    public str doShipTransfer()
+    {
+        InventTransferTable header = this.findTransfer(req.getStr('transferId'));
+        Map                 serialsByLine = new Map(Types::Real, Types::Class);
+        int                 lines = req.countOf('lines');
+        int                 i;
+        str                 path;
+
+        this.checkAssigned(header.InventLocationIdFrom);
+
+        for (i = 0; i < lines; i++)
+        {
+            path = strFmt('lines[%1]', i);
+            serialsByLine.insert(req.getReal(path + '.lineNum'), this.serialsOf(path));
+        }
+
+        ETISStorePortalTransfer::construct(portalUser.UserId).ship(header.TransferId, serialsByLine);
+
+        recordId = header.TransferId;
+
+        return this.transferResult(header.TransferId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doReceiveTransfer</Name>
+				<Source><![CDATA[
+    public str doReceiveTransfer()
+    {
+        InventTransferTable header  = this.findTransfer(req.getStr('transferId'));
+        boolean             partial = req.getStr('mode') == 'partial';
+        Map                 serialsByLine = new Map(Types::Real, Types::Class);
+        Map                 qtyByLine     = new Map(Types::Real, Types::Real);
+        int                 lines = req.countOf('lines');
+        int                 i;
+        str                 path;
+        LineNum             lineNum;
+        Set                 serialSet;
+        ListEnumerator      serialEnum;
+        InventQty           received;
+        InventQty           missing;
+        ETISTaxJsonWriter   writer = new ETISTaxJsonWriter();
+
+        this.checkAssigned(header.InventLocationIdTo);
+
+        for (i = 0; i < lines; i++)
+        {
+            path    = strFmt('lines[%1]', i);
+            lineNum = req.getReal(path + '.lineNum');
+
+            if (req.has(path + '.serials'))
+            {
+                serialSet  = new Set(Types::String);
+                serialEnum = this.serialsOf(path).getEnumerator();
+                while (serialEnum.moveNext())
+                {
+                    serialSet.add(serialEnum.current());
+                }
+                serialsByLine.insert(lineNum, serialSet);
+            }
+
+            if (req.has(path + '.qty'))
+            {
+                qtyByLine.insert(lineNum, req.getReal(path + '.qty'));
+            }
+        }
+
+        [received, missing] = ETISStorePortalTransfer::construct(portalUser.UserId).receive(
+            header.TransferId, partial, serialsByLine, qtyByLine, req.getStr('note'));
+
+        recordId = header.TransferId;
+        header   = InventTransferTable::find(header.TransferId);
+
+        writer.beginObject();
+        writer.writeString('transferId', header.TransferId);
+        writer.writeString('status', ETISStorePortalService::statusText(header.TransferStatus));
+        writer.writeNumber('received', received);
+        writer.writeNumber('missing', missing);
+        writer.endObject();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>transferResult</Name>
+				<Source><![CDATA[
+    private str transferResult(InventTransferId _transferId)
+    {
+        ETISTaxJsonWriter   writer = new ETISTaxJsonWriter();
+        InventTransferTable header = InventTransferTable::find(_transferId);
+
+        writer.beginObject();
+        writer.writeString('transferId', header.TransferId);
+        writer.writeString('status', ETISStorePortalService::statusText(header.TransferStatus));
+        writer.endObject();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doStock</Name>
+				<Source><![CDATA[
+    public str doStock()
+    {
+        ETISTaxJsonWriter   writer = new ETISTaxJsonWriter();
+        str                 warehouseId = req.getStr('warehouseId');
+        str                 search      = req.getStr('search');
+        boolean             inStockOnly = req.getBool('inStockOnly', true);
+        int                 top = req.getReal('top') > 0 ? real2int(req.getReal('top')) : 500;
+        int                 rows;
+        InventSum           inventSum;
+        InventDim           inventDim;
+        InventTable         inventTable;
+        str                 itemName;
+
+        this.checkAssigned(warehouseId);
+
+        writer.beginArray();
+
+        while select ItemId, sum(PhysicalInvent), sum(AvailPhysical), sum(ReservPhysical) from inventSum
+            group by ItemId
+            where inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == warehouseId
+        {
+            if (inStockOnly && inventSum.PhysicalInvent == 0)
+            {
+                continue;
+            }
+
+            inventTable = InventTable::find(inventSum.ItemId);
+            itemName    = inventTable.defaultProductName();
+
+            if (search
+                && !strScan(inventSum.ItemId, search, 1, strLen(inventSum.ItemId))
+                && !strScan(itemName, search, 1, strLen(itemName)))
+            {
+                continue;
+            }
+
+            writer.beginObject();
+            writer.writeString('itemId', inventSum.ItemId);
+            writer.writeString('itemName', itemName);
+            writer.writeString('unit', inventTable.inventUnitId());
+            writer.writeBoolean('serialTracked', ETISStorePortalTransfer::isSerialTracked(inventSum.ItemId));
+            writer.writeNumber('onHand', inventSum.PhysicalInvent);
+            writer.writeNumber('available', inventSum.AvailPhysical);
+            writer.writeNumber('reserved', inventSum.ReservPhysical);
+            writer.endObject();
+
+            rows++;
+            if (rows >= top)
+            {
+                break;
+            }
+        }
+
+        writer.endArray();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>statusText</Name>
+				<Source><![CDATA[
+    private static str statusText(InventTransferStatus _status)
+    {
+        switch (_status)
+        {
+            case InventTransferStatus::Created:
+                return 'Created';
+            case InventTransferStatus::Shipped:
+                return 'Shipped';
+            case InventTransferStatus::Received:
+                return 'Received';
+        }
+
+        return 'Other';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doSerials</Name>
+				<Source><![CDATA[
+    public str doSerials()
+    {
+        ETISTaxJsonWriter   writer = new ETISTaxJsonWriter();
+        str                 warehouseId = req.getStr('warehouseId');
+        ItemId              itemId      = req.getStr('itemId');
+        InventSum           inventSum;
+        InventDim           inventDim;
+
+        this.checkAssigned(warehouseId);
+
+        writer.beginArray();
+
+        while select sum(PhysicalInvent), sum(AvailPhysical) from inventSum
+            where inventSum.ItemId == itemId
+               && inventSum.Closed == NoYes::No
+            join inventSerialId from inventDim
+                group by inventSerialId
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == warehouseId
+        {
+            if (inventSum.PhysicalInvent == 0)
+            {
+                continue;
+            }
+
+            writer.beginObject();
+            writer.writeString('serial', inventDim.inventSerialId);
+            writer.writeNumber('onHand', inventSum.PhysicalInvent);
+            writer.writeNumber('available', inventSum.AvailPhysical);
+            writer.writeString('state', inventSum.AvailPhysical >= inventSum.PhysicalInvent ? 'Available' : 'Reserved');
+            writer.endObject();
+        }
+
+        writer.endArray();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dateText</Name>
+				<Source><![CDATA[
+    private static str dateText(date _date)
+    {
+        if (!_date)
+        {
+            return '';
+        }
+
+        return date2Str(_date, 321, DateDay::Digits2, DateSeparator::Hyphen, DateMonth::Digits2, DateSeparator::Hyphen, DateYear::Digits4, DateFlags::None);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dateTimeText</Name>
+				<Source><![CDATA[
+    private static str dateTimeText(utcdatetime _dateTime)
+    {
+        if (_dateTime == DateTimeUtil::minValue())
+        {
+            return '';
+        }
+
+        return DateTimeUtil::toStr(_dateTime) + 'Z';
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -73,6 +73,28 @@
 		</AxMenuElement>
 		<AxMenuElement xmlns=""
 			i:type="AxMenuElementSubMenu">
+			<Name>StorePortal</Name>
+			<Label>@ETISStorePortal:ETISStorePortal</Label>
+			<Elements>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISStorePortalUser</Name>
+					<MenuItemName>ETISStorePortalUser</MenuItemName>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISStorePortalTransferIssue</Name>
+					<MenuItemName>ETISStorePortalTransferIssue</MenuItemName>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISStorePortalParameters</Name>
+					<MenuItemName>ETISStorePortalParameters</MenuItemName>
+				</AxMenuElement>
+			</Elements>
+		</AxMenuElement>
+		<AxMenuElement xmlns=""
+			i:type="AxMenuElementSubMenu">
 			<Name>TaxIntegration</Name>
 			<Label>@ETISTax:ETISTaxIntegration</Label>
 			<Elements>

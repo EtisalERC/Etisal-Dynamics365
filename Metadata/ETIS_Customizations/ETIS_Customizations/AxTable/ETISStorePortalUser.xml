@@ -1,0 +1,479 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalUser</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Users who sign in to the store portal. The password is kept only as a salted PBKDF2 hash.
+/// </summary>
+public class ETISStorePortalUser extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>initValue</Name>
+				<Source><![CDATA[
+    public void initValue()
+    {
+        super();
+
+        this.Active             = NoYes::Yes;
+        this.MustChangePassword = NoYes::Yes;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validateWrite</Name>
+				<Source><![CDATA[
+    public boolean validateWrite()
+    {
+        boolean ret = super();
+
+        if (ret && (strFind(this.UserId, ' ', 1, strLen(this.UserId)) || this.UserId != strLRTrim(this.UserId)))
+        {
+            ret = checkFailed("The user name cannot contain spaces.");
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>update</Name>
+				<Source><![CDATA[
+    public void update()
+    {
+        boolean signOut = this.PasswordHash != this.orig().PasswordHash
+                       || (this.Active == NoYes::No && this.orig().Active == NoYes::Yes);
+
+        super();
+
+        // A new password or a blocked user ends every open session of the user.
+        if (signOut)
+        {
+            ETISStorePortalSession::deleteForUser(this.UserId);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>editPassword</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sets a new password. Nothing is ever shown: the password cannot be read back.
+    /// </summary>
+    public edit str editPassword(boolean _set, str _password)
+    {
+        if (_set && _password)
+        {
+            if (this.checkPassword(_password))
+            {
+                this.setPassword(_password);
+                info(strFmt("The password of %1 is set. Save the user to keep it.", this.UserId));
+            }
+        }
+
+        return '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>displayHasPassword</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Shows whether the user has a password.
+    /// </summary>
+    [SysClientCacheDataMethodAttribute(true)]
+    public display NoYesId displayHasPassword()
+    {
+        return this.PasswordHash ? NoYes::Yes : NoYes::No;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkPassword</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks that a new password is long and mixed enough.
+    /// </summary>
+    /// <returns>true when the password can be used; otherwise, false, with the reason in the infolog.</returns>
+    public boolean checkPassword(str _password)
+    {
+        int minLength = max(6, ETISStorePortalParameters::find().MinPasswordLength);
+
+        if (strLen(_password) < minLength)
+        {
+            return checkFailed(strFmt("The password must have at least %1 characters.", minLength));
+        }
+
+        if (strLen(_password) > 128)
+        {
+            return checkFailed("The password cannot be longer than 128 characters.");
+        }
+
+        if (!strKeep(_password, '0123456789') || strLen(strKeep(_password, '0123456789')) == strLen(_password))
+        {
+            return checkFailed("The password must contain letters and digits.");
+        }
+
+        if (this.UserId && strScan(_password, this.UserId, 1, strLen(_password)))
+        {
+            return checkFailed("The password cannot contain the user name.");
+        }
+
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setPassword</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Stores the salted hash of a new password and clears the lockout. The caller saves the record.
+    /// </summary>
+    public void setPassword(str _password)
+    {
+        str salt;
+        str hash;
+        int iterations;
+
+        [hash, salt, iterations] = ETISStorePortalPassword::hashPassword(_password);
+
+        this.PasswordHash            = hash;
+        this.PasswordSalt            = salt;
+        this.PasswordIterations      = iterations;
+        this.PasswordChangedDateTime = DateTimeUtil::utcNow();
+        this.FailedLoginCount        = 0;
+        this.LockedUntil             = DateTimeUtil::minValue();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>verifyPassword</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks a password against the stored hash.
+    /// </summary>
+    public boolean verifyPassword(str _password)
+    {
+        if (!this.PasswordHash || !this.PasswordSalt || !_password)
+        {
+            return false;
+        }
+
+        return ETISStorePortalPassword::verify(_password, this.PasswordHash, this.PasswordSalt, this.PasswordIterations);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isLocked</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether the user is locked out after too many wrong passwords.
+    /// </summary>
+    public boolean isLocked()
+    {
+        return this.LockedUntil != DateTimeUtil::minValue() && this.LockedUntil > DateTimeUtil::utcNow();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>unlock</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Clears the lockout of a user.
+    /// </summary>
+    public static void unlock(ETISStorePortalUserId _userId)
+    {
+        ETISStorePortalUser user;
+
+        ttsbegin;
+
+        user = ETISStorePortalUser::find(_userId, true);
+
+        if (user)
+        {
+            user.FailedLoginCount = 0;
+            user.LockedUntil      = DateTimeUtil::minValue();
+            user.update();
+        }
+
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>exist</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether a store portal user exists.
+    /// </summary>
+    public static boolean exist(ETISStorePortalUserId _userId)
+    {
+        return _userId && (select firstonly RecId from ETISStorePortalUser where ETISStorePortalUser.UserId == _userId).RecId != 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds a store portal user.
+    /// </summary>
+    /// <param name = "_userId">The user name.</param>
+    /// <param name = "_forUpdate">true to select the record for update.</param>
+    /// <returns>The user, or an empty buffer.</returns>
+    public static ETISStorePortalUser find(ETISStorePortalUserId _userId, boolean _forUpdate = false)
+    {
+        ETISStorePortalUser user;
+
+        user.selectForUpdate(_forUpdate);
+
+        if (_userId)
+        {
+            select firstonly user
+                where user.UserId == _userId;
+        }
+
+        return user;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISStorePortal:ETISStorePortalUserDev</DeveloperDocumentation>
+	<FormRef>ETISStorePortalUser</FormRef>
+	<Label>@ETISStorePortal:ETISStorePortalUser</Label>
+	<TableGroup>Main</TableGroup>
+	<TitleField1>UserId</TitleField1>
+	<TitleField2>Name</TitleField2>
+	<CacheLookup>Found</CacheLookup>
+	<ClusteredIndex>UserIdx</ClusteredIndex>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>UserIdx</PrimaryIndex>
+	<ReplacementKey>UserIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions>
+		<AxTableDeleteAction>
+			<Name>ETISStorePortalUserWarehouse</Name>
+			<DeleteAction>Cascade</DeleteAction>
+			<Relation>ETISStorePortalUser</Relation>
+			<Table>ETISStorePortalUserWarehouse</Table>
+		</AxTableDeleteAction>
+		<AxTableDeleteAction>
+			<Name>ETISStorePortalSession</Name>
+			<DeleteAction>Cascade</DeleteAction>
+			<Relation>ETISStorePortalUser</Relation>
+			<Table>ETISStorePortalSession</Table>
+		</AxTableDeleteAction>
+	</DeleteActions>
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>UserId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Name</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Active</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>UserId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Name</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>UserId</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>General</Name>
+			<Label>@SYS2952</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>Name</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Active</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>SignIn</Name>
+			<Label>@ETISStorePortal:ETISStorePortalSecurity</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>MustChangePassword</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>PasswordChangedDateTime</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>LastLoginDateTime</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>FailedLoginCount</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>LockedUntil</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>UserId</Name>
+			<AllowEditOnCreate>Yes</AllowEditOnCreate>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISStorePortalUserId</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Name</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Description</ExtendedDataType>
+			<Label>@ETISStorePortal:ETISStorePortalUserName</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>Active</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>NoYesId</ExtendedDataType>
+			<HelpText>@ETISStorePortal:ETISStorePortalActiveHelp</HelpText>
+			<Label>@ETISStorePortal:ETISStorePortalActive</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>MustChangePassword</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>NoYesId</ExtendedDataType>
+			<HelpText>@ETISStorePortal:ETISStorePortalMustChangePasswordHelp</HelpText>
+			<Label>@ETISStorePortal:ETISStorePortalMustChangePassword</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>PasswordHash</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>Description255</ExtendedDataType>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>PasswordSalt</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>Description255</ExtendedDataType>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>PasswordIterations</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>PasswordChangedDateTime</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<Label>@ETISStorePortal:ETISStorePortalPasswordChanged</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>LastLoginDateTime</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<Label>@ETISStorePortal:ETISStorePortalLastLogin</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>FailedLoginCount</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<HelpText>@ETISStorePortal:ETISStorePortalFailedLoginsHelp</HelpText>
+			<Label>@ETISStorePortal:ETISStorePortalFailedLogins</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>LockedUntil</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<HelpText>@ETISStorePortal:ETISStorePortalLockedUntilHelp</HelpText>
+			<Label>@ETISStorePortal:ETISStorePortalLockedUntil</Label>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>UserIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>UserId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

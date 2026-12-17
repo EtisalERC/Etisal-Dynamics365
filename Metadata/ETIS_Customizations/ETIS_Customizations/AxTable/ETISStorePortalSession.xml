@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalSession</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Signed-in store portal sessions. Only the SHA-256 hash of each session token is stored.
+/// </summary>
+public class ETISStorePortalSession extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>findByToken</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the session of a token.
+    /// </summary>
+    /// <param name = "_token">The session token the store portal sent.</param>
+    /// <param name = "_forUpdate">true to select the record for update.</param>
+    /// <returns>The session, or an empty buffer.</returns>
+    public static ETISStorePortalSession findByToken(str _token, boolean _forUpdate = false)
+    {
+        ETISStorePortalSession session;
+        str tokenHash;
+
+        session.selectForUpdate(_forUpdate);
+
+        if (_token)
+        {
+            tokenHash = ETISStorePortalPassword::sha256Hex(_token);
+
+            select firstonly session
+                where session.TokenHash == tokenHash;
+        }
+
+        return session;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>deleteForUser</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Ends every session of a user.
+    /// </summary>
+    public static void deleteForUser(ETISStorePortalUserId _userId)
+    {
+        ETISStorePortalSession session;
+
+        if (_userId)
+        {
+            ttsbegin;
+            delete_from session
+                where session.UserId == _userId;
+            ttscommit;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>deleteExpired</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Deletes the sessions that have expired.
+    /// </summary>
+    public static void deleteExpired()
+    {
+        ETISStorePortalSession session;
+        utcdatetime now = DateTimeUtil::utcNow();
+
+        ttsbegin;
+        delete_from session
+            where session.ExpiresDateTime < now;
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISStorePortal:ETISStorePortalSessionDev</DeveloperDocumentation>
+	<Label>@ETISStorePortal:ETISStorePortalSession</Label>
+	<TableGroup>Transaction</TableGroup>
+	<TitleField1>UserId</TitleField1>
+	<TitleField2>ExpiresDateTime</TitleField2>
+	<ClusteredIndex>TokenHashIdx</ClusteredIndex>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<PrimaryIndex>TokenHashIdx</PrimaryIndex>
+	<ReplacementKey>TokenHashIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>UserId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ExpiresDateTime</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>TokenHash</Name>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>Description255</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>UserId</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISStorePortalUserId</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>ExpiresDateTime</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>TokenHashIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>TokenHash</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+		<AxTableIndex>
+			<Name>UserIdx</Name>
+			<AllowDuplicates>Yes</AllowDuplicates>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>UserId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>ETISStorePortalUser</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>ETISStorePortalUser</RelatedTable>
+			<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+			<RelationshipType>Composition</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>UserId</Name>
+					<Field>UserId</Field>
+					<RelatedField>UserId</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+			<Index>UserIdx</Index>
+		</AxTableRelation>
+	</Relations>
+	<StateMachines />
+</AxTable>

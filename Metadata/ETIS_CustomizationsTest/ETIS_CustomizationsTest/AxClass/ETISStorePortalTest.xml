@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// End-to-end test of the store portal API in company erc: sign-in, lockout, password change, stock and serials,
+/// create and ship a transfer with serials, partial receipt with a missing serial, then the rest.
+/// Commits: leaves the transit warehouse setup, the test user and the transfer orders.
+/// Results go to C:\Temp\ETISStorePortalTest.
+/// </summary>
+[SysTestTarget(classStr(ETISStorePortalService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISStorePortalTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISStorePortalTest';
+    public const str TestUser     = 'TEST.STORE1';
+    public const str FromWh       = 'RET-Alex';
+    public const str ToWh         = 'E-Commerce';
+    public const str OtherWh      = 'CR-ALX';
+    public const str SerialItem   = 'A3959H61';
+    public const str PlainItem    = 'TCLSPT766UG';
+    public const str Password1    = 'Start1234';
+    public const str Password2    = 'Store5678x';
+
+    str report;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>log</Name>
+				<Source><![CDATA[
+    private void log(str _title, str _text)
+    {
+        report += '=== ' + _title + '\n' + _text + '\n\n';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>call</Name>
+				<Source><![CDATA[
+    private ETISStorePortalJson call(str _operation, str _request)
+    {
+        ETISStorePortalService service = new ETISStorePortalService();
+        str response = new DictClass(classNum(ETISStorePortalService)).callObject(_operation, service, _request);
+
+        this.log(_operation + ' ' + _request, response);
+
+        return ETISStorePortalJson::construct(response);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setupUser</Name>
+				<Source><![CDATA[
+    private void setupUser()
+    {
+        ETISStorePortalUser          portalUser;
+        ETISStorePortalUserWarehouse userWarehouse;
+
+        ttsbegin;
+
+        portalUser = ETISStorePortalUser::find(TestUser, true);
+        if (!portalUser)
+        {
+            portalUser.initValue();
+            portalUser.UserId = TestUser;
+            portalUser.Name   = 'Test store user (Alex)';
+            portalUser.insert();
+            portalUser = ETISStorePortalUser::find(TestUser, true);
+        }
+
+        portalUser.Active             = NoYes::Yes;
+        portalUser.MustChangePassword = NoYes::Yes;
+        portalUser.setPassword(Password1);
+        portalUser.update();
+
+        delete_from userWarehouse where userWarehouse.UserId == TestUser;
+
+        userWarehouse.clear();
+        userWarehouse.UserId           = TestUser;
+        userWarehouse.InventLocationId = FromWh;
+        userWarehouse.insert();
+
+        userWarehouse.clear();
+        userWarehouse.UserId           = TestUser;
+        userWarehouse.InventLocationId = ToWh;
+        userWarehouse.insert();
+
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testStorePortalFlow</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testStorePortalFlow()
+    {
+        ETISStorePortalJson  res;
+        ETISStorePortalUser  portalUser;
+        str token;
+        str serial1;
+        str serial2;
+        str transferId;
+        int i;
+
+        changecompany('erc')
+        {
+            try
+            {
+                ETISStorePortalParameters::setupTransitWarehouse();
+                this.assertTrue(InventLocation::find(FromWh).InventLocationIdTransit != '', 'transit warehouse set');
+
+                this.setupUser();
+
+                portalUser = ETISStorePortalUser::find(TestUser);
+                this.assertTrue(strLen(portalUser.PasswordHash) > 30, 'password hashed');
+                this.assertFalse(strScan(portalUser.PasswordHash + portalUser.PasswordSalt, Password1, 1, 1000) != 0, 'no clear password stored');
+
+                // Wrong password.
+                res = this.call('login', strFmt('{"userId":"%1","password":"wrong-1"}', TestUser));
+                this.assertFalse(res.getBool('success'), 'wrong password refused');
+                this.assertEquals('AUTH', res.getStr('code'));
+                this.assertEquals(1, ETISStorePortalUser::find(TestUser).FailedLoginCount, 'failed sign-in counted');
+
+                // Right password, must change it first.
+                res = this.call('login', strFmt('{"userId":"%1","password":"%2"}', TestUser, Password1));
+                this.assertTrue(res.getBool('success'), 'login');
+                token = res.getStr('data.token');
+                this.assertTrue(strLen(token) > 30, 'token');
+                this.assertEquals(2, res.countOf('data.warehouses'), 'two warehouses');
+
+                res = this.call('getStock', strFmt('{"token":"%1","warehouseId":"%2"}', token, FromWh));
+                this.assertEquals('PASSWORD_CHANGE', res.getStr('code'), 'must change password first');
+
+                res = this.call('changePassword', strFmt('{"token":"%1","currentPassword":"%2","newPassword":"%3"}', token, Password1, Password2));
+                this.assertTrue(res.getBool('success'), 'password changed');
+                res = this.call('getSession', strFmt('{"token":"%1"}', token));
+                this.assertEquals('AUTH', res.getStr('code'), 'old token ended');
+
+                res = this.call('login', strFmt('{"userId":"%1","password":"%2"}', TestUser, Password2));
+                this.assertTrue(res.getBool('success'), 'login with new password');
+                token = res.getStr('data.token');
+
+                // Not assigned warehouse.
+                res = this.call('getStock', strFmt('{"token":"%1","warehouseId":"%2"}', token, OtherWh));
+                this.assertEquals('FORBIDDEN', res.getStr('code'), 'other warehouse refused');
+
+                // Stock and serials.
+                res = this.call('getStock', strFmt('{"token":"%1","warehouseId":"%2","search":"%3"}', token, FromWh, SerialItem));
+                this.assertTrue(res.getBool('success'), 'stock');
+                this.assertTrue(res.getReal('data[0].onHand') >= 2, 'serial item on hand');
+
+                res = this.call('getSerials', strFmt('{"token":"%1","warehouseId":"%2","itemId":"%3"}', token, FromWh, SerialItem));
+                this.assertTrue(res.countOf('data') >= 2, 'serials listed');
+
+                for (i = 0; i < res.countOf('data') && !serial2; i++)
+                {
+                    if (res.getStr(strFmt('data[%1].state', i)) == 'Available')
+                    {
+                        if (!serial1)
+                        {
+                            serial1 = res.getStr(strFmt('data[%1].serial', i));
+                        }
+                        else
+                        {
+                            serial2 = res.getStr(strFmt('data[%1].serial', i));
+                        }
+                    }
+                }
+
+                // Wrong serial count is refused and nothing is created.
+                res = this.call('createTransfer', strFmt('{"token":"%1","fromWarehouseId":"%2","toWarehouseId":"%3","shipNow":true,"lines":[{"itemId":"%4","qty":2,"serials":["%5"]}]}',
+                    token, FromWh, ToWh, SerialItem, serial1));
+                this.assertFalse(res.getBool('success'), 'serial count checked');
+
+                // Create and ship.
+                res = this.call('createTransfer', strFmt('{"token":"%1","fromWarehouseId":"%2","toWarehouseId":"%3","shipNow":true,"lines":[{"itemId":"%4","qty":2,"serials":["%5","%6"]},{"itemId":"%7","qty":1}]}',
+                    token, FromWh, ToWh, SerialItem, serial1, serial2, PlainItem));
+                this.assertTrue(res.getBool('success'), 'transfer created and shipped');
+                transferId = res.getStr('data.transferId');
+                this.assertEquals('Shipped', res.getStr('data.status'));
+
+                res = this.call('getTransfers', strFmt('{"token":"%1","direction":"incoming","warehouseId":"%2"}', token, ToWh));
+                this.assertEquals(transferId, res.getStr('data[0].transferId'), 'listed as incoming');
+
+                res = this.call('getTransfer', strFmt('{"token":"%1","transferId":"%2"}', token, transferId));
+                this.assertEquals(2, res.countOf('data.lines[0].inTransitSerials'), 'two serials in transit');
+                this.assertTrue(res.getBool('data.canReceive'), 'can receive');
+
+                // Partial receipt: the second serial is missing.
+                res = this.call('receiveTransfer', strFmt('{"token":"%1","transferId":"%2","mode":"partial","note":"box opened","lines":[{"lineNum":1,"serials":["%3"]},{"lineNum":2,"qty":1}]}',
+                    token, transferId, serial1));
+                this.assertTrue(res.getBool('success'), 'partial receipt');
+                this.assertEquals(2.0, res.getReal('data.received'));
+                this.assertEquals(1.0, res.getReal('data.missing'));
+                this.assertTrue(ETISStorePortalTransferIssue::hasOpenIssues(transferId), 'issue saved');
+
+                res = this.call('getTransfer', strFmt('{"token":"%1","transferId":"%2"}', token, transferId));
+                this.assertEquals(serial2, res.getStr('data.lines[0].inTransitSerials[0]'), 'missing serial still in transit');
+                this.assertEquals(serial1, res.getStr('data.lines[0].receivedSerials[0]'), 'received serial');
+
+                // The missing serial turns up: full receipt of the rest closes the issue.
+                res = this.call('receiveTransfer', strFmt('{"token":"%1","transferId":"%2","mode":"full"}', token, transferId));
+                this.assertTrue(res.getBool('success'), 'rest received');
+                this.assertEquals('Received', res.getStr('data.status'));
+                this.assertFalse(ETISStorePortalTransferIssue::hasOpenIssues(transferId), 'issue resolved');
+
+                res = this.call('logout', strFmt('{"token":"%1"}', token));
+                res = this.call('getSession', strFmt('{"token":"%1"}', token));
+                this.assertEquals('AUTH', res.getStr('code'), 'signed out');
+            }
+            finally
+            {
+                System.IO.Directory::CreateDirectory(OutputFolder);
+                System.IO.File::WriteAllText(OutputFolder + @'\report.txt', report);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalUserWarehouse</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Warehouses that a store portal user can see and move stock from or to.
+/// </summary>
+public class ETISStorePortalUserWarehouse extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>validateWrite</Name>
+				<Source><![CDATA[
+    public boolean validateWrite()
+    {
+        boolean ret = super();
+
+        if (ret && InventLocation::find(this.InventLocationId).InventLocationType == InventLocationType::Transit)
+        {
+            ret = checkFailed(strFmt("Warehouse %1 is a transit warehouse and cannot be assigned to a user.", this.InventLocationId));
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>displayWarehouseName</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The name of the warehouse.
+    /// </summary>
+    [SysClientCacheDataMethodAttribute(true)]
+    public display Name displayWarehouseName()
+    {
+        return InventLocation::find(this.InventLocationId).Name;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>displayStoreCode</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The store code of the warehouse, from the store mapping.
+    /// </summary>
+    [SysClientCacheDataMethodAttribute(true)]
+    public display ETISStoreCode displayStoreCode()
+    {
+        return ETISStoreMapping::find(this.InventLocationId).StoreCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>exist</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether a warehouse is assigned to a store portal user.
+    /// </summary>
+    public static boolean exist(ETISStorePortalUserId _userId, InventLocationId _inventLocationId)
+    {
+        ETISStorePortalUserWarehouse userWarehouse;
+
+        if (!_userId || !_inventLocationId)
+        {
+            return false;
+        }
+
+        select firstonly RecId from userWarehouse
+            where userWarehouse.UserId           == _userId
+               && userWarehouse.InventLocationId == _inventLocationId;
+
+        return userWarehouse.RecId != 0;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISStorePortal:ETISStorePortalUserWarehouseDev</DeveloperDocumentation>
+	<Label>@ETISStorePortal:ETISStorePortalUserWarehouse</Label>
+	<TableGroup>Group</TableGroup>
+	<TitleField1>UserId</TitleField1>
+	<TitleField2>InventLocationId</TitleField2>
+	<CacheLookup>Found</CacheLookup>
+	<ClusteredIndex>UserWarehouseIdx</ClusteredIndex>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>UserWarehouseIdx</PrimaryIndex>
+	<ReplacementKey>UserWarehouseIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>UserId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>InventLocationId</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>UserId</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISStorePortalUserId</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InventLocationId</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>InventLocationId</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>UserWarehouseIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>UserId</DataField>
+				</AxTableIndexField>
+				<AxTableIndexField>
+					<DataField>InventLocationId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>ETISStorePortalUser</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>ETISStorePortalUser</RelatedTable>
+			<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+			<RelationshipType>Composition</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>UserId</Name>
+					<Field>UserId</Field>
+					<RelatedField>UserId</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+			<Index>UserIdx</Index>
+		</AxTableRelation>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>InventLocation</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<OnDelete>Restricted</OnDelete>
+			<RelatedTable>InventLocation</RelatedTable>
+			<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>InventLocationId</Name>
+					<Field>InventLocationId</Field>
+					<RelatedField>InventLocationId</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+			<Index>InventLocationIdx</Index>
+		</AxTableRelation>
+	</Relations>
+	<StateMachines />
+</AxTable>

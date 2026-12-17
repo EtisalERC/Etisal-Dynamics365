@@ -26,6 +26,9 @@
 		<AxSecurityDutyReference>
 			<Name>ETISTaxIntegrationMaintain</Name>
 		</AxSecurityDutyReference>
+		<AxSecurityDutyReference>
+			<Name>ETISStorePortalAdmin</Name>
+		</AxSecurityDutyReference>
 	</Duties>
 	<Privileges />
 	<SubRoles />

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalAdmin</Name>
+	<Description>@ETISStorePortal:ETISStorePortalAdminDesc</Description>
+	<Label>@ETISStorePortal:ETISStorePortalAdmin</Label>
+	<Privileges>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISStorePortalUserMaintain</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISStorePortalParametersMaintain</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISStorePortalIssueMaintain</Name>
+		</AxSecurityPrivilegeReference>
+	</Privileges>
+</AxSecurityDuty>

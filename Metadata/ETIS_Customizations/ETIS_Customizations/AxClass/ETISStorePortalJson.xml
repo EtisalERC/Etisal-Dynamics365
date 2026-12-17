@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalJson</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Reads the JSON request of a store portal API call by path (for example lines[0].serials[2]).
+/// </summary>
+public final class ETISStorePortalJson
+{
+    Newtonsoft.Json.Linq.JToken root;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Parses a request; an empty request reads as an empty object.
+    /// </summary>
+    public static ETISStorePortalJson construct(str _json)
+    {
+        ETISStorePortalJson reader = new ETISStorePortalJson();
+        str json = strLRTrim(_json);
+
+        if (!json)
+        {
+            json = '{}';
+        }
+
+        try
+        {
+            reader.parmRoot(Newtonsoft.Json.Linq.JToken::Parse(json));
+        }
+        catch (Exception::CLRError)
+        {
+            throw error("The request is not valid JSON.");
+        }
+
+        return reader;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRoot</Name>
+				<Source><![CDATA[
+    public Newtonsoft.Json.Linq.JToken parmRoot(Newtonsoft.Json.Linq.JToken _root = root)
+    {
+        root = _root;
+        return root;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>token</Name>
+				<Source><![CDATA[
+    private Newtonsoft.Json.Linq.JToken token(str _path)
+    {
+        Newtonsoft.Json.Linq.JToken token;
+
+        if (CLRInterop::isNull(root))
+        {
+            return null;
+        }
+
+        try
+        {
+            token = root.SelectToken(_path);
+        }
+        catch (Exception::CLRError)
+        {
+            return null;
+        }
+
+        if (CLRInterop::isNull(token) || token.get_Type() == Newtonsoft.Json.Linq.JTokenType::Null)
+        {
+            return null;
+        }
+
+        return token;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>has</Name>
+				<Source><![CDATA[
+    public boolean has(str _path)
+    {
+        return !CLRInterop::isNull(this.token(_path));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getStr</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The text at a path, trimmed; empty when there is none.
+    /// </summary>
+    public str getStr(str _path)
+    {
+        Newtonsoft.Json.Linq.JToken token = this.token(_path);
+        str text;
+
+        if (!CLRInterop::isNull(token))
+        {
+            text = token.ToString();
+        }
+
+        return strLRTrim(text);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getReal</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The number at a path; 0 when there is none.
+    /// </summary>
+    public real getReal(str _path)
+    {
+        Newtonsoft.Json.Linq.JToken token = this.token(_path);
+        System.Object value;
+        real number;
+
+        if (!CLRInterop::isNull(token))
+        {
+            try
+            {
+                value  = token.ToObject(System.Type::GetType('System.Decimal'));
+                number = System.Convert::ToDecimal(value, System.Globalization.CultureInfo::get_InvariantCulture());
+            }
+            catch (Exception::CLRError)
+            {
+                throw error(strFmt("%1 must be a number.", _path));
+            }
+        }
+
+        return number;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getBool</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The true/false value at a path; the default when there is none.
+    /// </summary>
+    public boolean getBool(str _path, boolean _default = false)
+    {
+        str text = this.getStr(_path);
+
+        if (!text)
+        {
+            return _default;
+        }
+
+        return text == 'True' || text == 'true' || text == '1' || text == 'yes' || text == 'Yes';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>countOf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The number of items in the array at a path; 0 when there is none.
+    /// </summary>
+    public int countOf(str _path)
+    {
+        int items;
+
+        while (this.has(strFmt('%1[%2]', _path, items)))
+        {
+            items++;
+        }
+
+        return items;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getStrList</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The texts of the array at a path, trimmed and without empty ones.
+    /// </summary>
+    public List getStrList(str _path)
+    {
+        List values = new List(Types::String);
+        int  items  = this.countOf(_path);
+        int  i;
+        str  value;
+
+        for (i = 0; i < items; i++)
+        {
+            value = this.getStr(strFmt('%1[%2]', _path, i));
+            if (value)
+            {
+                values.addEnd(value);
+            }
+        }
+
+        return values;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

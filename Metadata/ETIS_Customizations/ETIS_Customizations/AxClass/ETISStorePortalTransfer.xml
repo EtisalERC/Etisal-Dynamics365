@@ -1,0 +1,733 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalTransfer</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Creates, ships and receives transfer orders for the store portal, with serial numbers.
+/// </summary>
+/// <remarks>
+/// Ship: the serial numbers the store scanned are reserved on the transfer line, then the whole remaining quantity is shipped.
+/// Receive: the receipt lines are exploded per serial number; in a partial receipt only the scanned serial numbers
+/// (or the given quantity) are received and the rest is saved as an open issue. It stays in transit.
+/// </remarks>
+public final class ETISStorePortalTransfer
+{
+    ETISStorePortalUserId portalUserId;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISStorePortalTransfer construct(ETISStorePortalUserId _portalUserId)
+    {
+        ETISStorePortalTransfer transfer = new ETISStorePortalTransfer();
+
+        transfer.parmPortalUserId(_portalUserId);
+
+        return transfer;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPortalUserId</Name>
+				<Source><![CDATA[
+    public ETISStorePortalUserId parmPortalUserId(ETISStorePortalUserId _portalUserId = portalUserId)
+    {
+        portalUserId = _portalUserId;
+        return portalUserId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isSerialTracked</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether an item is tracked by serial number.
+    /// </summary>
+    public static boolean isSerialTracked(ItemId _itemId)
+    {
+        return InventDimGroupSetup::newItemId(_itemId).getFieldSetup(fieldNum(InventDim, InventSerialId)).isActive();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>today</Name>
+				<Source><![CDATA[
+    private static TransDate today()
+    {
+        return DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createHeader</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates a transfer order header. Must run in a transaction.
+    /// </summary>
+    public InventTransferTable createHeader(InventLocationId _from, InventLocationId _to)
+    {
+        InventTransferTable header;
+        InventLocation      fromWarehouse = InventLocation::find(_from);
+        InventLocation      toWarehouse   = InventLocation::find(_to);
+
+        if (!fromWarehouse)
+        {
+            throw error(strFmt("Warehouse %1 does not exist.", _from));
+        }
+
+        if (!toWarehouse || toWarehouse.InventLocationType == InventLocationType::Transit)
+        {
+            throw error(strFmt("Warehouse %1 does not exist or cannot receive transfers.", _to));
+        }
+
+        if (_from == _to)
+        {
+            throw error("The from and to warehouses must be different.");
+        }
+
+        if (!fromWarehouse.InventLocationIdTransit)
+        {
+            throw error(strFmt("Warehouse %1 has no transit warehouse. Run Set up transit warehouse in the store portal parameters.", _from));
+        }
+
+        header.clear();
+        header.initValue();
+        header.TransferId = NumberSeq::newGetNum(InventParameters::numRefTransferId()).num();
+
+        header.InventLocationIdFrom = _from;
+        header.modifiedField(fieldNum(InventTransferTable, InventLocationIdFrom));
+        header.InventLocationIdTo = _to;
+        header.modifiedField(fieldNum(InventTransferTable, InventLocationIdTo));
+
+        if (!header.InventLocationIdTransit)
+        {
+            header.InventLocationIdTransit = fromWarehouse.InventLocationIdTransit;
+        }
+
+        header.ShipDate    = ETISStorePortalTransfer::today();
+        header.ReceiveDate = ETISStorePortalTransfer::today();
+        header.ETISPortalCreatedBy = portalUserId;
+
+        if (!header.validateWrite())
+        {
+            throw error(strFmt("Transfer order %1 cannot be created.", header.TransferId));
+        }
+
+        header.insert();
+
+        return header;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addLine</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Adds a line to a transfer order. Must run in a transaction.
+    /// </summary>
+    public InventTransferLine addLine(InventTransferTable _header, ItemId _itemId, InventQty _qty, LineNum _lineNum)
+    {
+        InventTransferLine  line;
+        InventDim           inventDim;
+        InventTable         inventTable = InventTable::find(_itemId);
+        InventLocation      fromWarehouse = InventLocation::find(_header.InventLocationIdFrom);
+
+        if (!inventTable)
+        {
+            throw error(strFmt("Item %1 does not exist.", _itemId));
+        }
+
+        if (_qty <= 0)
+        {
+            throw error(strFmt("The quantity of item %1 must be more than 0.", _itemId));
+        }
+
+        if (ETISStorePortalTransfer::isSerialTracked(_itemId) && frac(_qty) != 0)
+        {
+            throw error(strFmt("Item %1 has serial numbers: the quantity must be a whole number.", _itemId));
+        }
+
+        line.clear();
+        line.initValue();
+        line.initFromInventTransferTable(_header, true);
+        line.LineNum = _lineNum;
+
+        line.ItemId = _itemId;
+        line.modifiedField(fieldNum(InventTransferLine, ItemId));
+
+        inventDim = line.inventDim();
+        inventDim.InventSiteId     = fromWarehouse.InventSiteId;
+        inventDim.InventLocationId = fromWarehouse.InventLocationId;
+
+        // Items with the inventory status dimension need a status on the line (the warehouse default, else the WHS default).
+        if (EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_itemId, fieldNum(InventDim, InventStatusId)) && !inventDim.InventStatusId)
+        {
+            inventDim.InventStatusId = fromWarehouse.DefaultStatusId ? fromWarehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
+        }
+
+        // Items without serial numbers ship from one location: the warehouse default, else where the stock is.
+        // Serial lines get their locations when the scanned serials are picked.
+        if (!ETISStorePortalTransfer::isSerialTracked(_itemId)
+            && EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_itemId, fieldNum(InventDim, wMSLocationId)))
+        {
+            inventDim.wMSLocationId = ETISStorePortalTransfer::locationFor(_itemId, fromWarehouse, inventDim.InventStatusId, true);
+        }
+
+        line.InventDimId = InventDim::findOrCreate(inventDim).inventDimId;
+        line.modifiedField(fieldNum(InventTransferLine, InventDimId));
+
+        line.QtyTransfer = _qty;
+        InventMovement::bufferSetRemainQty(line, InventMovSubType::None);
+        InventMovement::bufferSetRemainQty(line, InventMovSubType::TransferOrderTransitFrom);
+        line.modifiedField(fieldNum(InventTransferLine, QtyTransfer));
+
+        if (!line.validateWrite())
+        {
+            throw error(strFmt("Line %1 (item %2) cannot be created.", real2int(_lineNum), _itemId));
+        }
+
+        line.insert();
+
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>ship</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Ships everything that is left to ship on a transfer order, with the given serial numbers.
+    /// </summary>
+    /// <param name = "_transferId">The transfer order.</param>
+    /// <param name = "_serialsByLine">Line number (real) to a List of serial numbers, for the lines of serial items.</param>
+    public void ship(InventTransferId _transferId, Map _serialsByLine)
+    {
+        InventTransferTable     header;
+        InventTransferLine      line;
+        InventTransferParmTable parm;
+        Set                     usedSerials = new Set(Types::String);
+        List                    serials;
+        ListEnumerator          serialEnum;
+        boolean                 anything;
+
+        ttsbegin;
+
+        header = InventTransferTable::find(_transferId, true);
+
+        if (!header)
+        {
+            throw error(strFmt("Transfer order %1 does not exist.", _transferId));
+        }
+
+        while select forupdate line
+            where line.TransferId    == _transferId
+               && line.QtyRemainShip > 0
+        {
+            anything = true;
+
+            if (ETISStorePortalTransfer::isSerialTracked(line.ItemId))
+            {
+                serials = _serialsByLine && _serialsByLine.exists(line.LineNum) ? _serialsByLine.lookup(line.LineNum) : new List(Types::String);
+
+                if (serials.elements() != line.QtyRemainShip)
+                {
+                    throw error(strFmt("Line %1, item %2: scan %3 serial number(s); %4 given.",
+                        real2int(line.LineNum), line.ItemId, real2int(line.QtyRemainShip), serials.elements()));
+                }
+
+                serialEnum = serials.getEnumerator();
+                while (serialEnum.moveNext())
+                {
+                    if (usedSerials.in(line.ItemId + '|' + serialEnum.current()))
+                    {
+                        throw error(strFmt("Serial number %1 of item %2 is scanned twice.", serialEnum.current(), line.ItemId));
+                    }
+                    usedSerials.add(line.ItemId + '|' + serialEnum.current());
+                }
+
+                this.pickSerials(line, serials);
+            }
+        }
+
+        if (!anything)
+        {
+            throw error(strFmt("Transfer order %1 has nothing left to ship.", _transferId));
+        }
+
+        parm.clear();
+        parm.initParmDefault();
+        parm.ParmId        = RunBaseMultiParm::getSysParmId();
+        parm.UpdateType    = InventTransferUpdateType::Shipment;
+        parm.TransferId    = _transferId;
+        parm.ShipUpdateQty = InventTransferShipUpdateQty::All;
+        parm.EditLines     = NoYes::No;
+        parm.TransDate     = ETISStorePortalTransfer::today();
+        parm.insert();
+
+        InventTransferMultiShip::construct().runUpdate(parm);
+
+        header = InventTransferTable::find(_transferId, true);
+        header.ETISPortalShippedBy = portalUserId;
+        header.update();
+
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pickSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Registers the scanned serial numbers as picked on a transfer line, so that the shipment issues exactly them.
+    /// </summary>
+    /// <remarks>
+    /// Serial numbers sit below the location in the reservation hierarchy, so they cannot be reserved on the order;
+    /// picking registration (as Inventory > Pick on the line) is the standard way to choose them.
+    /// </remarks>
+    private void pickSerials(InventTransferLine _line, List _serials)
+    {
+        InventTransOriginId     originId   = InventTransOrigin::findByInventTransId(_line.InventTransId).RecId;
+        InventLocationId        warehouse  = _line.inventDim().InventLocationId;
+        ListEnumerator          serialEnum = _serials.getEnumerator();
+        TmpInventTransWMS       tmpInventTransWMS;
+        InventTransWMS_Pick     pick;
+        InventTrans             inventTrans;
+        InventDim               inventDim;
+        InventDim               serialDim;
+        Query                   query = new Query();
+        QueryBuildDataSource    qbds  = query.addDataSource(tableNum(InventTrans));
+        QueryBuildDataSource    qbdsOrigin;
+        QueryBuildDataSource    qbdsDim;
+        InventSerialId          serialId;
+
+        select sum(Qty) from inventTrans
+            where inventTrans.InventTransOrigin == originId
+               && inventTrans.StatusIssue       == StatusIssue::Picked;
+
+        if (inventTrans.Qty)
+        {
+            throw error(strFmt("Line %1, item %2 is already partly picked in D365. Ship it in D365, or remove the picking first.", real2int(_line.LineNum), _line.ItemId));
+        }
+
+        qbds.addRange(fieldNum(InventTrans, InventTransOrigin)).value(queryValue(originId));
+        qbds.addRange(fieldNum(InventTrans, StatusReceipt)).value(queryValue(StatusReceipt::None));
+        qbds.addRange(fieldNum(InventTrans, StatusIssue)).value(SysQuery::range(StatusIssue::Picked, StatusIssue::OnOrder));
+
+        // The pick engine adds its own ranges on the origin and the dimensions, so both must be in the query.
+        qbdsDim = qbds.addDataSource(tableNum(InventDim));
+        qbdsDim.joinMode(JoinMode::InnerJoin);
+        qbdsDim.addLink(fieldNum(InventTrans, inventDimId), fieldNum(InventDim, inventDimId));
+        qbdsOrigin = qbds.addDataSource(tableNum(InventTransOrigin));
+        qbdsOrigin.joinMode(JoinMode::InnerJoin);
+        qbdsOrigin.addLink(fieldNum(InventTrans, InventTransOrigin), fieldNum(InventTransOrigin, RecId));
+
+        pick = InventTransWMS_Pick::newStandard(tmpInventTransWMS, query);
+
+        select firstonly inventTrans
+            where inventTrans.InventTransOrigin == originId
+               && inventTrans.StatusReceipt     == StatusReceipt::None
+               && inventTrans.StatusIssue       >= StatusIssue::ReservPhysical
+               && inventTrans.StatusIssue       <= StatusIssue::OnOrder;
+
+        while (serialEnum.moveNext())
+        {
+            serialId  = serialEnum.current();
+            serialDim = ETISStorePortalTransfer::onHandSerialDim(_line.ItemId, warehouse, serialId);
+
+            if (!serialDim.inventDimId)
+            {
+                throw error(strFmt("Serial number %1 of item %2 is not available in warehouse %3.", serialId, _line.ItemId, warehouse));
+            }
+
+            tmpInventTransWMS.clear();
+            tmpInventTransWMS.initFromInventTrans(inventTrans);
+            tmpInventTransWMS.ItemId      = inventTrans.ItemId;
+            tmpInventTransWMS.InventQty   = 1;
+            tmpInventTransWMS.initFromInventTransOrigin(InventTransOrigin::find(originId));
+            tmpInventTransWMS.InventDimId = serialDim.inventDimId;
+
+            if (!pick.writeTmpInventTransWMS(tmpInventTransWMS))
+            {
+                throw error(strFmt("Serial number %1 of item %2 cannot be picked.", serialId, _line.ItemId));
+            }
+        }
+
+        if (!pick.updateInvent())
+        {
+            throw error(strFmt("The serial numbers of line %1 cannot be picked.", real2int(_line.LineNum)));
+        }
+
+        // Every scanned serial must now be picked on the line.
+        serialEnum = _serials.getEnumerator();
+        while (serialEnum.moveNext())
+        {
+            serialId = serialEnum.current();
+
+            inventTrans.clear();
+            select sum(Qty) from inventTrans
+                where inventTrans.InventTransOrigin == originId
+                   && inventTrans.StatusIssue       == StatusIssue::Picked
+                exists join inventDim
+                    where inventDim.inventDimId    == inventTrans.inventDimId
+                       && inventDim.inventSerialId == serialId;
+
+            if (inventTrans.Qty != -1)
+            {
+                throw error(strFmt("Serial number %1 of item %2 could not be picked: it may be reserved for another order.", serialId, _line.ItemId));
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>locationFor</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The location to issue an item from, or to receive it into, in a warehouse.
+    /// </summary>
+    /// <remarks>
+    /// The warehouse default location comes first. Otherwise: for an issue, the location with the most available stock;
+    /// for a receipt too, else the warehouse's only location.
+    /// </remarks>
+    public static WMSLocationId locationFor(ItemId _itemId, InventLocation _warehouse, WHSInventStatusId _statusId, boolean _issue)
+    {
+        InventSum   inventSum;
+        InventDim   inventDim;
+        WMSLocation location;
+        WMSLocationId defaultLocation = _issue ? _warehouse.WMSLocationIdDefaultIssue : _warehouse.WMSLocationIdDefaultReceipt;
+        int         locations;
+        InventQty   bestQty;
+
+        if (defaultLocation)
+        {
+            return defaultLocation;
+        }
+
+        while select sum(AvailPhysical) from inventSum
+            where inventSum.ItemId == _itemId
+               && inventSum.Closed == NoYes::No
+            join wMSLocationId from inventDim
+                group by wMSLocationId
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == _warehouse.InventLocationId
+                   && inventDim.wMSLocationId    != ''
+                   && (!_statusId || inventDim.InventStatusId == _statusId)
+        {
+            if (inventSum.AvailPhysical > 0 && (!defaultLocation || inventSum.AvailPhysical > bestQty))
+            {
+                defaultLocation = inventDim.wMSLocationId;
+                bestQty         = inventSum.AvailPhysical;
+            }
+        }
+
+        if (!defaultLocation)
+        {
+            while select wMSLocationId from location
+                where location.inventLocationId == _warehouse.InventLocationId
+            {
+                locations++;
+                defaultLocation = location.wMSLocationId;
+            }
+
+            if (locations != 1)
+            {
+                defaultLocation = '';
+            }
+        }
+
+        return defaultLocation;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>onHandSerialDim</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The inventory dimension where a serial number is available in a warehouse.
+    /// </summary>
+    public static InventDim onHandSerialDim(ItemId _itemId, InventLocationId _inventLocationId, InventSerialId _serialId)
+    {
+        InventSum inventSum;
+        InventDim inventDim;
+
+        select firstonly inventDim
+            where inventDim.InventLocationId == _inventLocationId
+               && inventDim.inventSerialId   == _serialId
+            exists join inventSum
+                where inventSum.InventDimId   == inventDim.inventDimId
+                   && inventSum.ItemId        == _itemId
+                   && inventSum.Closed        == NoYes::No
+                   && inventSum.AvailPhysical >= 1;
+
+        return inventDim;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>serialOnHand</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether a serial number is physically available in a warehouse.
+    /// </summary>
+    public static boolean serialOnHand(ItemId _itemId, InventLocationId _inventLocationId, InventSerialId _serialId)
+    {
+        InventSum inventSum;
+        InventDim inventDim;
+
+        select sum(AvailPhysical) from inventSum
+            where inventSum.ItemId == _itemId
+               && inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == _inventLocationId
+                   && inventDim.inventSerialId   == _serialId;
+
+        return inventSum.AvailPhysical >= 1;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>receive</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Receives a shipped transfer order.
+    /// </summary>
+    /// <param name = "_transferId">The transfer order.</param>
+    /// <param name = "_partial">false: receive everything in transit; true: receive only what is given, report the rest missing.</param>
+    /// <param name = "_serialsByLine">Line number (real) to a Set of the serial numbers received.</param>
+    /// <param name = "_qtyByLine">Line number (real) to the quantity received, for items without serial numbers.</param>
+    /// <param name = "_note">The store's note on the missing stock.</param>
+    /// <returns>A container: received quantity, missing quantity.</returns>
+    public container receive(InventTransferId _transferId, boolean _partial, Map _serialsByLine, Map _qtyByLine, str _note)
+    {
+        InventTransferTable     header;
+        InventTransferLine      line;
+        InventTransferParmTable parm;
+        InventTransferParmLine  parmLine;
+        InventDim               inventDim;
+        Map                     lineByReceiveTransId = new Map(Types::String, Types::Real);
+        Map                     qtyLeft;
+        Map                     transitSerialsByLine = new Map(Types::Real, Types::Class);
+        Set                     lineSerials;
+        Set                     given;
+        SetEnumerator           givenEnum;
+        MapEnumerator           mapEnum;
+        LineNum                 lineNum;
+        InventQty               received;
+        InventQty               missing;
+        InventQty               keep;
+        ETISStorePortalTransferIssue issue;
+
+        ttsbegin;
+
+        header = InventTransferTable::find(_transferId, true);
+
+        if (!header)
+        {
+            throw error(strFmt("Transfer order %1 does not exist.", _transferId));
+        }
+
+        while select TransferId, LineNum, InventTransIdReceive from line
+            where line.TransferId == _transferId
+        {
+            lineByReceiveTransId.insert(line.InventTransIdReceive, line.LineNum);
+        }
+
+        parm.clear();
+        parm.initParmDefault();
+        parm.ParmId           = RunBaseMultiParm::getSysParmId();
+        parm.UpdateType       = InventTransferUpdateType::Receive;
+        parm.TransferId       = _transferId;
+        parm.ReceiveUpdateQty = InventTransferReceiveUpdateQty::All;
+        parm.EditLines        = NoYes::Yes;
+        parm.ExplodeLines     = NoYes::Yes;
+        parm.TransDate        = ETISStorePortalTransfer::today();
+        parm.insert();
+        parm.createLines(NoYes::Yes);
+
+        // The serial numbers in transit per line, to check what the store scanned.
+        while select parmLine
+            where parmLine.ParmId     == parm.ParmId
+               && parmLine.TransferId == _transferId
+        {
+            lineNum   = lineByReceiveTransId.exists(parmLine.InventTransId) ? lineByReceiveTransId.lookup(parmLine.InventTransId) : 0;
+            inventDim = InventDim::find(parmLine.InventDimId);
+
+            if (inventDim.inventSerialId)
+            {
+                if (!transitSerialsByLine.exists(lineNum))
+                {
+                    transitSerialsByLine.insert(lineNum, new Set(Types::String));
+                }
+                lineSerials = transitSerialsByLine.lookup(lineNum);
+                lineSerials.add(inventDim.inventSerialId);
+            }
+        }
+
+        parmLine.clear();
+        select firstonly RecId from parmLine
+            where parmLine.ParmId     == parm.ParmId
+               && parmLine.TransferId == _transferId;
+
+        if (!parmLine.RecId)
+        {
+            throw error(strFmt("Transfer order %1 has nothing in transit to receive.", _transferId));
+        }
+
+        // Every scanned serial number must be in transit on its line.
+        if (_serialsByLine)
+        {
+            mapEnum = _serialsByLine.getEnumerator();
+            while (mapEnum.moveNext())
+            {
+                given       = mapEnum.currentValue();
+                lineSerials = transitSerialsByLine.exists(mapEnum.currentKey()) ? transitSerialsByLine.lookup(mapEnum.currentKey()) : new Set(Types::String);
+                givenEnum   = given.getEnumerator();
+
+                while (givenEnum.moveNext())
+                {
+                    if (!lineSerials.in(givenEnum.current()))
+                    {
+                        throw error(strFmt("Serial number %1 is not in transit on line %2 of transfer order %3.", givenEnum.current(), real2int(mapEnum.currentKey()), _transferId));
+                    }
+                }
+            }
+        }
+
+        qtyLeft = new Map(Types::Real, Types::Real);
+        if (_qtyByLine)
+        {
+            mapEnum = _qtyByLine.getEnumerator();
+            while (mapEnum.moveNext())
+            {
+                qtyLeft.insert(mapEnum.currentKey(), mapEnum.currentValue());
+            }
+        }
+
+        while select forupdate parmLine
+            order by LineNum
+            where parmLine.ParmId     == parm.ParmId
+               && parmLine.TransferId == _transferId
+        {
+            lineNum   = lineByReceiveTransId.exists(parmLine.InventTransId) ? lineByReceiveTransId.lookup(parmLine.InventTransId) : 0;
+            inventDim = InventDim::find(parmLine.InventDimId);
+            keep      = parmLine.QtyReceiveNow;
+
+            if (_partial)
+            {
+                // A line left out of the request is received in full.
+                if (inventDim.inventSerialId)
+                {
+                    if (_serialsByLine && _serialsByLine.exists(lineNum))
+                    {
+                        given = _serialsByLine.lookup(lineNum);
+                        keep  = given.in(inventDim.inventSerialId) ? parmLine.QtyReceiveNow : 0;
+                    }
+                }
+                else if (qtyLeft.exists(lineNum))
+                {
+                    keep = min(parmLine.QtyReceiveNow, max(0, qtyLeft.lookup(lineNum)));
+                    qtyLeft.insert(lineNum, qtyLeft.lookup(lineNum) - keep);
+                }
+            }
+
+            if (keep < parmLine.QtyReceiveNow)
+            {
+                issue.clear();
+                issue.initValue();
+                issue.TransferId         = _transferId;
+                issue.LineNum            = lineNum;
+                issue.ItemId             = parmLine.ItemId;
+                issue.InventSerialId     = inventDim.inventSerialId;
+                issue.Qty                = parmLine.QtyReceiveNow - keep;
+                issue.InventLocationIdTo = header.InventLocationIdTo;
+                issue.ReportedBy         = portalUserId;
+                issue.ReportedDateTime   = DateTimeUtil::utcNow();
+                issue.Note               = _note;
+                issue.insert();
+
+                missing += issue.Qty;
+            }
+
+            if (keep <= 0)
+            {
+                parmLine.delete();
+            }
+            else
+            {
+                if (keep != parmLine.QtyReceiveNow)
+                {
+                    parmLine.QtyReceiveNow = keep;
+                    parmLine.update();
+                }
+
+                received += keep;
+
+                if (inventDim.inventSerialId)
+                {
+                    this.resolveIssues(_transferId, lineNum, inventDim.inventSerialId);
+                }
+            }
+        }
+
+        if (received > 0)
+        {
+            InventTransferMultiReceive::construct().runUpdate(parm);
+        }
+        else
+        {
+            InventTransferParmLine::deleteParmId(parm.ParmId, _transferId);
+            parm.selectForUpdate(true);
+            parm.delete();
+        }
+
+        header = InventTransferTable::find(_transferId, true);
+        header.ETISPortalReceivedBy = portalUserId;
+        header.update();
+
+        ttscommit;
+
+        return [received, missing];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>resolveIssues</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Closes the open issues of a serial number that has now been received.
+    /// </summary>
+    private void resolveIssues(InventTransferId _transferId, LineNum _lineNum, InventSerialId _serialId)
+    {
+        ETISStorePortalTransferIssue issue;
+
+        while select forupdate issue
+            where issue.TransferId     == _transferId
+               && issue.LineNum        == _lineNum
+               && issue.InventSerialId == _serialId
+               && issue.Status         == ETISStorePortalIssueStatus::Open
+        {
+            issue.resolve(portalUserId);
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

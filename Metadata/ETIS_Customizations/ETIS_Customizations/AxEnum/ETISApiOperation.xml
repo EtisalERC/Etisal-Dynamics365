@@ -29,6 +29,26 @@
 			<Label>@ETISDelivery:ETISApiOperationShipmentStatusUpdate</Label>
 			<Value>4</Value>
 		</AxEnumValue>
+		<AxEnumValue>
+			<Name>StorePortalLogin</Name>
+			<Label>@ETISStorePortal:ETISStorePortalApiOperationLogin</Label>
+			<Value>5</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>StorePortalTransferCreate</Name>
+			<Label>@ETISStorePortal:ETISStorePortalApiOperationTransferCreate</Label>
+			<Value>6</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>StorePortalTransferShip</Name>
+			<Label>@ETISStorePortal:ETISStorePortalApiOperationTransferShip</Label>
+			<Value>7</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>StorePortalTransferReceive</Name>
+			<Label>@ETISStorePortal:ETISStorePortalApiOperationTransferReceive</Label>
+			<Value>8</Value>
+		</AxEnumValue>
 	</EnumValues>
 	<IsExtensible>true</IsExtensible>
 </AxEnum>

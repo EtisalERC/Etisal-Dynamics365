@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalLogPayload</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// What the API request log keeps of a store portal call. Tokens and passwords are removed before.
+/// </summary>
+[DataContractAttribute]
+public final class ETISStorePortalLogPayload
+{
+    str portalUser;
+    str body;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISStorePortalLogPayload construct(str _portalUser, str _body)
+    {
+        ETISStorePortalLogPayload payload = new ETISStorePortalLogPayload();
+
+        payload.parmPortalUser(_portalUser);
+        payload.parmBody(_body);
+
+        return payload;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPortalUser</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('PortalUser')]
+    public str parmPortalUser(str _value = portalUser)
+    {
+        portalUser = _value;
+        return portalUser;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmBody</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Body')]
+    public str parmBody(str _value = body)
+    {
+        body = _value;
+        return body;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

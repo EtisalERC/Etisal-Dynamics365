@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalIssueStatus</Name>
+	<Label>@ETISStorePortal:ETISStorePortalIssueStatus</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>Open</Name>
+			<Label>@ETISStorePortal:ETISStorePortalIssueStatusOpen</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Resolved</Name>
+			<Label>@ETISStorePortal:ETISStorePortalIssueStatusResolved</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+	</EnumValues>
+	<IsExtensible>true</IsExtensible>
+</AxEnum>
