@@ -181,6 +181,11 @@
       <Name>InventTransItem.ETIS_Customizations</Name>
       <Link>Form Extensions\InventTransItem.ETIS_Customizations</Link>
     </Content>
+    <Content Include="AxEdt\ETISMagentoSecret">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoSecret</Name>
+      <Link>Extended Data Types\ETISMagentoSecret</Link>
+    </Content>
     <Content Include="AxEdt\ETISMagentoUrl">
       <SubType>Content</SubType>
       <Name>ETISMagentoUrl</Name>

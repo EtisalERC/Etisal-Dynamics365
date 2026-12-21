@@ -64,7 +64,7 @@ public class ETISMagentoOutboundParameters extends common
     /// <summary>
     /// Reads or writes the password (Basic, Magento admin token) or the token (Bearer token), stored encrypted.
     /// </summary>
-    public edit Password editSecret(boolean _set, Password _value)
+    public edit ETISMagentoSecret editSecret(boolean _set, ETISMagentoSecret _value)
     {
         return Global::editEncryptedField(this, _value, fieldNum(ETISMagentoOutboundParameters, Secret), _set);
     }
