@@ -1,0 +1,586 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISOrderUploadTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the purchase order and transfer order Excel uploads in company erc, with files built from the real templates.
+/// Commits orders, a test location and a test store mapping, and deletes them at the end.
+/// The templates and test files are saved in C:\Temp\ETISOrderUploadTest.
+/// </summary>
+[SysTestTarget(classStr(ETISOrderUpload), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISOrderUploadTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISOrderUploadTest';
+    public const str StoreWh      = 'E-Commerce';
+    public const str StoreCode    = 'E-Comm';
+    public const str OtherWh      = 'RET-Alex';
+    public const str TestLocation = 'ETISUPLTST';
+    public const str TestStore    = 'ETIS-UPLTEST';
+
+    VendAccount vendor1;
+    VendAccount vendor2;
+    ItemId      plainItem;
+    ItemId      serialItem;
+    boolean     mappingCreated;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>findData</Name>
+				<Source><![CDATA[
+    private void findData()
+    {
+        VendTable   vendTable;
+        InventSum   inventSum;
+        InventDim   inventDim;
+        InventTable inventTable;
+
+        while select firstonly10 vendTable
+            order by AccountNum
+            where vendTable.Blocked == CustVendorBlocked::No
+        {
+            if (!vendor1)
+            {
+                vendor1 = vendTable.AccountNum;
+            }
+            else if (!vendor2)
+            {
+                vendor2 = vendTable.AccountNum;
+            }
+        }
+
+        while select sum(AvailPhysical) from inventSum
+            group by ItemId
+            where inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == StoreWh
+                   && inventDim.wMSLocationId    == StoreWh
+        {
+            if (inventSum.AvailPhysical >= 2 && !plainItem
+                && !ETISStorePortalTransfer::isSerialTracked(inventSum.ItemId))
+            {
+                plainItem = inventSum.ItemId;
+            }
+        }
+
+        while select ItemId from inventTable
+            order by ItemId
+        {
+            if (ETISStorePortalTransfer::isSerialTracked(inventTable.ItemId)
+                && !InventItemPurchSetup::findDefault(inventTable.ItemId).Stopped
+                && !InventItemInventSetup::findDefault(inventTable.ItemId).Stopped)
+            {
+                serialItem = inventTable.ItemId;
+                break;
+            }
+        }
+
+        info(strFmt('vendors %1, %2; items %3 (no serial), %4 (serial)', vendor1, vendor2, plainItem, serialItem));
+        this.assertTrue(vendor1 && vendor2 && plainItem && serialItem, 'no test data');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setupMapping</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A second location in the other warehouse, set as its store mapping default, so that it differs from the warehouse default.
+    /// </summary>
+    private void setupMapping()
+    {
+        WMSLocation      location;
+        WMSLocation      template;
+        ETISStoreMapping mapping;
+
+        // Leftovers of an earlier run that failed
+        mappingCreated = ETISStoreMapping::findByStoreCode(TestStore).RecId != 0;
+        this.cleanUp(null, null);
+        mappingCreated = false;
+
+        this.assertFalse(ETISStoreMapping::exist(OtherWh), 'the test needs a warehouse without store mapping');
+
+        ttsbegin;
+        if (!WMSLocation::exist(TestLocation, OtherWh))
+        {
+            select firstonly template where template.inventLocationId == OtherWh;
+            location.data(template);
+            location.wMSLocationId = TestLocation;
+            location.checkText     = '';
+            location.doInsert();
+        }
+
+        mapping.initValue();
+        mapping.InventLocationId = OtherWh;
+        mapping.modifiedField(fieldNum(ETISStoreMapping, InventLocationId));
+        mapping.StoreCode     = TestStore;
+        mapping.Name          = 'Upload test (temporary)';
+        mapping.WMSLocationId = TestLocation;
+        mapping.insert();
+        ttscommit;
+
+        mappingCreated = true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cleanUp</Name>
+				<Source><![CDATA[
+    private void cleanUp(List _purchIds, List _transferIds)
+    {
+        ListEnumerator      idEnum;
+        PurchTable          purchTable;
+        InventTransferTable transferTable;
+        ETISStoreMapping    mapping;
+        WMSLocation         location;
+
+        ttsbegin;
+        if (_purchIds)
+        {
+            idEnum = _purchIds.getEnumerator();
+            while (idEnum.moveNext())
+            {
+                purchTable = PurchTable::find(idEnum.current(), true);
+                purchTable.delete();
+            }
+        }
+
+        if (_transferIds)
+        {
+            idEnum = _transferIds.getEnumerator();
+            while (idEnum.moveNext())
+            {
+                transferTable = InventTransferTable::find(idEnum.current(), true);
+                transferTable.delete();
+            }
+        }
+
+        if (mappingCreated)
+        {
+            delete_from mapping
+                where mapping.InventLocationId == OtherWh
+                   && mapping.StoreCode        == TestStore;
+
+            select forupdate location
+                where location.wMSLocationId    == TestLocation
+                   && location.inventLocationId == OtherWh;
+            location.doDelete();
+        }
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fill</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fills the real template with rows and returns the file.
+    /// </summary>
+    /// <param name = "_templateType">Purch or Transfer.</param>
+    /// <param name = "_headings">The headings of the values, in the order of the values.</param>
+    /// <param name = "_rows">The rows; each row is a container of values.</param>
+    private System.IO.MemoryStream fill(str _templateType, container _headings, container _rows, str _fileName)
+    {
+        System.IO.MemoryStream ret = new System.IO.MemoryStream();
+        System.IO.MemoryStream template = ETISOrderUploadTemplate::build(_templateType);
+        Map columnOf = new Map(Types::String, Types::Integer);
+        int i;
+        int row;
+        str heading;
+
+        this.save(template, ETISOrderUploadTemplate::fileName(_templateType));
+
+        using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage(template))
+        {
+            OfficeOpenXml.ExcelWorksheet worksheet = package.get_Workbook().get_Worksheets().get_Item(ETISOrderUploadColumns::SheetOrders);
+            var cells = worksheet.get_Cells();
+            var headerCell = cells.get_Item(1, 1);
+
+            for (i = 1; i <= 12; i++)
+            {
+                headerCell = cells.get_Item(1, i);
+                heading = headerCell.get_Text();
+                columnOf.insert(strLRTrim(strRem(heading, '*')), i);
+            }
+
+            for (row = 1; row <= conLen(_rows); row++)
+            {
+                container values = conPeek(_rows, row);
+
+                for (i = 1; i <= conLen(values); i++)
+                {
+                    anytype value = conPeek(values, i);
+
+                    if (!columnOf.exists(conPeek(_headings, i)))
+                    {
+                        throw error('No column ' + conPeek(_headings, i));
+                    }
+
+                    var target = cells.get_Item(row + 1, columnOf.lookup(conPeek(_headings, i)));
+
+                    switch (typeOf(value))
+                    {
+                        case Types::String:
+                            if (value != '')
+                            {
+                                str textValue = value;
+                                target.set_Value(textValue);
+                            }
+                            break;
+                        case Types::Integer:
+                            System.Double numberValue = any2Int(value);
+                            target.set_Value(numberValue);
+                            break;
+                        case Types::Real:
+                            System.Double realValue = any2Real(value);
+                            target.set_Value(realValue);
+                            break;
+                        case Types::Date:
+                            System.DateTime dateValue = any2Date(value);
+                            target.set_Value(dateValue);
+                            break;
+                    }
+                }
+            }
+
+            package.SaveAs(ret);
+        }
+
+        this.save(ret, _fileName);
+        ret.set_Position(0);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>save</Name>
+				<Source><![CDATA[
+    private void save(System.IO.MemoryStream _stream, str _fileName)
+    {
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllBytes(OutputFolder + @'\' + _fileName, _stream.ToArray());
+        _stream.set_Position(0);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>countOrders</Name>
+				<Source><![CDATA[
+    private static RecId countOrders(boolean _transfer)
+    {
+        PurchTable          purchTable;
+        InventTransferTable transferTable;
+
+        if (_transfer)
+        {
+            select count(RecId) from transferTable;
+            return transferTable.RecId;
+        }
+
+        select count(RecId) from purchTable;
+        return purchTable.RecId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertRefused</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Uploads a file that must be refused, and checks that no order was created.
+    /// </summary>
+    private void assertRefused(ETISOrderUpload _upload, System.IO.Stream _stream, str _what)
+    {
+        boolean             refused;
+        RecId               purchBefore = ETISOrderUploadTest::countOrders(false);
+        RecId               transferBefore = ETISOrderUploadTest::countOrders(true);
+
+        try
+        {
+            _upload.upload(_stream);
+        }
+        catch (Exception::Error)
+        {
+            refused = true;
+        }
+
+        this.assertTrue(refused, _what + ' must be refused');
+        this.assertEquals(purchBefore, ETISOrderUploadTest::countOrders(false), _what + ': no purchase order');
+        this.assertEquals(transferBefore, ETISOrderUploadTest::countOrders(true), _what + ': no transfer order');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkPurchase</Name>
+				<Source><![CDATA[
+    private void checkPurchase(List _ids, TransDate _date)
+    {
+        ListEnumerator idEnum = _ids.getEnumerator();
+        PurchTable     purchTable;
+        PurchLine      purchLine;
+        InventDim      inventDim;
+        int            lines;
+
+        this.assertEquals(2, _ids.elements(), 'two purchase orders');
+
+        idEnum.moveNext();
+        purchTable = PurchTable::find(idEnum.current());
+        this.assertEquals(vendor1, purchTable.OrderAccount);
+        this.assertEquals(StoreWh, purchTable.InventLocationId, 'header warehouse');
+        this.assertEquals(enum2Str(PurchStatus::Backorder), enum2Str(purchTable.PurchStatus), 'open order');
+        this.assertEquals('UPL-1', purchTable.VendorRef);
+        info(strFmt('PO %1: %2, %3, address %4', purchTable.PurchId, purchTable.PurchStatus, purchTable.DocumentState, purchTable.DeliveryPostalAddress));
+
+        while select purchLine
+            order by LineNumber
+            where purchLine.PurchId == purchTable.PurchId
+        {
+            lines++;
+            inventDim = purchLine.inventDim();
+            info(strFmt('  %1 %2 %3 %4 price %5 = %6, %7/%8/%9', purchLine.LineNumber, purchLine.ItemId, purchLine.PurchQty, purchLine.PurchUnit,
+                purchLine.PurchPrice, purchLine.LineAmount, inventDim.InventLocationId, inventDim.wMSLocationId, inventDim.InventStatusId) + ' ' + date2StrXpp(purchLine.DeliveryDate));
+
+            if (lines == 1)
+            {
+                this.assertEquals(plainItem, purchLine.ItemId);
+                this.assertRealEquals(10, purchLine.PurchQty);
+                this.assertRealEquals(123.45, purchLine.PurchPrice);
+                this.assertRealEquals(1234.5, purchLine.LineAmount);
+                this.assertEquals(_date, purchLine.DeliveryDate, 'delivery date');
+                this.assertEquals(StoreWh, inventDim.wMSLocationId, 'location from the store mapping');
+            }
+            else
+            {
+                this.assertEquals(serialItem, purchLine.ItemId);
+                this.assertEquals(OtherWh, inventDim.InventLocationId, 'line warehouse');
+                this.assertEquals(TestLocation, inventDim.wMSLocationId, 'location from the store mapping, not the warehouse default');
+            }
+        }
+        this.assertEquals(2, lines);
+
+        idEnum.moveNext();
+        purchTable = PurchTable::find(idEnum.current());
+        this.assertEquals(vendor2, purchTable.OrderAccount);
+        this.assertEquals(StoreWh, purchTable.InventLocationId, 'store code accepted as warehouse');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkTransfer</Name>
+				<Source><![CDATA[
+    private void checkTransfer(List _ids, TransDate _date)
+    {
+        ListEnumerator          idEnum = _ids.getEnumerator();
+        InventTransferTable     header;
+        InventTransferLine      line;
+        InventTransferJourLine  jourLine;
+        InventTrans             inventTrans;
+        InventDim               inventDim;
+        ETISStorePortalTransfer transfer = ETISStorePortalTransfer::construct('');
+        int                     lines;
+
+        this.assertEquals(1, _ids.elements(), 'one transfer order');
+        idEnum.moveNext();
+
+        header = InventTransferTable::find(idEnum.current());
+        this.assertEquals(enum2Str(InventTransferStatus::Created), enum2Str(header.TransferStatus), 'open transfer order');
+        this.assertEquals(_date, header.ShipDate);
+
+        while select line
+            order by LineNum
+            where line.TransferId == header.TransferId
+        {
+            lines++;
+            this.assertEquals(StoreWh, line.inventDim().wMSLocationId, 'from location from the store mapping');
+
+            select firstonly inventTrans
+                where inventTrans.InventTransOrigin == InventTransOrigin::findByInventTransId(line.InventTransIdReceive).RecId;
+            inventDim = inventTrans.inventDim();
+            info(strFmt('TO %1 line %2 %3 %4: %5/%6 to %7/%8', header.TransferId, line.LineNum, line.ItemId, line.QtyTransfer,
+                line.inventDim().InventLocationId, line.inventDim().wMSLocationId, inventDim.InventLocationId, inventDim.wMSLocationId));
+            this.assertEquals(OtherWh, inventDim.InventLocationId);
+            this.assertEquals(TestLocation, inventDim.wMSLocationId, 'to location from the store mapping, not the warehouse default');
+        }
+        this.assertEquals(2, lines);
+
+        // Ship and receive for real, then roll back: the stock must land in the location of the store mapping.
+        ttsbegin;
+        delete_from line
+            where line.TransferId == header.TransferId
+               && line.ItemId     == serialItem;
+        transfer.ship(header.TransferId, new Map(Types::Real, Types::Class));
+        transfer.receive(header.TransferId, false, null, null, '');
+
+        select firstonly line where line.TransferId == header.TransferId;
+        select firstonly inventTrans
+            where inventTrans.InventTransOrigin == InventTransOrigin::findByInventTransId(line.InventTransIdReceive).RecId;
+        info(strFmt('received: %1 in %2', inventTrans.StatusReceipt, inventTrans.inventDim().wMSLocationId));
+        this.assertEquals(enum2Str(StatusReceipt::Purchased), enum2Str(inventTrans.StatusReceipt), 'received');
+        this.assertEquals(TestLocation, inventTrans.inventDim().wMSLocationId, 'received into the store mapping location');
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testUploads</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testUploads()
+    {
+        container purchHeadings = [ETISOrderUploadColumns::OrderReference, ETISOrderUploadColumns::VendorAccount, ETISOrderUploadColumns::Warehouse,
+            ETISOrderUploadColumns::ItemNumber, ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::UnitPrice,
+            ETISOrderUploadColumns::DeliveryDate, ETISOrderUploadColumns::VendorReference, ETISOrderUploadColumns::Location];
+        container transferHeadings = [ETISOrderUploadColumns::OrderReference, ETISOrderUploadColumns::FromWarehouse, ETISOrderUploadColumns::ToWarehouse,
+            ETISOrderUploadColumns::ItemNumber, ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::ShipDate];
+        List      purchIds;
+        List      transferIds;
+        TransDate future = DateTimeUtil::date(DateTimeUtil::utcNow()) + 20;
+
+        changecompany('erc')
+        {
+            this.findData();
+
+            try
+            {
+                this.setupMapping();
+
+                purchIds = new ETISPurchOrderUploadForTest().upload(this.fill('Purch', purchHeadings, [
+                    ['A', vendor1, StoreWh,   plainItem,  10, 123.45, future, 'UPL-1', ''],
+                    ['',  vendor2, StoreCode, plainItem,  3,  '',     '',     '',      ''],
+                    ['A', vendor1, OtherWh,   serialItem, 2,  100,    '',     '',      '']], 'PurchaseGood.xlsx'));
+                this.checkPurchase(purchIds, future);
+
+                transferIds = new ETISTransferOrderUpload().upload(this.fill('Transfer', transferHeadings, [
+                    ['', StoreCode, OtherWh,   plainItem,  1, future],
+                    ['', StoreWh,   TestStore, serialItem, 2, '']], 'TransferGood.xlsx'));
+                this.checkTransfer(transferIds, future);
+
+                // One bad row stops the whole file.
+                this.assertRefused(new ETISPurchOrderUploadForTest(), this.fill('Purch', purchHeadings, [
+                    ['A', vendor1,   StoreWh,    plainItem,   10,    5,     '', '', ''],
+                    ['A', vendor2,   StoreWh,    plainItem,   10,    5,     '', '', ''],
+                    ['B', 'NOVEND',  'NOWH',     'NOITEM',    0,     'abc', '31/31/2026', '', ''],
+                    ['C', vendor1,   StoreWh,    plainItem,   'x',   5,     '', '', 'NOLOC'],
+                    ['D', '',        '',         '',          '',    '',    '', '', 'x'],
+                    ['E', vendor1,   StoreWh,    serialItem,  1.5,   5,     '', '', '']], 'PurchaseBad.xlsx'), 'bad purchase file');
+
+                this.assertRefused(new ETISTransferOrderUpload(), this.fill('Transfer', transferHeadings, [
+                    ['', StoreWh, StoreCode, plainItem, 1, ''],
+                    ['', StoreWh, 'TRANSIT', plainItem, 1, '']], 'TransferBad.xlsx'), 'bad transfer file');
+
+                this.assertRefused(new ETISTransferOrderUpload(), ETISOrderUploadTemplate::build('Purch'), 'wrong template');
+                this.assertRefused(new ETISPurchOrderUploadForTest(), ETISOrderUploadTemplate::build('Purch'), 'empty template');
+                this.assertRefused(new ETISPurchOrderUploadForTest(), new System.IO.MemoryStream(System.Text.Encoding::get_UTF8().GetBytes('not excel')), 'text file');
+            }
+            catch
+            {
+                // Outside the aborted transaction, so that the clean-up is kept
+                this.cleanUp(purchIds, transferIds);
+                throw Exception::Error;
+            }
+
+            this.cleanUp(purchIds, transferIds);
+
+            // The templates as a user gets them, without the test mapping
+            this.checkTemplate('Purch');
+            this.checkTemplate('Transfer');
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkTemplate</Name>
+				<Source><![CDATA[
+    private void checkTemplate(str _templateType)
+    {
+        System.IO.MemoryStream stream = ETISOrderUploadTemplate::build(_templateType);
+        int row;
+        int descriptions;
+        str text;
+
+        this.save(stream, ETISOrderUploadTemplate::fileName(_templateType));
+
+        using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage(stream))
+        {
+            OfficeOpenXml.ExcelWorksheet worksheet = package.get_Workbook().get_Worksheets().get_Item(ETISOrderUploadColumns::SheetHelp);
+            var cells = worksheet.get_Cells();
+            var noteCell = cells.get_Item(1, 1);
+
+            for (row = 1; row <= 5; row++)
+            {
+                noteCell = cells.get_Item(row, 1);
+                text = noteCell.get_Text();
+                this.assertTrue(strLen(text) > 30, strFmt('%1: note %2 is filled in', _templateType, row));
+            }
+
+            for (row = 8; row <= 17; row++)
+            {
+                noteCell = cells.get_Item(row, 4);
+                text = noteCell.get_Text();
+                descriptions += text ? 1 : 0;
+            }
+        }
+
+        this.assertEquals(_templateType == 'Purch' ? 10 : 9, descriptions, 'every column is explained');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkButtons</Name>
+				<Source><![CDATA[
+    private void checkButtons(FormName _form, str _upload, str _template)
+    {
+        Args    args    = new Args(_form);
+        FormRun formRun = classFactory.formRunClass(args);
+        str     name;
+        int     i;
+
+        formRun.init();
+        formRun.run();
+
+        for (i = 1; i <= 2; i++)
+        {
+            name = i == 1 ? _upload : _template;
+            FormFunctionButtonControl button = formRun.design().controlName(name + 'Button') as FormFunctionButtonControl;
+            this.assertTrue(button != null, _form + ' has no button ' + name);
+            info(strFmt('%1: %2 (%3), visible %4, enabled %5', _form, button.labelText(), button.menuItemName(), button.visible(), button.enabled()));
+            this.assertTrue(button.visible() && button.enabled(), name + ' cannot be used');
+        }
+
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testButtons</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testButtons()
+    {
+        changecompany('erc')
+        {
+            this.checkButtons(formStr(PurchTable), menuItemActionStr(ETISPurchOrderUpload), menuItemActionStr(ETISPurchOrderTemplate));
+            this.checkButtons(formStr(InventTransferOrders), menuItemActionStr(ETISTransferOrderUpload), menuItemActionStr(ETISTransferOrderTemplate));
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

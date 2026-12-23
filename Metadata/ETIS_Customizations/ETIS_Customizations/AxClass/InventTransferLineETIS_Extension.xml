@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>InventTransferLineETIS_Extension</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Receives an uploaded transfer order line into the location that was set by the Excel upload.
+/// </summary>
+[ExtensionOf(tableStr(InventTransferLine))]
+final class InventTransferLineETIS_Extension
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>defaultWMSLocation</Name>
+				<Source><![CDATA[
+    public WMSLocation defaultWMSLocation(
+        InventLocationId    _inventLocationId,
+        InventTransferTable _inventTransferTable,
+        InventDim           _inventDim)
+    {
+        WMSLocation location = next defaultWMSLocation(_inventLocationId, _inventTransferTable, _inventDim);
+
+        if (this.ETISReceiptLocationId && _inventLocationId == _inventTransferTable.InventLocationIdTo)
+        {
+            WMSLocation receiptLocation = WMSLocation::find(this.ETISReceiptLocationId, _inventLocationId);
+
+            if (receiptLocation.RecId)
+            {
+                location = receiptLocation;
+            }
+        }
+
+        return location;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

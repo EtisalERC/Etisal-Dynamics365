@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPurchOrderUpload</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Creates open purchase orders from an uploaded Excel file ("Upload from Excel" on the purchase order screen).
+/// </summary>
+public class ETISPurchOrderUpload extends ETISOrderUpload
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISPurchOrderUpload upload = new ETISPurchOrderUpload();
+
+        upload.runFromUser(_args);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>columns</Name>
+				<Source><![CDATA[
+    protected container columns()
+    {
+        return ETISOrderUploadColumns::purchaseColumns();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createdMessage</Name>
+				<Source><![CDATA[
+    protected str createdMessage(int _orders, int _lines, str _orderIds)
+    {
+        return strFmt("@ETISOrderUpload:CreatedPurchase", _orders, _lines, _orderIds);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readRow</Name>
+				<Source><![CDATA[
+    protected container readRow(int _row)
+    {
+        ItemId          itemId       = this.readItem(_row);
+        InventLocation  warehouse    = this.readWarehouse(_row, ETISOrderUploadColumns::Warehouse);
+        WMSLocationId   location     = this.readLocation(_row, ETISOrderUploadColumns::Location, warehouse, itemId, false);
+        PurchQty        qty          = this.readQuantity(_row, itemId);
+        TransDate       deliveryDate = this.readDate(_row, ETISOrderUploadColumns::DeliveryDate);
+        str             vendAccount  = this.readRequired(_row, ETISOrderUploadColumns::VendorAccount);
+        str             unitId       = sheet.getStr(_row, ETISOrderUploadColumns::Unit);
+        str             priceText    = sheet.getStr(_row, ETISOrderUploadColumns::UnitPrice);
+        PurchPrice      price;
+        boolean         valid;
+        VendTable       vendTable;
+        str             orderKey;
+        container       firstLine;
+
+        if (vendAccount)
+        {
+            vendTable = VendTable::find(vendAccount);
+
+            if (!vendTable.RecId)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorVendor", vendAccount, curExt()));
+            }
+            else
+            {
+                vendAccount = vendTable.AccountNum;
+
+                if (vendTable.Blocked == CustVendorBlocked::All || vendTable.Blocked == CustVendorBlocked::PurchOrder)
+                {
+                    this.rowError(_row, strFmt("@ETISOrderUpload:ErrorVendorBlocked", vendAccount));
+                }
+            }
+        }
+
+        if (itemId && InventItemPurchSetup::findDefault(itemId).Stopped)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorItemStopped", itemId));
+        }
+
+        if (unitId && !UnitOfMeasure::findBySymbol(unitId).RecId)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorUnit", unitId));
+        }
+
+        [valid, price] = sheet.getReal(_row, ETISOrderUploadColumns::UnitPrice);
+        if (!valid || price < 0)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorPrice", priceText));
+        }
+
+        // Without an order reference, the rows of one vendor and warehouse make one order.
+        orderKey  = this.orderKeyFor(_row, vendAccount + '|' + warehouse.InventLocationId);
+        firstLine = this.firstLineOf(orderKey);
+
+        if (firstLine && conPeek(firstLine, 2) != vendAccount)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorOrderVendor", sheet.getStr(_row, ETISOrderUploadColumns::OrderReference), conPeek(firstLine, 1)));
+        }
+
+        return [orderKey, [_row, vendAccount, warehouse.InventLocationId, location, itemId, qty, unitId,
+            priceText != '', price, deliveryDate, sheet.getStr(_row, ETISOrderUploadColumns::VendorReference)]];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createOrder</Name>
+				<Source><![CDATA[
+    protected str createOrder(List _lines)
+    {
+        ListEnumerator lineEnum = _lines.getEnumerator();
+        PurchTable     purchTable;
+
+        while (lineEnum.moveNext())
+        {
+            if (!purchTable.RecId)
+            {
+                purchTable = this.createHeader(lineEnum.current());
+            }
+
+            this.createLine(purchTable, lineEnum.current());
+        }
+
+        return purchTable.PurchId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>newPurchId</Name>
+				<Source><![CDATA[
+    protected PurchId newPurchId()
+    {
+        return NumberSeq::newGetNum(PurchParameters::numRefPurchId()).num();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createHeader</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates the order header from the first row of the order.
+    /// </summary>
+    private PurchTable createHeader(container _line)
+    {
+        PurchTable        purchTable;
+        int               row;
+        VendAccount       vendAccount;
+        InventLocationId  warehouseId;
+        WMSLocationId     location;
+        ItemId            itemId;
+        PurchQty          qty;
+        PurchUnit         unitId;
+        boolean           hasPrice;
+        PurchPrice        price;
+        TransDate         deliveryDate;
+        VendRef           vendorReference;
+
+        [row, vendAccount, warehouseId, location, itemId, qty, unitId, hasPrice, price, deliveryDate, vendorReference] = _line;
+
+        // Messages of the standard checks show the row number.
+        setPrefix(strFmt("@ETISOrderUpload:Row", row));
+
+        purchTable.initValue(PurchaseType::Purch);
+        purchTable.PurchId      = this.newPurchId();
+        purchTable.OrderAccount = vendAccount;
+        purchTable.initFromVendTable();
+
+        // The warehouse of the file wins over the default warehouse of the vendor.
+        purchTable.InventSiteId     = InventLocation::find(warehouseId).InventSiteId;
+        purchTable.InventLocationId = warehouseId;
+        purchTable.setAddressFromInventLocationId(warehouseId);
+
+        purchTable.DeliveryDate = deliveryDate ? deliveryDate : ETISOrderUpload::today();
+
+        if (vendorReference)
+        {
+            purchTable.VendorRef = vendorReference;
+        }
+
+        if (!purchTable.validateWrite())
+        {
+            throw error("@ETISOrderUpload:ErrorNothingCreated");
+        }
+
+        purchTable.insert();
+
+        return purchTable;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createLine</Name>
+				<Source><![CDATA[
+    private void createLine(PurchTable _purchTable, container _line)
+    {
+        PurchLine         purchLine;
+        InventDim         inventDim;
+        InventLocation    warehouse;
+        int               row;
+        VendAccount       vendAccount;
+        InventLocationId  warehouseId;
+        WMSLocationId     location;
+        ItemId            itemId;
+        PurchQty          qty;
+        PurchUnit         unitId;
+        boolean           hasPrice;
+        PurchPrice        price;
+        TransDate         deliveryDate;
+
+        [row, vendAccount, warehouseId, location, itemId, qty, unitId, hasPrice, price, deliveryDate] = _line;
+
+        setPrefix(strFmt("@ETISOrderUpload:Row", row));
+
+        warehouse = InventLocation::find(warehouseId);
+
+        purchLine.initValue();
+        purchLine.PurchId = _purchTable.PurchId;
+        purchLine.initFromPurchTable(_purchTable);
+        purchLine.ItemId  = itemId;
+        purchLine.itemIdChanged();
+
+        inventDim = purchLine.inventDim();
+        inventDim.InventSiteId     = warehouse.InventSiteId;
+        inventDim.InventLocationId = warehouse.InventLocationId;
+        inventDim.wMSLocationId    = location;
+
+        if (EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(itemId, fieldNum(InventDim, InventStatusId)) && !inventDim.InventStatusId)
+        {
+            inventDim.InventStatusId = warehouse.DefaultStatusId ? warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
+        }
+
+        inventDim = InventDim::findOrCreate(inventDim);
+        purchLine.setInventDimId(inventDim.inventDimId);
+
+        if (unitId)
+        {
+            purchLine.PurchUnit = UnitOfMeasure::findBySymbol(unitId).Symbol;
+        }
+
+        purchLine.PurchQty     = qty;
+        purchLine.QtyOrdered   = purchLine.calcQtyOrdered();
+        purchLine.DeliveryDate = deliveryDate ? deliveryDate : _purchTable.DeliveryDate;
+
+        if (hasPrice)
+        {
+            // The price in the file is final: no trade agreement price or discount on top of it.
+            purchLine.PurchPrice     = price;
+            purchLine.PriceUnit      = 1;
+            purchLine.PurchMarkup    = 0;
+            purchLine.LineDisc       = 0;
+            purchLine.LinePercent    = 0;
+            purchLine.MultiLnDisc    = 0;
+            purchLine.MultiLnPercent = 0;
+            purchLine.setPriceDiscChangePolicy(PriceDiscSystemSource::ManualEntry, fieldNum(PurchLine, PurchPrice));
+        }
+        else
+        {
+            purchLine.setPriceDisc(inventDim, false);
+        }
+
+        purchLine.LineAmount = purchLine.calcLineAmount();
+
+        purchLine.createLine(
+            true,           // validation
+            false,          // initFromPurchTable: done above
+            false,          // initFromItemOrCategory: done above
+            true,           // calcInventQty
+            !hasPrice,      // searchMarkup
+            false);         // searchPrice: done above
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

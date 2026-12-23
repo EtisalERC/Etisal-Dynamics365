@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPurchOrderUploadForTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The purchase order upload with its own order numbers: erc on dev has no number sequence for purchase orders.
+/// </summary>
+public class ETISPurchOrderUploadForTest extends ETISPurchOrderUpload
+{
+    int lastNumber;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newPurchId</Name>
+				<Source><![CDATA[
+    protected PurchId newPurchId()
+    {
+        lastNumber++;
+        return strFmt('UPLTEST-%1', lastNumber);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

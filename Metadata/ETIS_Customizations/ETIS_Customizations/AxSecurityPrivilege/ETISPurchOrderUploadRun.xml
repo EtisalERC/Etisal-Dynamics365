@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityPrivilege xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPurchOrderUploadRun</Name>
+	<Description>@ETISOrderUpload:ETISPurchOrderUploadRunDesc</Description>
+	<Label>@ETISOrderUpload:ETISPurchOrderUploadRun</Label>
+	<DataEntityPermissions />
+	<DirectAccessPermissions />
+	<EntryPoints>
+		<AxSecurityEntryPointReference>
+			<Name>ETISPurchOrderUpload</Name>
+			<Grant>
+				<Delete>Allow</Delete>
+			</Grant>
+			<ObjectName>ETISPurchOrderUpload</ObjectName>
+			<ObjectType>MenuItemAction</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+		<AxSecurityEntryPointReference>
+			<Name>ETISPurchOrderTemplate</Name>
+			<Grant>
+				<Delete>Allow</Delete>
+			</Grant>
+			<ObjectName>ETISPurchOrderTemplate</ObjectName>
+			<ObjectType>MenuItemAction</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+	</EntryPoints>
+	<FormControlOverrides />
+</AxSecurityPrivilege>

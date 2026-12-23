@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISOrderUploadSheet</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Reads the rows of an uploaded order workbook by column heading.
+/// </summary>
+public final class ETISOrderUploadSheet
+{
+    OfficeOpenXml.ExcelWorksheet worksheet;
+    Map                          columns;   // upper case heading -> column number
+    int                          lastRow;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Opens the Orders sheet of a workbook (or its first sheet) and reads the headings in row 1.
+    /// </summary>
+    public static ETISOrderUploadSheet construct(OfficeOpenXml.ExcelPackage _package)
+    {
+        ETISOrderUploadSheet sheet = new ETISOrderUploadSheet();
+
+        sheet.init(_package);
+
+        return sheet;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(OfficeOpenXml.ExcelPackage _package)
+    {
+        OfficeOpenXml.ExcelWorksheets worksheets = _package.get_Workbook().get_Worksheets();
+        int lastColumn;
+        int column;
+        str heading;
+
+        columns = new Map(Types::String, Types::Integer);
+
+        if (worksheets.get_Count() == 0)
+        {
+            throw error("@ETISOrderUpload:ErrorNoRows");
+        }
+
+        worksheet = worksheets.get_Item(ETISOrderUploadColumns::SheetOrders);
+        if (CLRInterop::isNull(worksheet))
+        {
+            worksheet = worksheets.get_Item(1);
+        }
+
+        var dimension = worksheet.get_Dimension();
+        if (CLRInterop::isNull(dimension))
+        {
+            throw error("@ETISOrderUpload:ErrorNoRows");
+        }
+
+        lastRow    = dimension.get_End().get_Row();
+        lastColumn = dimension.get_End().get_Column();
+
+        for (column = 1; column <= lastColumn; column++)
+        {
+            // Required columns carry an asterisk in the template.
+            heading = strUpr(strLRTrim(strRem(ETISOrderUploadSheet::text(this.cell(1, column)), '*')));
+
+            if (heading && !columns.exists(heading))
+            {
+                columns.insert(heading, column);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cell</Name>
+				<Source><![CDATA[
+    private System.Object cell(int _row, int _column)
+    {
+        var cells = worksheet.get_Cells();
+        var range = cells.get_Item(_row, _column);
+
+        return range.get_Value();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>text</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The value of a cell as text. Numbers keep all their digits, so an item number typed as a number is not rounded.
+    /// </summary>
+    private static str text(System.Object _value)
+    {
+        str ret;
+
+        if (CLRInterop::isNull(_value))
+        {
+            return '';
+        }
+
+        str typeName = _value.GetType().get_FullName();
+
+        if (typeName == 'System.Double')
+        {
+            System.Decimal number = System.Convert::ToDecimal(_value);
+            ret = number.ToString('0.##########', System.Globalization.CultureInfo::get_InvariantCulture());
+        }
+        else
+        {
+            ret = _value.ToString();
+        }
+
+        // Pasted cells often carry non-breaking spaces.
+        return strLRTrim(strReplace(ret, num2char(160), ' '));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLastRow</Name>
+				<Source><![CDATA[
+    public int parmLastRow()
+    {
+        return lastRow;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>hasColumn</Name>
+				<Source><![CDATA[
+    public boolean hasColumn(str _heading)
+    {
+        return columns.exists(strUpr(_heading));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isEmptyRow</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether a row has no value in any column with a heading.
+    /// </summary>
+    public boolean isEmptyRow(int _row)
+    {
+        MapEnumerator columnEnum = columns.getEnumerator();
+
+        while (columnEnum.moveNext())
+        {
+            if (ETISOrderUploadSheet::text(this.cell(_row, columnEnum.currentValue())))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getStr</Name>
+				<Source><![CDATA[
+    public str getStr(int _row, str _heading)
+    {
+        return this.hasColumn(_heading) ? ETISOrderUploadSheet::text(this.cell(_row, columns.lookup(strUpr(_heading)))) : '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getReal</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads a number.
+    /// </summary>
+    /// <returns>A container: whether the cell is a valid number (an empty cell is valid), and the number.</returns>
+    public container getReal(int _row, str _heading)
+    {
+        str             value = this.getStr(_row, _heading);
+        System.Decimal  number;
+        real            ret;
+
+        if (!value)
+        {
+            return [true, 0.0];
+        }
+
+        if (!System.Decimal::TryParse(value, System.Globalization.NumberStyles::Number,
+                System.Globalization.CultureInfo::get_InvariantCulture(), byref number))
+        {
+            return [false, 0.0];
+        }
+
+        ret = number;
+
+        return [true, ret];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getDate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads a date: an Excel date, or text as yyyy-mm-dd or dd/mm/yyyy.
+    /// </summary>
+    /// <returns>A container: whether the cell is a valid date (an empty cell is valid), and the date.</returns>
+    public container getDate(int _row, str _heading)
+    {
+        System.Object   value;
+        System.DateTime dateTime;
+        str             typeName;
+        str             dateText = this.getStr(_row, _heading);
+
+        if (!dateText)
+        {
+            return [true, dateNull()];
+        }
+
+        value    = this.cell(_row, columns.lookup(strUpr(_heading)));
+        typeName = value.GetType().get_FullName();
+
+        if (typeName == 'System.DateTime')
+        {
+            dateTime = System.Convert::ToDateTime(value);
+        }
+        else if (typeName == 'System.Double')
+        {
+            System.Double serialNumber = System.Convert::ToDouble(value);
+            real          dayNumber    = System.Convert::ToDecimal(value);
+
+            // Excel day numbers between 2000 and 2100
+            if (dayNumber < 36526 || dayNumber > 73050)
+            {
+                return [false, dateNull()];
+            }
+
+            dateTime = System.DateTime::FromOADate(serialNumber);
+        }
+        else
+        {
+            System.String[] formats = new System.String[3]();
+            formats.SetValue('yyyy-M-d', 0);
+            formats.SetValue('d/M/yyyy', 1);
+            formats.SetValue('d-M-yyyy', 2);
+
+            if (!System.DateTime::TryParseExact(dateText, formats, System.Globalization.CultureInfo::get_InvariantCulture(),
+                    System.Globalization.DateTimeStyles::None, byref dateTime))
+            {
+                return [false, dateNull()];
+            }
+        }
+
+        return [true, mkDate(dateTime.get_Day(), dateTime.get_Month(), dateTime.get_Year())];
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

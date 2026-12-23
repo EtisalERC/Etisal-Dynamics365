@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTransferOrderUpload</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Creates open transfer orders from an uploaded Excel file ("Upload from Excel" on the transfer order screen).
+/// </summary>
+public class ETISTransferOrderUpload extends ETISOrderUpload
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISTransferOrderUpload upload = new ETISTransferOrderUpload();
+
+        upload.runFromUser(_args);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>columns</Name>
+				<Source><![CDATA[
+    protected container columns()
+    {
+        return ETISOrderUploadColumns::transferColumns();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createdMessage</Name>
+				<Source><![CDATA[
+    protected str createdMessage(int _orders, int _lines, str _orderIds)
+    {
+        return strFmt("@ETISOrderUpload:CreatedTransfer", _orders, _lines, _orderIds);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readRow</Name>
+				<Source><![CDATA[
+    protected container readRow(int _row)
+    {
+        ItemId          itemId        = this.readItem(_row);
+        InventLocation  fromWarehouse = this.readWarehouse(_row, ETISOrderUploadColumns::FromWarehouse);
+        InventLocation  toWarehouse   = this.readWarehouse(_row, ETISOrderUploadColumns::ToWarehouse);
+        WMSLocationId   fromLocation  = this.readLocation(_row, ETISOrderUploadColumns::FromLocation, fromWarehouse, itemId, true);
+        WMSLocationId   toLocation    = this.readLocation(_row, ETISOrderUploadColumns::ToLocation, toWarehouse, itemId, false);
+        InventQty       qty           = this.readQuantity(_row, itemId);
+        TransDate       shipDate      = this.readDate(_row, ETISOrderUploadColumns::ShipDate);
+        TransDate       receiptDate   = this.readDate(_row, ETISOrderUploadColumns::ReceiptDate);
+        str             orderKey;
+        container       firstLine;
+
+        if (fromWarehouse.RecId && fromWarehouse.InventLocationId == toWarehouse.InventLocationId)
+        {
+            this.rowError(_row, "@ETISOrderUpload:ErrorSameWarehouse");
+        }
+
+        if (fromWarehouse.RecId && !fromWarehouse.InventLocationIdTransit)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorNoTransit", fromWarehouse.InventLocationId));
+        }
+
+        if (itemId && InventItemInventSetup::findDefault(itemId).Stopped)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorItemStopped", itemId));
+        }
+
+        if (shipDate && receiptDate && receiptDate < shipDate)
+        {
+            this.rowError(_row, "@ETISOrderUpload:ErrorReceiptBeforeShip");
+        }
+
+        // Without an order reference, the rows with the same from and to warehouse make one order.
+        orderKey  = this.orderKeyFor(_row, fromWarehouse.InventLocationId + '|' + toWarehouse.InventLocationId);
+        firstLine = this.firstLineOf(orderKey);
+
+        if (firstLine
+            && (conPeek(firstLine, 2) != fromWarehouse.InventLocationId || conPeek(firstLine, 3) != toWarehouse.InventLocationId))
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorOrderWarehouse", sheet.getStr(_row, ETISOrderUploadColumns::OrderReference), conPeek(firstLine, 1)));
+        }
+
+        return [orderKey, [_row, fromWarehouse.InventLocationId, toWarehouse.InventLocationId, fromLocation, toLocation,
+            itemId, qty, shipDate, receiptDate]];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createOrder</Name>
+				<Source><![CDATA[
+    protected str createOrder(List _lines)
+    {
+        ETISStorePortalTransfer transfer = ETISStorePortalTransfer::construct('');
+        ListEnumerator          lineEnum = _lines.getEnumerator();
+        InventTransferTable     header;
+        LineNum                 lineNum;
+
+        while (lineEnum.moveNext())
+        {
+            if (!header.RecId)
+            {
+                header = this.createHeader(transfer, lineEnum.current());
+            }
+
+            lineNum++;
+            this.createLine(transfer, header, lineEnum.current(), lineNum);
+        }
+
+        return header.TransferId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createHeader</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates the order header from the first row of the order.
+    /// </summary>
+    private InventTransferTable createHeader(ETISStorePortalTransfer _transfer, container _line)
+    {
+        TransDate shipDate    = conPeek(_line, 8);
+        TransDate receiptDate = conPeek(_line, 9);
+
+        setPrefix(strFmt("@ETISOrderUpload:Row", conPeek(_line, 1)));
+
+        if (!shipDate)
+        {
+            shipDate = ETISOrderUpload::today();
+
+            if (receiptDate && receiptDate < shipDate)
+            {
+                shipDate = receiptDate;
+            }
+        }
+
+        if (!receiptDate)
+        {
+            receiptDate = shipDate;
+        }
+
+        return _transfer.createHeader(conPeek(_line, 2), conPeek(_line, 3), shipDate, receiptDate);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createLine</Name>
+				<Source><![CDATA[
+    private void createLine(ETISStorePortalTransfer _transfer, InventTransferTable _header, container _line, LineNum _lineNum)
+    {
+        setPrefix(strFmt("@ETISOrderUpload:Row", conPeek(_line, 1)));
+
+        _transfer.addLine(_header, conPeek(_line, 6), conPeek(_line, 7), _lineNum, conPeek(_line, 4), conPeek(_line, 5));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

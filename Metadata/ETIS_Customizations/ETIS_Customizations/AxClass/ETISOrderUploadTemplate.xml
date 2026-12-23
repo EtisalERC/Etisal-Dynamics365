@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISOrderUploadTemplate</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Builds the Excel templates of the order uploads ("Download Excel template").
+/// </summary>
+/// <remarks>
+/// The menu item parameter chooses the template: Purch or Transfer.
+/// Sheets: Orders (to fill in), Instructions, and Warehouses with the store code and default location of the store mapping.
+/// </remarks>
+public final class ETISOrderUploadTemplate
+{
+    public const str TypePurchase = 'Purch';
+    public const str TypeTransfer = 'Transfer';
+    private const int FormattedRows = 2000;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        str templateType = _args.parm() == ETISOrderUploadTemplate::TypeTransfer ? ETISOrderUploadTemplate::TypeTransfer : ETISOrderUploadTemplate::TypePurchase;
+
+        File::SendFileToUser(ETISOrderUploadTemplate::build(templateType), ETISOrderUploadTemplate::fileName(templateType));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fileName</Name>
+				<Source><![CDATA[
+    public static str fileName(str _templateType)
+    {
+        return _templateType == ETISOrderUploadTemplate::TypeTransfer ? 'TransferOrderTemplate.xlsx' : 'PurchaseOrderTemplate.xlsx';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>build</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Builds a template.
+    /// </summary>
+    public static System.IO.MemoryStream build(str _templateType)
+    {
+        System.IO.MemoryStream stream = new System.IO.MemoryStream();
+        container definitions = _templateType == ETISOrderUploadTemplate::TypeTransfer
+            ? ETISOrderUploadColumns::transferColumns()
+            : ETISOrderUploadColumns::purchaseColumns();
+
+        using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage())
+        {
+            OfficeOpenXml.ExcelWorksheets worksheets = package.get_Workbook().get_Worksheets();
+
+            ETISOrderUploadTemplate::addOrders(worksheets.Add(ETISOrderUploadColumns::SheetOrders), definitions);
+            ETISOrderUploadTemplate::addInstructions(worksheets.Add(ETISOrderUploadColumns::SheetHelp), definitions, _templateType);
+            ETISOrderUploadTemplate::addWarehouses(worksheets.Add(ETISOrderUploadColumns::SheetWarehouses));
+
+            package.SaveAs(stream);
+        }
+
+        stream.set_Position(0);
+
+        return stream;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setCell</Name>
+				<Source><![CDATA[
+    private static void setCell(OfficeOpenXml.ExcelWorksheet _worksheet, int _row, int _column, str _value, boolean _bold = false)
+    {
+        var cells = _worksheet.get_Cells();
+        var cell  = cells.get_Item(_row, _column);
+
+        cell.set_Value(_value);
+
+        if (_bold)
+        {
+            cell.get_Style().get_Font().set_Bold(true);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addOrders</Name>
+				<Source><![CDATA[
+    private static void addOrders(OfficeOpenXml.ExcelWorksheet _worksheet, container _definitions)
+    {
+        int     column;
+        str     heading;
+        str     type;
+        boolean required;
+        str     format;
+        var     cells = _worksheet.get_Cells();
+
+        for (column = 1; column <= conLen(_definitions); column++)
+        {
+            [heading, required, type] = conPeek(_definitions, column);
+
+            ETISOrderUploadTemplate::setCell(_worksheet, 1, column, required ? heading + ' *' : heading, true);
+
+            switch (type)
+            {
+                case 'N':
+                    format = '0.00';
+                    break;
+                case 'D':
+                    format = 'yyyy-mm-dd';
+                    break;
+                default:
+                    // Text format keeps leading zeros and long item numbers as typed.
+                    format = '@';
+                    break;
+            }
+
+            var body = cells.get_Item(2, column, FormattedRows, column);
+            body.get_Style().get_Numberformat().set_Format(format);
+
+            _worksheet.Column(column).set_Width(18);
+        }
+
+        _worksheet.get_View().FreezePanes(2, 1);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addInstructions</Name>
+				<Source><![CDATA[
+    private static void addInstructions(OfficeOpenXml.ExcelWorksheet _worksheet, container _definitions, str _templateType)
+    {
+        int       row;
+        int       i;
+        str       heading;
+        str       type;
+        boolean   required;
+        str       description;
+        str       example;
+        boolean   transfer = _templateType == ETISOrderUploadTemplate::TypeTransfer;
+        container notes = [
+            "@ETISOrderUpload:HelpFill",
+            transfer ? "@ETISOrderUpload:HelpGroupTransfer" : "@ETISOrderUpload:HelpGroupPurchase",
+            "@ETISOrderUpload:HelpLocation",
+            "@ETISOrderUpload:HelpAllOrNothing",
+            transfer ? "@ETISOrderUpload:HelpStatusTransfer" : "@ETISOrderUpload:HelpStatusPurchase"];
+
+        for (i = 1; i <= conLen(notes); i++)
+        {
+            row++;
+            ETISOrderUploadTemplate::setCell(_worksheet, row, 1, conPeek(notes, i));
+        }
+
+        row += 2;
+        ETISOrderUploadTemplate::setCell(_worksheet, row, 1, "@ETISOrderUpload:HelpColumn", true);
+        ETISOrderUploadTemplate::setCell(_worksheet, row, 2, "@ETISOrderUpload:HelpRequired", true);
+        ETISOrderUploadTemplate::setCell(_worksheet, row, 3, "@ETISOrderUpload:HelpExample", true);
+        ETISOrderUploadTemplate::setCell(_worksheet, row, 4, "@ETISOrderUpload:HelpDescription", true);
+
+        for (i = 1; i <= conLen(_definitions); i++)
+        {
+            [heading, required, type, description, example] = conPeek(_definitions, i);
+
+            row++;
+            ETISOrderUploadTemplate::setCell(_worksheet, row, 1, heading);
+            ETISOrderUploadTemplate::setCell(_worksheet, row, 2, required ? "@ETISOrderUpload:HelpYes" : "@ETISOrderUpload:HelpNo");
+            ETISOrderUploadTemplate::setCell(_worksheet, row, 3, example);
+            ETISOrderUploadTemplate::setCell(_worksheet, row, 4, description);
+        }
+
+        _worksheet.Column(1).set_Width(20);
+        _worksheet.Column(2).set_Width(12);
+        _worksheet.Column(3).set_Width(18);
+        _worksheet.Column(4).set_Width(100);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addWarehouses</Name>
+				<Source><![CDATA[
+    private static void addWarehouses(OfficeOpenXml.ExcelWorksheet _worksheet)
+    {
+        InventLocation   warehouse;
+        ETISStoreMapping mapping;
+        int              row = 1;
+        int              column;
+
+        ETISOrderUploadTemplate::setCell(_worksheet, 1, 1, "@ETISOrderUpload:ColWarehouseId", true);
+        ETISOrderUploadTemplate::setCell(_worksheet, 1, 2, "@ETISOrderUpload:ColWarehouseName", true);
+        ETISOrderUploadTemplate::setCell(_worksheet, 1, 3, "@ETISOrderUpload:ColStoreCode", true);
+        ETISOrderUploadTemplate::setCell(_worksheet, 1, 4, "@ETISOrderUpload:ColMappingLocation", true);
+
+        while select InventLocationId, Name from warehouse
+            order by InventLocationId
+            where warehouse.InventLocationType != InventLocationType::Transit
+            outer join StoreCode, WMSLocationId from mapping
+                where mapping.InventLocationId == warehouse.InventLocationId
+                   && mapping.Active           == NoYes::Yes
+        {
+            row++;
+            ETISOrderUploadTemplate::setCell(_worksheet, row, 1, warehouse.InventLocationId);
+            ETISOrderUploadTemplate::setCell(_worksheet, row, 2, warehouse.Name);
+            ETISOrderUploadTemplate::setCell(_worksheet, row, 3, mapping.StoreCode);
+            ETISOrderUploadTemplate::setCell(_worksheet, row, 4, mapping.WMSLocationId);
+        }
+
+        for (column = 1; column <= 4; column++)
+        {
+            _worksheet.Column(column).set_Width(28);
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

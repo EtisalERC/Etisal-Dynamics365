@@ -1,0 +1,469 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISOrderUpload</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Creates open orders from an uploaded Excel file. Base class of the purchase order and transfer order uploads.
+/// </summary>
+/// <remarks>
+/// The whole file is checked first and every problem is reported with its row number. Then all orders are created in one
+/// transaction: either every order in the file is created, or none.
+/// </remarks>
+public abstract class ETISOrderUpload
+{
+    ETISOrderUploadSheet    sheet;
+    ETISOrderUploadLocation locations;
+    List                    orderKeys;      // in file order
+    Map                     orderLines;     // order key -> List of line containers
+    int                     lineCount;
+    boolean                 ok;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>columns</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The columns of the template, as returned by <c>ETISOrderUploadColumns</c>.
+    /// </summary>
+    protected abstract container columns()
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readRow</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks one row and returns it.
+    /// </summary>
+    /// <returns>A container: the order key, and the line as a container. Problems are reported with <c>rowError</c>.</returns>
+    protected abstract container readRow(int _row)
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates one order. Runs in a transaction.
+    /// </summary>
+    /// <returns>The number of the created order.</returns>
+    protected abstract str createOrder(List _lines)
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createdMessage</Name>
+				<Source><![CDATA[
+    protected abstract str createdMessage(int _orders, int _lines, str _orderIds)
+    {
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runFromUser</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Asks the user for the file, creates the orders and refreshes the calling form.
+    /// </summary>
+    protected void runFromUser(Args _args)
+    {
+        FileUploadTemporaryStorageResult uploadResult = File::GetFileFromUser(classStr(ETISOrderUploadStrategy)) as FileUploadTemporaryStorageResult;
+
+        if (!uploadResult || !uploadResult.getUploadStatus())
+        {
+            return;
+        }
+
+        try
+        {
+            this.upload(uploadResult.openResult());
+        }
+        finally
+        {
+            uploadResult.deleteResult();
+        }
+
+        FormRun caller = _args ? _args.caller() as FormRun : null;
+        if (caller && caller.dataSource())
+        {
+            caller.dataSource().research(true);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>upload</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates the orders of a workbook.
+    /// </summary>
+    /// <param name = "_stream">The .xlsx file.</param>
+    /// <returns>The numbers of the created orders, in file order.</returns>
+    public List upload(System.IO.Stream _stream)
+    {
+        System.IO.MemoryStream memoryStream = new System.IO.MemoryStream();
+        ListEnumerator         keyEnum;
+        List                   createdOrders = new List(Types::String);
+        str                    orderId;
+        str                    orderIds;
+
+        locations  = new ETISOrderUploadLocation();
+        orderKeys  = new List(Types::String);
+        orderLines = new Map(Types::String, Types::Class);
+        lineCount  = 0;
+        ok         = true;
+
+        _stream.CopyTo(memoryStream);
+        memoryStream.set_Position(0);
+
+        using (OfficeOpenXml.ExcelPackage package = ETISOrderUpload::openPackage(memoryStream))
+        {
+            sheet = ETISOrderUploadSheet::construct(package);
+            this.readRows();
+        }
+
+        if (!ok)
+        {
+            throw error("@ETISOrderUpload:ErrorNothingCreated");
+        }
+
+        ttsbegin;
+
+        keyEnum = orderKeys.getEnumerator();
+        while (keyEnum.moveNext())
+        {
+            orderId = this.createOrder(orderLines.lookup(keyEnum.current()));
+            createdOrders.addEnd(orderId);
+            orderIds += (orderIds ? ', ' : '') + orderId;
+        }
+
+        ttscommit;
+
+        locations.reportFallbacks();
+        info(this.createdMessage(createdOrders.elements(), lineCount, orderIds));
+
+        return createdOrders;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openPackage</Name>
+				<Source><![CDATA[
+    private static OfficeOpenXml.ExcelPackage openPackage(System.IO.Stream _stream)
+    {
+        OfficeOpenXml.ExcelPackage package;
+
+        try
+        {
+            package = new OfficeOpenXml.ExcelPackage(_stream);
+            // A file that is not an Excel workbook fails here at the latest.
+            package.get_Workbook().get_Worksheets().get_Count();
+        }
+        catch (Exception::CLRError)
+        {
+            throw error("@ETISOrderUpload:ErrorNotExcel");
+        }
+
+        return package;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readRows</Name>
+				<Source><![CDATA[
+    private void readRows()
+    {
+        container   columnDefinitions = this.columns();
+        container   definition;
+        container   line;
+        str         orderKey;
+        List        lines;
+        int         i;
+        int         row;
+
+        for (i = 1; i <= conLen(columnDefinitions); i++)
+        {
+            definition = conPeek(columnDefinitions, i);
+
+            if (conPeek(definition, 2) && !sheet.hasColumn(conPeek(definition, 1)))
+            {
+                ok = checkFailed(strFmt("@ETISOrderUpload:ErrorColumnMissing", conPeek(definition, 1)));
+            }
+        }
+
+        if (!ok)
+        {
+            return;
+        }
+
+        for (row = 2; row <= sheet.parmLastRow(); row++)
+        {
+            if (sheet.isEmptyRow(row))
+            {
+                continue;
+            }
+
+            [orderKey, line] = this.readRow(row);
+            lineCount++;
+
+            if (orderLines.exists(orderKey))
+            {
+                lines = orderLines.lookup(orderKey);
+            }
+            else
+            {
+                lines = new List(Types::Container);
+                orderLines.insert(orderKey, lines);
+                orderKeys.addEnd(orderKey);
+            }
+
+            lines.addEnd(line);
+        }
+
+        if (!lineCount)
+        {
+            ok = checkFailed("@ETISOrderUpload:ErrorNoRows");
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>rowError</Name>
+				<Source><![CDATA[
+    protected void rowError(int _row, str _message)
+    {
+        ok = checkFailed(strFmt("@ETISOrderUpload:ErrorRow", _row, _message));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readRequired</Name>
+				<Source><![CDATA[
+    protected str readRequired(int _row, str _heading)
+    {
+        str ret = sheet.getStr(_row, _heading);
+
+        if (!ret)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorRequired", _heading));
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readDate</Name>
+				<Source><![CDATA[
+    protected TransDate readDate(int _row, str _heading)
+    {
+        boolean   valid;
+        TransDate ret;
+
+        [valid, ret] = sheet.getDate(_row, _heading);
+
+        if (!valid)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorDate", sheet.getStr(_row, _heading), _heading));
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readQuantity</Name>
+				<Source><![CDATA[
+    protected Qty readQuantity(int _row, ItemId _itemId)
+    {
+        boolean valid;
+        Qty     ret;
+        str     value = this.readRequired(_row, ETISOrderUploadColumns::Quantity);
+
+        if (value)
+        {
+            [valid, ret] = sheet.getReal(_row, ETISOrderUploadColumns::Quantity);
+
+            if (!valid || ret <= 0)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorQuantity", value));
+            }
+            else if (_itemId && frac(ret) != 0 && ETISStorePortalTransfer::isSerialTracked(_itemId))
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorQuantitySerial", _itemId));
+            }
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readItem</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The item of a row, or an empty string when it is missing or unknown.
+    /// </summary>
+    protected ItemId readItem(int _row)
+    {
+        str         value = this.readRequired(_row, ETISOrderUploadColumns::ItemNumber);
+        InventTable inventTable;
+
+        if (value)
+        {
+            inventTable = InventTable::find(value);
+
+            if (!inventTable.RecId)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorItem", value, curExt()));
+            }
+        }
+
+        return inventTable.ItemId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readWarehouse</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The warehouse of a row, or an empty buffer when it is missing or unknown.
+    /// </summary>
+    protected InventLocation readWarehouse(int _row, str _heading)
+    {
+        str            value = this.readRequired(_row, _heading);
+        InventLocation warehouse;
+
+        if (value)
+        {
+            warehouse = ETISOrderUploadLocation::findWarehouse(value);
+
+            if (!warehouse.RecId)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorWarehouse", value, _heading, curExt()));
+            }
+            else if (warehouse.InventLocationType == InventLocationType::Transit)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorWarehouseTransit", value, _heading));
+                warehouse.clear();
+            }
+        }
+
+        return warehouse;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readLocation</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The location of a row: from the file, else the default of the warehouse.
+    /// </summary>
+    protected WMSLocationId readLocation(int _row, str _heading, InventLocation _warehouse, ItemId _itemId, boolean _issue)
+    {
+        str ret = sheet.getStr(_row, _heading);
+
+        if (!_warehouse.RecId || !_itemId)
+        {
+            return '';
+        }
+
+        if (!EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_itemId, fieldNum(InventDim, wMSLocationId)))
+        {
+            return '';
+        }
+
+        if (ret)
+        {
+            if (!WMSLocation::exist(ret, _warehouse.InventLocationId))
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorLocation", ret, _warehouse.InventLocationId));
+            }
+        }
+        else
+        {
+            ret = locations.defaultLocation(_warehouse, _issue);
+
+            if (!ret)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorNoLocation", _warehouse.InventLocationId));
+            }
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>orderKeyFor</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The key that groups rows into one order: the order reference, else the given default.
+    /// </summary>
+    protected str orderKeyFor(int _row, str _default)
+    {
+        str reference = sheet.getStr(_row, ETISOrderUploadColumns::OrderReference);
+
+        return reference ? 'R|' + strUpr(reference) : 'D|' + strUpr(_default);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>firstLineOf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The first line read so far of an order, or an empty container.
+    /// </summary>
+    protected container firstLineOf(str _orderKey)
+    {
+        List           lines;
+        ListEnumerator lineEnum;
+
+        if (!orderLines.exists(_orderKey))
+        {
+            return conNull();
+        }
+
+        lines    = orderLines.lookup(_orderKey);
+        lineEnum = lines.getEnumerator();
+        lineEnum.moveNext();
+
+        return lineEnum.current();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>today</Name>
+				<Source><![CDATA[
+    protected static TransDate today()
+    {
+        return DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

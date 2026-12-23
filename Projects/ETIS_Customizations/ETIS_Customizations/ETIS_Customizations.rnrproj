@@ -48,6 +48,7 @@
     <Folder Include="Display Menu Items\" />
     <Folder Include="Menu Extensions\" />
     <Folder Include="Security Duties\" />
+    <Folder Include="Security Duty Extensions\" />
     <Folder Include="Security Role Extensions\" />
   </ItemGroup>
   <ItemGroup>
@@ -1005,6 +1006,111 @@
       <SubType>Content</SubType>
       <Name>CustPackingSlipJour.ETIS_Customizations</Name>
       <Link>Table Extensions\CustPackingSlipJour.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxClass\ETISOrderUploadStrategy">
+      <SubType>Content</SubType>
+      <Name>ETISOrderUploadStrategy</Name>
+      <Link>Classes\ETISOrderUploadStrategy</Link>
+    </Content>
+    <Content Include="AxClass\ETISOrderUploadColumns">
+      <SubType>Content</SubType>
+      <Name>ETISOrderUploadColumns</Name>
+      <Link>Classes\ETISOrderUploadColumns</Link>
+    </Content>
+    <Content Include="AxClass\ETISOrderUploadSheet">
+      <SubType>Content</SubType>
+      <Name>ETISOrderUploadSheet</Name>
+      <Link>Classes\ETISOrderUploadSheet</Link>
+    </Content>
+    <Content Include="AxClass\ETISOrderUploadLocation">
+      <SubType>Content</SubType>
+      <Name>ETISOrderUploadLocation</Name>
+      <Link>Classes\ETISOrderUploadLocation</Link>
+    </Content>
+    <Content Include="AxClass\ETISOrderUploadTemplate">
+      <SubType>Content</SubType>
+      <Name>ETISOrderUploadTemplate</Name>
+      <Link>Classes\ETISOrderUploadTemplate</Link>
+    </Content>
+    <Content Include="AxClass\InventTransferLineETIS_Extension">
+      <SubType>Content</SubType>
+      <Name>InventTransferLineETIS_Extension</Name>
+      <Link>Classes\InventTransferLineETIS_Extension</Link>
+    </Content>
+    <Content Include="AxClass\ETISOrderUpload">
+      <SubType>Content</SubType>
+      <Name>ETISOrderUpload</Name>
+      <Link>Classes\ETISOrderUpload</Link>
+    </Content>
+    <Content Include="AxClass\ETISPurchOrderUpload">
+      <SubType>Content</SubType>
+      <Name>ETISPurchOrderUpload</Name>
+      <Link>Classes\ETISPurchOrderUpload</Link>
+    </Content>
+    <Content Include="AxClass\ETISTransferOrderUpload">
+      <SubType>Content</SubType>
+      <Name>ETISTransferOrderUpload</Name>
+      <Link>Classes\ETISTransferOrderUpload</Link>
+    </Content>
+    <Content Include="AxTableExtension\InventTransferLine.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>InventTransferLine.ETIS_Customizations</Name>
+      <Link>Table Extensions\InventTransferLine.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISPurchOrderUpload">
+      <SubType>Content</SubType>
+      <Name>ETISPurchOrderUpload</Name>
+      <Link>Action Menu Items\ETISPurchOrderUpload</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISPurchOrderTemplate">
+      <SubType>Content</SubType>
+      <Name>ETISPurchOrderTemplate</Name>
+      <Link>Action Menu Items\ETISPurchOrderTemplate</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTransferOrderUpload">
+      <SubType>Content</SubType>
+      <Name>ETISTransferOrderUpload</Name>
+      <Link>Action Menu Items\ETISTransferOrderUpload</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTransferOrderTemplate">
+      <SubType>Content</SubType>
+      <Name>ETISTransferOrderTemplate</Name>
+      <Link>Action Menu Items\ETISTransferOrderTemplate</Link>
+    </Content>
+    <Content Include="AxFormExtension\PurchTable.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>PurchTable.ETIS_Customizations</Name>
+      <Link>Form Extensions\PurchTable.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxFormExtension\InventTransferOrders.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>InventTransferOrders.ETIS_Customizations</Name>
+      <Link>Form Extensions\InventTransferOrders.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISPurchOrderUploadRun">
+      <SubType>Content</SubType>
+      <Name>ETISPurchOrderUploadRun</Name>
+      <Link>Security Privileges\ETISPurchOrderUploadRun</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISTransferOrderUploadRun">
+      <SubType>Content</SubType>
+      <Name>ETISTransferOrderUploadRun</Name>
+      <Link>Security Privileges\ETISTransferOrderUploadRun</Link>
+    </Content>
+    <Content Include="AxSecurityDutyExtension\PurchOrderMaintain.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>PurchOrderMaintain.ETIS_Customizations</Name>
+      <Link>Security Duty Extensions\PurchOrderMaintain.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxSecurityDutyExtension\InventTransfersMaintain.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>InventTransfersMaintain.ETIS_Customizations</Name>
+      <Link>Security Duty Extensions\InventTransfersMaintain.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxLabelFile\ETISOrderUpload_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISOrderUpload_en-US</Name>
+      <Link>Label Files\ETISOrderUpload_en-US</Link>
     </Content>
 </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />

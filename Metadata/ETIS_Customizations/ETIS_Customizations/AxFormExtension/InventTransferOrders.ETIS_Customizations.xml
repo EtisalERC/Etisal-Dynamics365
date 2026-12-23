@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxFormExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>InventTransferOrders.ETIS_Customizations</Name>
+	<ControlModifications />
+	<Controls>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISExcelUploadExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormButtonGroupControl">
+				<Name>ETISExcelUploadGroup</Name>
+				<Type>ButtonGroup</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISTransferOrderUploadButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<MenuItemName>ETISTransferOrderUpload</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>No</NeedsRecord>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISTransferOrderTemplateButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<MenuItemName>ETISTransferOrderTemplate</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>No</NeedsRecord>
+					</AxFormControl>
+				</Controls>
+				<Caption>@ETISOrderUpload:Group</Caption>
+			</FormControl>
+			<Parent>TransferOrderTab</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>FunctionsButtonGroup</PreviousSibling>
+		</AxFormExtensionControl>
+	</Controls>
+	<DataSourceModifications />
+	<DataSourceReferences />
+	<DataSources />
+	<Parts />
+	<PropertyModifications />
+</AxFormExtension>

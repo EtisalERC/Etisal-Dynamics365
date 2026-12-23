@@ -71,7 +71,11 @@ public final class ETISStorePortalTransfer
     /// <summary>
     /// Creates a transfer order header. Must run in a transaction.
     /// </summary>
-    public InventTransferTable createHeader(InventLocationId _from, InventLocationId _to)
+    public InventTransferTable createHeader(
+        InventLocationId _from,
+        InventLocationId _to,
+        TransDate        _shipDate    = ETISStorePortalTransfer::today(),
+        TransDate        _receiptDate = ETISStorePortalTransfer::today())
     {
         InventTransferTable header;
         InventLocation      fromWarehouse = InventLocation::find(_from);
@@ -111,8 +115,8 @@ public final class ETISStorePortalTransfer
             header.InventLocationIdTransit = fromWarehouse.InventLocationIdTransit;
         }
 
-        header.ShipDate    = ETISStorePortalTransfer::today();
-        header.ReceiveDate = ETISStorePortalTransfer::today();
+        header.ShipDate    = _shipDate;
+        header.ReceiveDate = _receiptDate;
         header.ETISPortalCreatedBy = portalUserId;
 
         if (!header.validateWrite())
@@ -133,7 +137,15 @@ public final class ETISStorePortalTransfer
     /// <summary>
     /// Adds a line to a transfer order. Must run in a transaction.
     /// </summary>
-    public InventTransferLine addLine(InventTransferTable _header, ItemId _itemId, InventQty _qty, LineNum _lineNum)
+    /// <param name = "_fromLocationId">The location to ship from; if empty, the default for the item.</param>
+    /// <param name = "_receiptLocationId">The location to receive into; if empty, the default of the to warehouse.</param>
+    public InventTransferLine addLine(
+        InventTransferTable _header,
+        ItemId              _itemId,
+        InventQty           _qty,
+        LineNum             _lineNum,
+        WMSLocationId       _fromLocationId    = '',
+        WMSLocationId       _receiptLocationId = '')
     {
         InventTransferLine  line;
         InventDim           inventDim;
@@ -159,6 +171,7 @@ public final class ETISStorePortalTransfer
         line.initValue();
         line.initFromInventTransferTable(_header, true);
         line.LineNum = _lineNum;
+        line.ETISReceiptLocationId = _receiptLocationId;
 
         line.ItemId = _itemId;
         line.modifiedField(fieldNum(InventTransferLine, ItemId));
@@ -175,7 +188,11 @@ public final class ETISStorePortalTransfer
 
         // Items without serial numbers ship from one location: the warehouse default, else where the stock is.
         // Serial lines get their locations when the scanned serials are picked.
-        if (!ETISStorePortalTransfer::isSerialTracked(_itemId)
+        if (_fromLocationId)
+        {
+            inventDim.wMSLocationId = _fromLocationId;
+        }
+        else if (!ETISStorePortalTransfer::isSerialTracked(_itemId)
             && EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_itemId, fieldNum(InventDim, wMSLocationId)))
         {
             inventDim.wMSLocationId = ETISStorePortalTransfer::locationFor(_itemId, fromWarehouse, inventDim.InventStatusId, true);

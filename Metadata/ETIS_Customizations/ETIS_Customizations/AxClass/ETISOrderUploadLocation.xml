@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISOrderUploadLocation</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Finds the warehouse and the default location of an uploaded order line.
+/// </summary>
+/// <remarks>
+/// Location: the one in the file, else the default location of the active store mapping. When the store mapping has none:
+/// the default receipt or issue location of the warehouse, else its only location.
+/// </remarks>
+public final class ETISOrderUploadLocation
+{
+    Set fallbackWarehouses = new Set(Types::String);
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>findWarehouse</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds a warehouse by its ID, or by the store code of an active store mapping.
+    /// </summary>
+    public static InventLocation findWarehouse(str _value)
+    {
+        InventLocation warehouse;
+
+        if (_value)
+        {
+            warehouse = InventLocation::find(_value);
+
+            if (!warehouse.RecId)
+            {
+                ETISStoreMapping mapping = ETISStoreMapping::findByStoreCode(_value);
+
+                if (mapping.Active == NoYes::Yes)
+                {
+                    warehouse = InventLocation::find(mapping.InventLocationId);
+                }
+            }
+        }
+
+        return warehouse;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultLocation</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The default location of a warehouse.
+    /// </summary>
+    /// <param name = "_warehouse">The warehouse.</param>
+    /// <param name = "_issue">true for stock that leaves the warehouse; false for stock that is received.</param>
+    /// <returns>The location, or an empty string when none can be determined.</returns>
+    public WMSLocationId defaultLocation(InventLocation _warehouse, boolean _issue)
+    {
+        ETISStoreMapping mapping = ETISStoreMapping::find(_warehouse.InventLocationId);
+        WMSLocation      location;
+        WMSLocationId    ret;
+        int              locations;
+
+        if (mapping.Active == NoYes::Yes && mapping.WMSLocationId)
+        {
+            return mapping.WMSLocationId;
+        }
+
+        ret = _issue ? _warehouse.WMSLocationIdDefaultIssue : _warehouse.WMSLocationIdDefaultReceipt;
+
+        if (!ret)
+        {
+            while select firstonly10 wMSLocationId from location
+                where location.inventLocationId == _warehouse.InventLocationId
+            {
+                locations++;
+                ret = location.wMSLocationId;
+            }
+
+            if (locations != 1)
+            {
+                ret = '';
+            }
+        }
+
+        if (ret)
+        {
+            fallbackWarehouses.add(_warehouse.InventLocationId);
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>reportFallbacks</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Tells the user which warehouses have no location in the store mapping.
+    /// </summary>
+    public void reportFallbacks()
+    {
+        SetEnumerator warehouseEnum = fallbackWarehouses.getEnumerator();
+
+        while (warehouseEnum.moveNext())
+        {
+            warning(strFmt("@ETISOrderUpload:WarnNoMapping", warehouseEnum.current()));
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
