@@ -7,7 +7,7 @@
 /// Finds the warehouse and the default location of an uploaded order line.
 /// </summary>
 /// <remarks>
-/// Location: the one in the file, else the default location of the active store mapping. When the store mapping has none:
+/// Location: the default location of the active store mapping. When the store mapping has none:
 /// the default receipt or issue location of the warehouse, else its only location.
 /// </remarks>
 public final class ETISOrderUploadLocation

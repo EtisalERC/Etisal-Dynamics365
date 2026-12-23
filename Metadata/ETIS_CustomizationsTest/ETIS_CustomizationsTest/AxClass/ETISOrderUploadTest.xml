@@ -350,6 +350,8 @@ public class ETISOrderUploadTest extends SysTestCase
             info(strFmt('  %1 %2 %3 %4 price %5 = %6, %7/%8/%9', purchLine.LineNumber, purchLine.ItemId, purchLine.PurchQty, purchLine.PurchUnit,
                 purchLine.PurchPrice, purchLine.LineAmount, inventDim.InventLocationId, inventDim.wMSLocationId, inventDim.InventStatusId) + ' ' + date2StrXpp(purchLine.DeliveryDate));
 
+            this.assertEquals('Pcs', purchLine.PurchUnit, 'default unit');
+
             if (lines == 1)
             {
                 this.assertEquals(plainItem, purchLine.ItemId);
@@ -441,7 +443,7 @@ public class ETISOrderUploadTest extends SysTestCase
     {
         container purchHeadings = [ETISOrderUploadColumns::OrderReference, ETISOrderUploadColumns::VendorAccount, ETISOrderUploadColumns::Warehouse,
             ETISOrderUploadColumns::ItemNumber, ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::UnitPrice,
-            ETISOrderUploadColumns::DeliveryDate, ETISOrderUploadColumns::VendorReference, ETISOrderUploadColumns::Location];
+            ETISOrderUploadColumns::DeliveryDate, ETISOrderUploadColumns::VendorReference];
         container transferHeadings = [ETISOrderUploadColumns::OrderReference, ETISOrderUploadColumns::FromWarehouse, ETISOrderUploadColumns::ToWarehouse,
             ETISOrderUploadColumns::ItemNumber, ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::ShipDate];
         List      purchIds;
@@ -457,9 +459,9 @@ public class ETISOrderUploadTest extends SysTestCase
                 this.setupMapping();
 
                 purchIds = new ETISPurchOrderUploadForTest().upload(this.fill('Purch', purchHeadings, [
-                    ['A', vendor1, StoreWh,   plainItem,  10, 123.45, future, 'UPL-1', ''],
-                    ['',  vendor2, StoreCode, plainItem,  3,  '',     '',     '',      ''],
-                    ['A', vendor1, OtherWh,   serialItem, 2,  100,    '',     '',      '']], 'PurchaseGood.xlsx'));
+                    ['A', vendor1, StoreWh,   plainItem,  10, 123.45, future, 'UPL-1'],
+                    ['',  vendor2, StoreCode, plainItem,  3,  '',     '',     ''],
+                    ['A', vendor1, OtherWh,   serialItem, 2,  100,    '',     '']], 'PurchaseGood.xlsx'));
                 this.checkPurchase(purchIds, future);
 
                 transferIds = new ETISTransferOrderUpload().upload(this.fill('Transfer', transferHeadings, [
@@ -469,12 +471,12 @@ public class ETISOrderUploadTest extends SysTestCase
 
                 // One bad row stops the whole file.
                 this.assertRefused(new ETISPurchOrderUploadForTest(), this.fill('Purch', purchHeadings, [
-                    ['A', vendor1,   StoreWh,    plainItem,   10,    5,     '', '', ''],
-                    ['A', vendor2,   StoreWh,    plainItem,   10,    5,     '', '', ''],
-                    ['B', 'NOVEND',  'NOWH',     'NOITEM',    0,     'abc', '31/31/2026', '', ''],
-                    ['C', vendor1,   StoreWh,    plainItem,   'x',   5,     '', '', 'NOLOC'],
-                    ['D', '',        '',         '',          '',    '',    '', '', 'x'],
-                    ['E', vendor1,   StoreWh,    serialItem,  1.5,   5,     '', '', '']], 'PurchaseBad.xlsx'), 'bad purchase file');
+                    ['A', vendor1,   StoreWh,    plainItem,   10,    5,     '', ''],
+                    ['A', vendor2,   StoreWh,    plainItem,   10,    5,     '', ''],
+                    ['B', 'NOVEND',  'NOWH',     'NOITEM',    0,     'abc', '31/31/2026', ''],
+                    ['C', vendor1,   StoreWh,    plainItem,   'x',   5,     '', ''],
+                    ['D', '',        '',         '',          '',    '',    '', 'x'],
+                    ['E', vendor1,   StoreWh,    serialItem,  1.5,   5,     '', '']], 'PurchaseBad.xlsx'), 'bad purchase file');
 
                 this.assertRefused(new ETISTransferOrderUpload(), this.fill('Transfer', transferHeadings, [
                     ['', StoreWh, StoreCode, plainItem, 1, ''],
@@ -509,6 +511,7 @@ public class ETISOrderUploadTest extends SysTestCase
         System.IO.MemoryStream stream = ETISOrderUploadTemplate::build(_templateType);
         int row;
         int descriptions;
+        int column;
         str text;
 
         this.save(stream, ETISOrderUploadTemplate::fileName(_templateType));
@@ -518,6 +521,16 @@ public class ETISOrderUploadTest extends SysTestCase
             OfficeOpenXml.ExcelWorksheet worksheet = package.get_Workbook().get_Worksheets().get_Item(ETISOrderUploadColumns::SheetHelp);
             var cells = worksheet.get_Cells();
             var noteCell = cells.get_Item(1, 1);
+
+            OfficeOpenXml.ExcelWorksheet orders = package.get_Workbook().get_Worksheets().get_Item(ETISOrderUploadColumns::SheetOrders);
+            var orderCells = orders.get_Cells();
+
+            for (column = 1; column <= 12; column++)
+            {
+                noteCell = orderCells.get_Item(1, column);
+                text = noteCell.get_Text();
+                this.assertFalse(text == 'Unit' || strScan(text, 'location', 1, 100) != 0, 'no unit or location column');
+            }
 
             for (row = 1; row <= 5; row++)
             {
@@ -534,7 +547,7 @@ public class ETISOrderUploadTest extends SysTestCase
             }
         }
 
-        this.assertEquals(_templateType == 'Purch' ? 10 : 9, descriptions, 'every column is explained');
+        this.assertEquals(_templateType == 'Purch' ? 8 : 7, descriptions, 'every column is explained');
     }
 
 ]]></Source>

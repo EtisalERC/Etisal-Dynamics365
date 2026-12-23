@@ -8,6 +8,8 @@
 /// </summary>
 public class ETISPurchOrderUpload extends ETISOrderUpload
 {
+    // Every uploaded line is ordered in this unit; the template has no unit column.
+    private const str DefaultUnit = 'Pcs';
 }
 ]]></Declaration>
 		<Methods>
@@ -50,11 +52,10 @@ public class ETISPurchOrderUpload extends ETISOrderUpload
     {
         ItemId          itemId       = this.readItem(_row);
         InventLocation  warehouse    = this.readWarehouse(_row, ETISOrderUploadColumns::Warehouse);
-        WMSLocationId   location     = this.readLocation(_row, ETISOrderUploadColumns::Location, warehouse, itemId, false);
+        WMSLocationId   location     = this.defaultLocation(_row, warehouse, itemId, false);
         PurchQty        qty          = this.readQuantity(_row, itemId);
         TransDate       deliveryDate = this.readDate(_row, ETISOrderUploadColumns::DeliveryDate);
         str             vendAccount  = this.readRequired(_row, ETISOrderUploadColumns::VendorAccount);
-        str             unitId       = sheet.getStr(_row, ETISOrderUploadColumns::Unit);
         str             priceText    = sheet.getStr(_row, ETISOrderUploadColumns::UnitPrice);
         PurchPrice      price;
         boolean         valid;
@@ -86,11 +87,6 @@ public class ETISPurchOrderUpload extends ETISOrderUpload
             this.rowError(_row, strFmt("@ETISOrderUpload:ErrorItemStopped", itemId));
         }
 
-        if (unitId && !UnitOfMeasure::findBySymbol(unitId).RecId)
-        {
-            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorUnit", unitId));
-        }
-
         [valid, price] = sheet.getReal(_row, ETISOrderUploadColumns::UnitPrice);
         if (!valid || price < 0)
         {
@@ -106,7 +102,7 @@ public class ETISPurchOrderUpload extends ETISOrderUpload
             this.rowError(_row, strFmt("@ETISOrderUpload:ErrorOrderVendor", sheet.getStr(_row, ETISOrderUploadColumns::OrderReference), conPeek(firstLine, 1)));
         }
 
-        return [orderKey, [_row, vendAccount, warehouse.InventLocationId, location, itemId, qty, unitId,
+        return [orderKey, [_row, vendAccount, warehouse.InventLocationId, location, itemId, qty,
             priceText != '', price, deliveryDate, sheet.getStr(_row, ETISOrderUploadColumns::VendorReference)]];
     }
 
@@ -160,13 +156,12 @@ public class ETISPurchOrderUpload extends ETISOrderUpload
         WMSLocationId     location;
         ItemId            itemId;
         PurchQty          qty;
-        PurchUnit         unitId;
         boolean           hasPrice;
         PurchPrice        price;
         TransDate         deliveryDate;
         VendRef           vendorReference;
 
-        [row, vendAccount, warehouseId, location, itemId, qty, unitId, hasPrice, price, deliveryDate, vendorReference] = _line;
+        [row, vendAccount, warehouseId, location, itemId, qty, hasPrice, price, deliveryDate, vendorReference] = _line;
 
         // Messages of the standard checks show the row number.
         setPrefix(strFmt("@ETISOrderUpload:Row", row));
@@ -214,12 +209,11 @@ public class ETISPurchOrderUpload extends ETISOrderUpload
         WMSLocationId     location;
         ItemId            itemId;
         PurchQty          qty;
-        PurchUnit         unitId;
         boolean           hasPrice;
         PurchPrice        price;
         TransDate         deliveryDate;
 
-        [row, vendAccount, warehouseId, location, itemId, qty, unitId, hasPrice, price, deliveryDate] = _line;
+        [row, vendAccount, warehouseId, location, itemId, qty, hasPrice, price, deliveryDate] = _line;
 
         setPrefix(strFmt("@ETISOrderUpload:Row", row));
 
@@ -244,11 +238,7 @@ public class ETISPurchOrderUpload extends ETISOrderUpload
         inventDim = InventDim::findOrCreate(inventDim);
         purchLine.setInventDimId(inventDim.inventDimId);
 
-        if (unitId)
-        {
-            purchLine.PurchUnit = UnitOfMeasure::findBySymbol(unitId).Symbol;
-        }
-
+        purchLine.PurchUnit    = DefaultUnit;
         purchLine.PurchQty     = qty;
         purchLine.QtyOrdered   = purchLine.calcQtyOrdered();
         purchLine.DeliveryDate = deliveryDate ? deliveryDate : _purchTable.DeliveryDate;

@@ -51,8 +51,8 @@ public class ETISTransferOrderUpload extends ETISOrderUpload
         ItemId          itemId        = this.readItem(_row);
         InventLocation  fromWarehouse = this.readWarehouse(_row, ETISOrderUploadColumns::FromWarehouse);
         InventLocation  toWarehouse   = this.readWarehouse(_row, ETISOrderUploadColumns::ToWarehouse);
-        WMSLocationId   fromLocation  = this.readLocation(_row, ETISOrderUploadColumns::FromLocation, fromWarehouse, itemId, true);
-        WMSLocationId   toLocation    = this.readLocation(_row, ETISOrderUploadColumns::ToLocation, toWarehouse, itemId, false);
+        WMSLocationId   fromLocation  = this.defaultLocation(_row, fromWarehouse, itemId, true);
+        WMSLocationId   toLocation    = this.defaultLocation(_row, toWarehouse, itemId, false);
         InventQty       qty           = this.readQuantity(_row, itemId);
         TransDate       shipDate      = this.readDate(_row, ETISOrderUploadColumns::ShipDate);
         TransDate       receiptDate   = this.readDate(_row, ETISOrderUploadColumns::ReceiptDate);

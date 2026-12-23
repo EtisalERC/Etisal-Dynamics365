@@ -22,15 +22,11 @@ public static class ETISOrderUploadColumns
     public const str ToWarehouse     = 'To warehouse';
     public const str ItemNumber      = 'Item number';
     public const str Quantity        = 'Quantity';
-    public const str Unit            = 'Unit';
     public const str UnitPrice       = 'Unit price';
     public const str DeliveryDate    = 'Delivery date';
     public const str ShipDate        = 'Ship date';
     public const str ReceiptDate     = 'Receipt date';
     public const str VendorReference = 'Vendor reference';
-    public const str Location        = 'Location';
-    public const str FromLocation    = 'From location';
-    public const str ToLocation      = 'To location';
 }
 ]]></Declaration>
 		<Methods>
@@ -49,11 +45,9 @@ public static class ETISOrderUploadColumns
             [ETISOrderUploadColumns::Warehouse,       true,  'S', "@ETISOrderUpload:ColWarehouse",       'E-Commerce'],
             [ETISOrderUploadColumns::ItemNumber,      true,  'S', "@ETISOrderUpload:ColItemNumber",      'TCLSPT766UG'],
             [ETISOrderUploadColumns::Quantity,        true,  'N', "@ETISOrderUpload:ColQuantity",        '10'],
-            [ETISOrderUploadColumns::Unit,            false, 'S', "@ETISOrderUpload:ColUnit",            'Pcs'],
             [ETISOrderUploadColumns::UnitPrice,       false, 'N', "@ETISOrderUpload:ColUnitPrice",       '4500'],
             [ETISOrderUploadColumns::DeliveryDate,    false, 'D', "@ETISOrderUpload:ColDeliveryDate",    '2027-01-15'],
-            [ETISOrderUploadColumns::VendorReference, false, 'S', "@ETISOrderUpload:ColVendorReference", 'QUOTE-778'],
-            [ETISOrderUploadColumns::Location,        false, 'S', "@ETISOrderUpload:ColLocation",        '']
+            [ETISOrderUploadColumns::VendorReference, false, 'S', "@ETISOrderUpload:ColVendorReference", 'QUOTE-778']
         ];
     }
 
@@ -75,9 +69,7 @@ public static class ETISOrderUploadColumns
             [ETISOrderUploadColumns::ItemNumber,     true,  'S', "@ETISOrderUpload:ColItemNumber",             'TCLSPT766UG'],
             [ETISOrderUploadColumns::Quantity,       true,  'N', "@ETISOrderUpload:ColQuantityTransfer",       '5'],
             [ETISOrderUploadColumns::ShipDate,       false, 'D', "@ETISOrderUpload:ColShipDate",               '2027-01-15'],
-            [ETISOrderUploadColumns::ReceiptDate,    false, 'D', "@ETISOrderUpload:ColReceiptDate",            '2027-01-17'],
-            [ETISOrderUploadColumns::FromLocation,   false, 'S', "@ETISOrderUpload:ColFromLocation",           ''],
-            [ETISOrderUploadColumns::ToLocation,     false, 'S', "@ETISOrderUpload:ColToLocation",             '']
+            [ETISOrderUploadColumns::ReceiptDate,    false, 'D', "@ETISOrderUpload:ColReceiptDate",            '2027-01-17']
         ];
     }
 

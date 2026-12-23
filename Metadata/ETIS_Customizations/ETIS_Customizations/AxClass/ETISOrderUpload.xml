@@ -373,33 +373,17 @@ public abstract class ETISOrderUpload
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>readLocation</Name>
+				<Name>defaultLocation</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// The location of a row: from the file, else the default of the warehouse.
+    /// The default location of the warehouse of a row.
     /// </summary>
-    protected WMSLocationId readLocation(int _row, str _heading, InventLocation _warehouse, ItemId _itemId, boolean _issue)
+    protected WMSLocationId defaultLocation(int _row, InventLocation _warehouse, ItemId _itemId, boolean _issue)
     {
-        str ret = sheet.getStr(_row, _heading);
+        WMSLocationId ret;
 
-        if (!_warehouse.RecId || !_itemId)
-        {
-            return '';
-        }
-
-        if (!EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_itemId, fieldNum(InventDim, wMSLocationId)))
-        {
-            return '';
-        }
-
-        if (ret)
-        {
-            if (!WMSLocation::exist(ret, _warehouse.InventLocationId))
-            {
-                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorLocation", ret, _warehouse.InventLocationId));
-            }
-        }
-        else
+        if (_warehouse.RecId && _itemId
+            && EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_itemId, fieldNum(InventDim, wMSLocationId)))
         {
             ret = locations.defaultLocation(_warehouse, _issue);
 
