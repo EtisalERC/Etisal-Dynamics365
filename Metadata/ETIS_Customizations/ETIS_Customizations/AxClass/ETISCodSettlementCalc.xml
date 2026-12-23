@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCodSettlementCalc</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Collects the cash on delivery orders whose cash the courier still has to hand over: one row per open invoice.
+/// </summary>
+/// <remarks>
+/// An order counts as cash on delivery when it came from Magento (it has a Magento order number) and the sales order
+/// API created no payment for it, because Magento leaves the payment out for these orders. The courier result API posts
+/// the invoice on delivery, so an open invoice means delivered and not paid yet. The row disappears when finance
+/// settles the invoice with a customer payment. The delivery status is shown, not filtered: an invoice posted by
+/// hand, without a courier result, must not go missing. Open credit notes are left out.
+/// </remarks>
+public final class ETISCodSettlementCalc
+{
+    /// Start of the text that ETISSalesOrderService.createPayment writes on the payment line; the order number follows.
+    private const str   PaymentTextPrefix = 'Payment for sales order ';
+
+    FromDate            fromDate;
+    ToDate              toDate;
+    ETISCourierCode     courierCode;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISCodSettlementCalc construct(FromDate _fromDate, ToDate _toDate, ETISCourierCode _courierCode = '')
+    {
+        ETISCodSettlementCalc calc = new ETISCodSettlementCalc();
+        calc.parmFromDate(_fromDate);
+        calc.parmToDate(_toDate);
+        calc.parmCourierCode(_courierCode);
+        return calc;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmFromDate</Name>
+				<Source><![CDATA[
+    public FromDate parmFromDate(FromDate _value = fromDate)
+    {
+        fromDate = _value;
+        return fromDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmToDate</Name>
+				<Source><![CDATA[
+    public ToDate parmToDate(ToDate _value = toDate)
+    {
+        toDate = _value;
+        return toDate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCourierCode</Name>
+				<Source><![CDATA[
+    public ETISCourierCode parmCourierCode(ETISCourierCode _value = courierCode)
+    {
+        courierCode = _value;
+        return courierCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validate</Name>
+				<Source><![CDATA[
+    public boolean validate()
+    {
+        if (fromDate && toDate && fromDate > toDate)
+        {
+            return checkFailed("@ETISReports:ETISItemProfitabilityDateError");
+        }
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fills a new instance of the results table, one row per open invoice.
+    /// </summary>
+    /// <returns>The filled temporary table.</returns>
+    public ETISCodSettlementTmp run()
+    {
+        ETISCodSettlementTmp    tmp;
+        CustInvoiceJour         jour;
+        SalesTable              salesTable;
+        CustTrans               custTrans;
+        CustTransOpen           openExists;
+        CustTransOpen           openSum;
+        ToDate                  endDate = toDate ? toDate : dateMax();
+        TransDate               today = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+
+        if (!this.validate())
+        {
+            throw error("@SYS18447");
+        }
+
+        Set paidOrders = ETISCodSettlementCalc::ordersWithPayment();
+        RecordInsertList insertList = new RecordInsertList(tableNum(ETISCodSettlementTmp), true, true, true, false, false, tmp);
+
+        while select jour
+            where jour.InvoiceDate >= fromDate
+               && jour.InvoiceDate <= endDate
+            join salesTable
+                where salesTable.SalesId                == jour.SalesId
+                   && salesTable.ETISMagentoOrderNumber != ''
+                   && (!courierCode || salesTable.ETISCourierCode == courierCode)
+            join RecId from custTrans
+                where custTrans.AccountNum == jour.InvoiceAccount
+                   && custTrans.Invoice    == jour.InvoiceId
+                   && custTrans.Voucher    == jour.LedgerVoucher
+                   && custTrans.TransDate  == jour.InvoiceDate
+            exists join openExists
+                where openExists.RefRecId  == custTrans.RecId
+                   && openExists.AmountCur > 0
+        {
+            if (paidOrders.in(salesTable.SalesId))
+            {
+                continue;
+            }
+
+            select sum(AmountMST) from openSum
+                where openSum.RefRecId == custTrans.RecId;
+
+            tmp.clear();
+            tmp.CourierCode         = salesTable.ETISCourierCode;
+            tmp.SalesId             = salesTable.SalesId;
+            tmp.MagentoOrderNumber  = salesTable.ETISMagentoOrderNumber;
+            tmp.InvoiceAccount      = jour.InvoiceAccount;
+            tmp.CustName            = CustTable::find(jour.InvoiceAccount).name();
+            tmp.CustomerRef         = salesTable.CustomerRef;
+            tmp.DeliveryStatus      = salesTable.ETISDeliveryStatus;
+            tmp.DeliveryDate        = salesTable.ETISDeliveryStatus == ETISDeliveryStatus::Delivered
+                ? DateTimeUtil::date(DateTimeUtil::applyTimeZoneOffset(salesTable.ETISDeliveryStatusDateTime, DateTimeUtil::getCompanyTimeZone()))
+                : dateNull();
+            tmp.InvoiceId           = jour.InvoiceId;
+            tmp.InvoiceDate         = jour.InvoiceDate;
+            tmp.DaysOpen            = today - jour.InvoiceDate;
+            tmp.InvoiceAmountMST    = jour.InvoiceAmountMST;
+            tmp.OpenAmountMST       = openSum.AmountMST;
+            insertList.add(tmp);
+        }
+        insertList.insertDatabase();
+
+        return tmp;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>ordersWithPayment</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Orders for which the sales order API created a customer payment, posted or not: those were not cash on delivery.
+    /// </summary>
+    /// <remarks>
+    /// <c>ETISSalesOrderService.createPayment</c> writes the order number and the payment method in the text of the
+    /// payment line. The name it gives to the journal cannot be used: the journal is saved with its default name.
+    /// </remarks>
+    private static Set ordersWithPayment()
+    {
+        LedgerJournalTable  journal;
+        LedgerJournalTrans  payment;
+        Set                 orders = new Set(Types::String);
+        int                 prefixLength = strLen(PaymentTextPrefix);
+        str                 pattern = PaymentTextPrefix + '*';
+
+        while select Txt from payment
+            where payment.TransactionType == LedgerTransType::Payment
+               && payment.Txt like pattern
+            exists join journal
+                where journal.JournalNum  == payment.JournalNum
+                   && journal.JournalType == LedgerJournalType::CustPayment
+        {
+            str text = subStr(payment.Txt, prefixLength + 1, strLen(payment.Txt) - prefixLength);
+            int numberEnd = strFind(text, ' ', 1, strLen(text));
+
+            orders.add(numberEnd ? subStr(text, 1, numberEnd - 1) : text);
+        }
+
+        return orders;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

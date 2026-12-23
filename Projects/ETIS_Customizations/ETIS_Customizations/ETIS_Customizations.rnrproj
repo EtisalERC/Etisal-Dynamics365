@@ -62,25 +62,50 @@
       <Name>ETISDailySalesTmp</Name>
       <Link>AxTable\ETISDailySalesTmp</Link>
     </Content>
+    <Content Include="AxTable\ETISCodSettlementTmp">
+      <SubType>Content</SubType>
+      <Name>ETISCodSettlementTmp</Name>
+      <Link>AxTable\ETISCodSettlementTmp</Link>
+    </Content>
     <Content Include="AxClass\ETISDailySalesCalc">
       <SubType>Content</SubType>
       <Name>ETISDailySalesCalc</Name>
       <Link>AxClass\ETISDailySalesCalc</Link>
+    </Content>
+    <Content Include="AxClass\ETISCodSettlementCalc">
+      <SubType>Content</SubType>
+      <Name>ETISCodSettlementCalc</Name>
+      <Link>AxClass\ETISCodSettlementCalc</Link>
     </Content>
     <Content Include="AxForm\ETISDailySales">
       <SubType>Content</SubType>
       <Name>ETISDailySales</Name>
       <Link>AxForm\ETISDailySales</Link>
     </Content>
+    <Content Include="AxForm\ETISCodSettlement">
+      <SubType>Content</SubType>
+      <Name>ETISCodSettlement</Name>
+      <Link>AxForm\ETISCodSettlement</Link>
+    </Content>
     <Content Include="AxMenuItemDisplay\ETISDailySales">
       <SubType>Content</SubType>
       <Name>ETISDailySales</Name>
       <Link>AxMenuItemDisplay\ETISDailySales</Link>
     </Content>
+    <Content Include="AxMenuItemDisplay\ETISCodSettlement">
+      <SubType>Content</SubType>
+      <Name>ETISCodSettlement</Name>
+      <Link>AxMenuItemDisplay\ETISCodSettlement</Link>
+    </Content>
     <Content Include="AxSecurityPrivilege\ETISDailySalesView">
       <SubType>Content</SubType>
       <Name>ETISDailySalesView</Name>
       <Link>AxSecurityPrivilege\ETISDailySalesView</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISCodSettlementView">
+      <SubType>Content</SubType>
+      <Name>ETISCodSettlementView</Name>
+      <Link>AxSecurityPrivilege\ETISCodSettlementView</Link>
     </Content>
     <Content Include="AxTable\ETISItemProfitabilityTmp">
       <SubType>Content</SubType>

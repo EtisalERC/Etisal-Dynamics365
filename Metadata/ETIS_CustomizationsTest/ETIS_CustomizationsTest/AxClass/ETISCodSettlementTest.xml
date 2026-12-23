@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCodSettlementTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the COD courier settlement report with orders posted inside a rolled-back transaction: which orders are
+/// listed, the filters, the totals on the form, and that one payment journal for several customers clears the list.
+/// </summary>
+[SysTestTarget(classStr(ETISCodSettlementCalc), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISCodSettlementTest extends SysTestCase
+{
+    public const str Item = '5301AQDK';
+
+    str stamp;
+    int ordersMade;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>order</Name>
+				<Source><![CDATA[
+    private SalesId order(str _suffix, CustAccount _customer, real _price, ETISCourierCode _courier, boolean _paid = false)
+    {
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+        request.parmCompany('erc');
+        request.parmCustomerAccount(_customer);
+        request.parmStoreCode('E-Comm');
+        request.parmMagentoOrderNumber('MAG-COD-' + stamp + _suffix);
+        request.parmCourierCode(_courier);
+        request.parmPostingOption('Invoice');
+        request.parmLines(new List(Types::Class));
+
+        List        serials = new List(Types::String);
+        InventSum   inventSum;
+        InventDim   inventDim;
+
+        // The on-hand quantity is only updated at the commit: take the next serial number for each order.
+        int skip = ordersMade;
+        while select inventDim
+            where inventDim.InventLocationId == 'E-Commerce'
+               && inventDim.inventSerialId   != ''
+            exists join inventSum
+                where inventSum.InventDimId   == inventDim.InventDimId
+                   && inventSum.ItemId        == Item
+                   && inventSum.Closed        == NoYes::No
+                   && inventSum.AvailPhysical >= 1
+        {
+            if (skip == 0)
+            {
+                break;
+            }
+            skip--;
+        }
+        ordersMade++;
+        serials.addEnd(inventDim.inventSerialId);
+
+        ETISSalesOrderLineContract line = new ETISSalesOrderLineContract();
+        line.parmItemId(Item);
+        line.parmQuantity(1);
+        line.parmSalesPrice(_price);
+        line.parmSerialNumbers(serials);
+        request.parmLines().addEnd(line);
+
+        if (_paid)
+        {
+            ETISSalesOrderPaymentContract payment = new ETISSalesOrderPaymentContract();
+            payment.parmPaymentMethod('CASH');
+            payment.parmAmount(_price);
+            request.parmPayment(payment);
+        }
+
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+
+        return response.parmSalesId();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>totals</Name>
+				<Source><![CDATA[
+    private static container totals(ETISCodSettlementTmp _result)
+    {
+        ETISCodSettlementTmp counter;
+        counter.linkPhysicalTableInstance(_result);
+        select count(RecId), sum(OpenAmountMST) from counter;
+        return [any2Int(counter.RecId), counter.OpenAmountMST];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>settle</Name>
+				<Source><![CDATA[
+    /// One customer payment journal with a line per order, each marked with its invoice, as finance enters it.
+    private void settle(container _salesIds)
+    {
+        LedgerJournalTable  journal;
+        LedgerJournalName   journalName;
+
+        select firstonly journalName
+            where journalName.JournalType == LedgerJournalType::CustPayment;
+
+        journal.JournalName = journalName.JournalName;
+        journal.initFromLedgerJournalName();
+        journal.Name = 'Courier settlement test';
+        journal.insert();
+
+        for (int i = 1; i <= conLen(_salesIds); i++)
+        {
+            LedgerJournalTrans  trans;
+            CustInvoiceJour     jour;
+            CustTrans           custTrans;
+            CustTransOpen       custTransOpen;
+            SalesId             salesId = conPeek(_salesIds, i);
+
+            select firstonly jour where jour.SalesId == salesId;
+            select firstonly custTransOpen
+                join custTrans
+                    where custTrans.RecId      == custTransOpen.RefRecId
+                       && custTrans.AccountNum == jour.InvoiceAccount
+                       && custTrans.Voucher    == jour.LedgerVoucher;
+
+            trans.JournalNum   = journal.JournalNum;
+            trans.CurrencyCode = jour.CurrencyCode;
+            trans.initValue();
+            trans.TransDate       = jour.InvoiceDate;
+            trans.Voucher         = NumberSeq::newGetVoucherFromId(journalName.NumberSequenceTable).voucher();
+            trans.ExchRate        = 100;
+            trans.parmAccount(jour.InvoiceAccount, LedgerJournalACType::Cust);
+            trans.parmOffsetAccount('MISR-EGP', LedgerJournalACType::Bank);
+            trans.DefaultDimension       = jour.DefaultDimension;
+            trans.OffsetDefaultDimension = jour.DefaultDimension;
+            trans.TransactionType = LedgerTransType::Payment;
+            trans.PostingProfile  = CustParameters::find().PostingProfile;
+            trans.AmountCurCredit = custTransOpen.AmountCur;
+            trans.PaymReference   = 'COURIER-1';
+            trans.SettleVoucher   = SettlementType::SelectedTransact;
+            trans.MarkedInvoice        = jour.InvoiceId;
+            trans.MarkedInvoiceCompany = curExt();
+            trans.MarkedInvoiceRecId   = custTransOpen.RecId;
+            trans.markAsApprovedByCurrentUser();
+            trans.insert();
+            LedgerJournalEngine_CustPayment::updateMarkedInvoiceSpecTrans(trans);
+        }
+
+        LedgerJournalCheckPost::newLedgerJournalTable(journal, NoYes::Yes).run();
+        this.assertEquals(NoYes::Yes, LedgerJournalTable::find(journal.JournalNum).Posted, 'Payment journal posted');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testReport</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testReport()
+    {
+        TransDate   today = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+        CustTable   otherCustomer;
+        int         rowsBefore, rowCount;
+        AmountMST   amountBefore, amount;
+
+        stamp = strRem(strRem(strRem(DateTimeUtil::toStr(DateTimeUtil::utcNow()), '-'), ':'), 'T');
+
+        select firstonly otherCustomer
+            where otherCustomer.CustGroup  == 'CUST-B2C'
+               && otherCustomer.AccountNum != 'B2C-86136'
+               && otherCustomer.Blocked    == CustVendorBlocked::No;
+
+        ttsbegin;
+
+        [rowsBefore, amountBefore] = ETISCodSettlementTest::totals(ETISCodSettlementCalc::construct(today, today, 'ARAMEX').run());
+
+        SalesId cod1     = this.order('A', 'B2C-86136', 1000, 'ARAMEX');
+        SalesId cod2     = this.order('B', otherCustomer.AccountNum, 500, 'ARAMEX');
+        SalesId codBosta = this.order('C', 'B2C-86136', 300, 'BOSTA');
+        SalesId paid     = this.order('D', 'B2C-86136', 700, 'ARAMEX', true);
+
+        [rowCount, amount] = ETISCodSettlementTest::totals(ETISCodSettlementCalc::construct(today, today, 'ARAMEX').run());
+        this.assertEquals(rowsBefore + 2, rowCount, 'The two COD orders of the courier, not the paid one');
+        this.assertEquals(amountBefore + 1500, amount, 'Total to collect includes VAT');
+
+        ETISCodSettlementTmp row = ETISCodSettlementCalc::construct(dateNull(), dateNull()).run();
+        ETISCodSettlementTmp check;
+        check.linkPhysicalTableInstance(row);
+        select firstonly check where check.SalesId == paid;
+        this.assertTrue(check.RecId == 0, 'An order with an API payment is not COD, also while the payment is not posted');
+        select firstonly check where check.SalesId == codBosta;
+        this.assertTrue(check.RecId != 0, 'All couriers without a courier filter');
+        select firstonly check where check.SalesId == cod2;
+        info(strFmt('%1|%2|%3|%4|%5|%6|%7|%8', check.CourierCode, check.SalesId, check.MagentoOrderNumber, check.InvoiceAccount, check.CustName, check.InvoiceId, check.DaysOpen, check.OpenAmountMST));
+        this.assertEquals(otherCustomer.AccountNum, check.InvoiceAccount);
+        this.assertEquals(500, check.OpenAmountMST);
+
+        [rowCount, amount] = ETISCodSettlementTest::totals(ETISCodSettlementCalc::construct(today + 1, dateNull(), 'ARAMEX').run());
+        this.assertEquals(0, rowCount, 'From date');
+        ETISCodSettlementTmp earlier = ETISCodSettlementCalc::construct(dateNull(), today - 1).run();
+        select firstonly earlier where earlier.SalesId == cod1;
+        this.assertTrue(earlier.RecId == 0, 'To date');
+
+        // The form: totals of the list and of the marked rows.
+        FormRun formRun = classFactory.formRunClass(new Args(formStr(ETISCodSettlement)));
+        formRun.init();
+        formRun.run();
+        FormStringControl courier = formRun.design().controlName('FilterCourier');
+        courier.text('ARAMEX');
+        FormDateControl fromDate = formRun.design().controlName('FilterFromDate');
+        fromDate.dateValue(today);
+        FormButtonControl button = formRun.design().controlName('CalculateButton');
+        button.clicked();
+        FormRealControl totalAmount = formRun.design().controlName('TotalOpenAmount');
+        FormRealControl selectedAmount = formRun.design().controlName('SelectedOpenAmount');
+        FormIntControl  totalInvoices = formRun.design().controlName('TotalInvoices');
+        this.assertEquals(amountBefore + 1500, totalAmount.realValue(), 'Total on the form');
+        this.assertEquals(rowsBefore + 2, totalInvoices.value(), 'Invoices on the form');
+        this.assertEquals(0, selectedAmount.realValue(), 'Nothing selected');
+
+        FormDataSource          gridSource = formRun.dataSource(1);
+        ETISCodSettlementTmp    shown = gridSource.getFirst();
+        while (shown.RecId)
+        {
+            if (shown.SalesId == cod2)
+            {
+                gridSource.markRecord(shown, 1);
+            }
+            shown = gridSource.getNext();
+        }
+        gridSource.markChanged();
+        info(strFmt('form total %1, selected %2', totalAmount.realValue(), selectedAmount.realValue()));
+        this.assertEquals(500, selectedAmount.realValue(), 'Selected amount');
+        formRun.close();
+
+        // One journal for the courier's transfer, a line per customer: the orders leave the report.
+        this.settle([cod1, cod2]);
+        [rowCount, amount] = ETISCodSettlementTest::totals(ETISCodSettlementCalc::construct(today, today, 'ARAMEX').run());
+        this.assertEquals(rowsBefore, rowCount, 'Settled orders leave the report');
+        this.assertEquals(amountBefore, amount);
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testDateValidation</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testDateValidation()
+    {
+        this.assertFalse(ETISCodSettlementCalc::construct(mkDate(2, 1, 2026), mkDate(1, 1, 2026)).validate());
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

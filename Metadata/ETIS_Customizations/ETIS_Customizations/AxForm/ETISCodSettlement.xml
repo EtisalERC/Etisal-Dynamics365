@@ -1,0 +1,514 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>ETISCodSettlement</Name>
+	<SourceCode>
+		<Methods xmlns="">
+			<Method>
+				<Name>classDeclaration</Name>
+				<Source><![CDATA[
+/// <summary>
+/// COD courier settlement report: open invoices of cash on delivery orders per invoice date and courier, with the
+/// total of the list and of the selected rows, to agree with the amount the courier transfers.
+/// </summary>
+[Form]
+public class ETISCodSettlement extends FormRun
+{
+}
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    public void init()
+    {
+        super();
+
+        // No From date by default: an old order that the courier never settled must not be hidden.
+        FilterToDate.dateValue(DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone()));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    public void run()
+    {
+        super();
+
+        element.calculate();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>calculate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Recalculates the results for the dates and courier on the form.
+    /// </summary>
+    public void calculate()
+    {
+        ETISCodSettlementCalc calc = ETISCodSettlementCalc::construct(
+            FilterFromDate.dateValue(),
+            FilterToDate.dateValue(),
+            FilterCourier.valueStr());
+
+        if (!calc.validate())
+        {
+            return;
+        }
+
+        ETISCodSettlementTmp result = calc.run();
+        ETISCodSettlementTmp.linkPhysicalTableInstance(result);
+        ETISCodSettlementTmp_ds.executeQuery();
+
+        ETISCodSettlementTmp totals;
+        totals.linkPhysicalTableInstance(result);
+        select count(RecId), sum(OpenAmountMST) from totals;
+        TotalInvoices.value(any2Int(totals.RecId));
+        TotalOpenAmount.realValue(totals.OpenAmountMST);
+
+        element.updateSelected();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>updateSelected</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Shows the number and the total of the rows marked in the grid.
+    /// </summary>
+    public void updateSelected()
+    {
+        int         markedRows;
+        AmountMST   amount;
+
+        ETISCodSettlementTmp marked = ETISCodSettlementTmp_ds.getFirst(1);
+        while (marked.RecId)
+        {
+            markedRows++;
+            amount += marked.OpenAmountMST;
+            marked = ETISCodSettlementTmp_ds.getNext();
+        }
+
+        SelectedInvoices.value(markedRows);
+        SelectedOpenAmount.realValue(amount);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+		<DataSources xmlns="">
+			<DataSource>
+				<Name>ETISCodSettlementTmp</Name>
+				<Methods>
+					<Method>
+						<Name>markChanged</Name>
+						<Source><![CDATA[
+        public void markChanged()
+        {
+            super();
+
+            element.updateSelected();
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+				<Fields />
+			</DataSource>
+		</DataSources>
+		<DataControls xmlns="">
+			<Control>
+				<Name>CalculateButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            element.calculate();
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+		</DataControls>
+		<Members xmlns="" />
+	</SourceCode>
+	<DataSources>
+		<AxFormDataSource xmlns="">
+			<Name>ETISCodSettlementTmp</Name>
+			<Table>ETISCodSettlementTmp</Table>
+			<Fields>
+				<AxFormDataSourceField>
+					<DataField>CourierCode</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>SalesId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>MagentoOrderNumber</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InvoiceAccount</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CustName</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CustomerRef</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>DeliveryStatus</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>DeliveryDate</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InvoiceId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InvoiceDate</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>DaysOpen</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InvoiceAmountMST</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>OpenAmountMST</DataField>
+				</AxFormDataSourceField>
+			</Fields>
+			<ReferencedDataSources />
+			<AllowCreate>No</AllowCreate>
+			<AllowDelete>No</AllowDelete>
+			<AllowEdit>No</AllowEdit>
+			<Index>CourierDateIdx</Index>
+			<InsertIfEmpty>No</InsertIfEmpty>
+			<DataSourceLinks />
+			<DerivedDataSources />
+		</AxFormDataSource>
+	</DataSources>
+	<Design>
+		<Caption xmlns="">@ETISReports:ETISCodSettlement</Caption>
+		<Pattern xmlns="">SimpleList</Pattern>
+		<PatternVersion xmlns="">1.1</PatternVersion>
+		<Style xmlns="">SimpleList</Style>
+		<TitleDataSource xmlns="">ETISCodSettlementTmp</TitleDataSource>
+		<Controls xmlns="">
+			<AxFormControl xmlns=""
+				i:type="AxFormActionPaneControl">
+				<Name>ActionPane</Name>
+				<Type>ActionPane</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormActionPaneTabControl">
+						<Name>ActionPaneTabMain</Name>
+						<Type>ActionPaneTab</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormButtonGroupControl">
+								<Name>ButtonGroupCalculate</Name>
+								<Type>ButtonGroup</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<Controls>
+									<AxFormControl xmlns=""
+										i:type="AxFormButtonControl">
+										<Name>CalculateButton</Name>
+										<HelpText>@ETISReports:ETISItemProfitabilityCalculateHelp</HelpText>
+										<Type>Button</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<Text>@ETISReports:ETISItemProfitabilityCalculate</Text>
+									</AxFormControl>
+								</Controls>
+							</AxFormControl>
+						</Controls>
+						<Caption>@ETISReports:ETISCodSettlement</Caption>
+					</AxFormControl>
+				</Controls>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>CustomFilterGroup</Name>
+				<Pattern>CustomAndQuickFilters</Pattern>
+				<PatternVersion>1.1</PatternVersion>
+				<Type>Group</Type>
+				<WidthMode>SizeToAvailable</WidthMode>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl>
+						<Name>QuickFilterControl</Name>
+						<FormControlExtension>
+							<Name>QuickFilterControl</Name>
+							<ExtensionComponents />
+							<ExtensionProperties>
+								<AxFormControlExtensionProperty>
+									<Name>targetControlName</Name>
+									<Type>String</Type>
+									<Value>Grid</Value>
+								</AxFormControlExtensionProperty>
+								<AxFormControlExtensionProperty>
+									<Name>defaultColumnName</Name>
+									<Type>String</Type>
+								</AxFormControlExtensionProperty>
+							</ExtensionProperties>
+						</FormControlExtension>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormGroupControl">
+						<Name>FilterFieldsGroup</Name>
+						<Type>Group</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormDateControl">
+								<Name>FilterFromDate</Name>
+								<AutoDeclaration>Yes</AutoDeclaration>
+								<FilterExpression>%1</FilterExpression>
+								<Type>Date</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<ExtendedDataType>FromDate</ExtendedDataType>
+							</AxFormControl>
+							<AxFormControl xmlns=""
+								i:type="AxFormDateControl">
+								<Name>FilterToDate</Name>
+								<AutoDeclaration>Yes</AutoDeclaration>
+								<FilterExpression>%1</FilterExpression>
+								<Type>Date</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<ExtendedDataType>ToDate</ExtendedDataType>
+							</AxFormControl>
+							<AxFormControl xmlns=""
+								i:type="AxFormStringControl">
+								<Name>FilterCourier</Name>
+								<AutoDeclaration>Yes</AutoDeclaration>
+								<FilterExpression>%1</FilterExpression>
+								<Type>String</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<ExtendedDataType>ETISCourierCode</ExtendedDataType>
+							</AxFormControl>
+						</Controls>
+						<ArrangeMethod>HorizontalLeft</ArrangeMethod>
+						<FrameType>None</FrameType>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormGroupControl">
+						<Name>TotalsGroup</Name>
+						<Type>Group</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormIntegerControl">
+								<Name>TotalInvoices</Name>
+								<AllowEdit>No</AllowEdit>
+								<AutoDeclaration>Yes</AutoDeclaration>
+								<HelpText>@ETISReports:ETISCodTotalInvoicesHelp</HelpText>
+								<Skip>Yes</Skip>
+								<Type>Integer</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<ExtendedDataType>Integer</ExtendedDataType>
+								<Label>@ETISReports:ETISCodTotalInvoices</Label>
+							</AxFormControl>
+							<AxFormControl xmlns=""
+								i:type="AxFormRealControl">
+								<Name>TotalOpenAmount</Name>
+								<AllowEdit>No</AllowEdit>
+								<AutoDeclaration>Yes</AutoDeclaration>
+								<HelpText>@ETISReports:ETISCodTotalAmountHelp</HelpText>
+								<Skip>Yes</Skip>
+								<Type>Real</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<ExtendedDataType>AmountMST</ExtendedDataType>
+								<Label>@ETISReports:ETISCodTotalAmount</Label>
+							</AxFormControl>
+							<AxFormControl xmlns=""
+								i:type="AxFormIntegerControl">
+								<Name>SelectedInvoices</Name>
+								<AllowEdit>No</AllowEdit>
+								<AutoDeclaration>Yes</AutoDeclaration>
+								<HelpText>@ETISReports:ETISCodSelectedInvoicesHelp</HelpText>
+								<Skip>Yes</Skip>
+								<Type>Integer</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<ExtendedDataType>Integer</ExtendedDataType>
+								<Label>@ETISReports:ETISCodSelectedInvoices</Label>
+							</AxFormControl>
+							<AxFormControl xmlns=""
+								i:type="AxFormRealControl">
+								<Name>SelectedOpenAmount</Name>
+								<AllowEdit>No</AllowEdit>
+								<AutoDeclaration>Yes</AutoDeclaration>
+								<HelpText>@ETISReports:ETISCodSelectedAmountHelp</HelpText>
+								<Skip>Yes</Skip>
+								<Type>Real</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<ExtendedDataType>AmountMST</ExtendedDataType>
+								<Label>@ETISReports:ETISCodSelectedAmount</Label>
+							</AxFormControl>
+						</Controls>
+						<ArrangeMethod>HorizontalLeft</ArrangeMethod>
+						<FrameType>None</FrameType>
+					</AxFormControl>
+				</Controls>
+				<ArrangeMethod>HorizontalLeft</ArrangeMethod>
+				<FrameType>None</FrameType>
+				<Style>CustomFilter</Style>
+				<ViewEditMode>Edit</ViewEditMode>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGridControl">
+				<Name>Grid</Name>
+				<Type>Grid</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>Grid_CourierCode</Name>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>CourierCode</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>Grid_SalesId</Name>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>SalesId</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>Grid_MagentoOrderNumber</Name>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>MagentoOrderNumber</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>Grid_InvoiceAccount</Name>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>InvoiceAccount</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>Grid_CustName</Name>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>CustName</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>Grid_CustomerRef</Name>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>CustomerRef</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormComboBoxControl">
+						<Name>Grid_DeliveryStatus</Name>
+						<Type>ComboBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>DeliveryStatus</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+						<Items />
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormDateControl">
+						<Name>Grid_DeliveryDate</Name>
+						<Type>Date</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>DeliveryDate</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>Grid_InvoiceId</Name>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>InvoiceId</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormDateControl">
+						<Name>Grid_InvoiceDate</Name>
+						<Type>Date</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>InvoiceDate</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormIntegerControl">
+						<Name>Grid_DaysOpen</Name>
+						<Type>Integer</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>DaysOpen</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormRealControl">
+						<Name>Grid_InvoiceAmountMST</Name>
+						<Type>Real</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>InvoiceAmountMST</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormRealControl">
+						<Name>Grid_OpenAmountMST</Name>
+						<Type>Real</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>OpenAmountMST</DataField>
+						<DataSource>ETISCodSettlementTmp</DataSource>
+					</AxFormControl>
+				</Controls>
+				<DataSource>ETISCodSettlementTmp</DataSource>
+				<Style>Tabular</Style>
+			</AxFormControl>
+		</Controls>
+	</Design>
+	<Parts />
+</AxForm>
