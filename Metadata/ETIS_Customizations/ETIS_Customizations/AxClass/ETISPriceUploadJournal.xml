@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceUploadJournal</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The trade agreement journal of a sales price upload.
+/// </summary>
+public final class ETISPriceUploadJournal
+{
+    // Created by the upload when it does not exist.
+    public const str JournalName = 'EXCELPRICE';
+
+    PriceDiscAdmTable   journalTable;
+    LineNum             lastLineNum;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newJournal</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates an empty journal. Runs in a transaction.
+    /// </summary>
+    public static ETISPriceUploadJournal newJournal(str _description)
+    {
+        ETISPriceUploadJournal ret = new ETISPriceUploadJournal();
+
+        ret.create(_description);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lockUploads</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Makes other price uploads of the company wait until the transaction ends, so that two uploads cannot change the same price.
+    /// </summary>
+    public static void lockUploads()
+    {
+        PriceDiscAdmName admName;
+
+        select firstonly pessimisticlock admName
+            where admName.JournalName == ETISPriceUploadJournal::JournalName;
+
+        if (!admName.RecId)
+        {
+            admName.clear();
+            admName.JournalName     = ETISPriceUploadJournal::JournalName;
+            admName.Name            = "@ETISPriceUpload:JournalName";
+            admName.DefaultRelation = PriceType::PriceSales;
+            admName.insert();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>create</Name>
+				<Source><![CDATA[
+    private void create(str _description)
+    {
+        journalTable.initFromPriceDiscAdmName(PriceDiscAdmName::find(ETISPriceUploadJournal::JournalName));
+        journalTable.Name = _description;
+        journalTable.insert();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmJournalNum</Name>
+				<Source><![CDATA[
+    public PriceDiscJournalNum parmJournalNum()
+    {
+        return journalTable.JournalNum;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addLine</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks and adds a line.
+    /// </summary>
+    public void addLine(PriceDiscAdmTrans _line)
+    {
+        lastLineNum++;
+        _line.JournalNum = journalTable.JournalNum;
+        _line.LineNum    = lastLineNum;
+
+        if (!_line.validateWrite())
+        {
+            throw error(strFmt("@ETISPriceUpload:ErrorJournalLine", _line.ItemRelation));
+        }
+
+        _line.insert();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>post</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts the journal with the standard posting, which makes the prices active.
+    /// </summary>
+    public void post()
+    {
+        PriceDiscAdmCheckPostInputContract contract = PriceDiscAdmCheckPostInputContract::construct();
+
+        contract.parmJournalNum(journalTable.JournalNum);
+        contract.parmCheckActionType(PriceDiscAdmCheckActionType::ValidateAll);
+        contract.parmCheckOnly(false);
+        contract.parmAcceptWarnings(true);
+
+        PriceDiscAdmCheckPost::runFromContract(contract.pack());
+
+        if (!PriceDiscAdmTable::find(journalTable.JournalNum).Posted)
+        {
+            throw error(strFmt("@ETISPriceUpload:ErrorNotPosted", journalTable.JournalNum));
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

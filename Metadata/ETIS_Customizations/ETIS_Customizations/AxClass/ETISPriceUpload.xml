@@ -1,0 +1,646 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceUpload</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Uploads sales prices from an Excel file as sales trade agreements ("Upload from Excel" on the sales price uploads screen).
+/// </summary>
+/// <remarks>
+/// The whole file is checked first. Then all prices are posted in one trade agreement journal: either every row is used, or none.
+/// Every upload is logged with its rows, also when the file is refused. Items that are not in the file keep their prices.
+/// </remarks>
+public class ETISPriceUpload
+{
+    // Used when an item has no sales unit; the template has no unit column.
+    private const str DefaultUnit = 'Pcs';
+
+    ETISOrderUploadSheet    sheet;
+    FileName                fileName;
+    List                    rows;           // log lines in file order
+    Map                     rowDates;       // scope -> container of [row, from, last day]
+    Map                     scopePeriods;   // scope -> ETISPriceUploadPeriods
+    str                     fileMessage;
+    int                     errorRows;
+    int                     newRows;
+    int                     changedRows;
+    int                     unchangedRows;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        FileUploadTemporaryStorageResult uploadResult = File::GetFileFromUser(classStr(ETISOrderUploadStrategy)) as FileUploadTemporaryStorageResult;
+        FormRun                          caller;
+
+        if (!uploadResult || !uploadResult.getUploadStatus())
+        {
+            return;
+        }
+
+        try
+        {
+            new ETISPriceUpload().upload(uploadResult.openResult(), uploadResult.getFileName());
+        }
+        catch (Exception::Error)
+        {
+            // The messages are on the screen and the refused file is in the log, so only the list has to be refreshed.
+            caller = null;
+        }
+        finally
+        {
+            uploadResult.deleteResult();
+        }
+
+        caller = _args ? _args.caller() as FormRun : null;
+        if (caller && caller.dataSource())
+        {
+            caller.dataSource().research();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>upload</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Uploads the prices of a workbook.
+    /// </summary>
+    /// <param name = "_stream">The .xlsx file.</param>
+    /// <param name = "_fileName">The name of the file, for the log.</param>
+    /// <returns>The log record of the upload.</returns>
+    public ETISPriceUploadLog upload(System.IO.Stream _stream, FileName _fileName)
+    {
+        ETISPriceUploadLog log;
+        int                infologStart;
+
+        fileName      = _fileName;
+        rows          = new List(Types::Record);
+        rowDates      = new Map(Types::String, Types::Container);
+        scopePeriods  = new Map(Types::String, Types::Class);
+        fileMessage   = '';
+        errorRows     = 0;
+
+        this.readFile(_stream);
+
+        if (fileMessage || errorRows)
+        {
+            if (!fileMessage)
+            {
+                fileMessage = strFmt("@ETISPriceUpload:RowsWithErrors", errorRows);
+            }
+
+            this.writeLog(ETISPriceUploadStatus::Refused, '');
+            throw error("@ETISPriceUpload:ErrorNothingUploaded");
+        }
+
+        infologStart = infologLine();
+
+        try
+        {
+            log = this.post();
+        }
+        catch
+        {
+            // The transaction is rolled back, so the log is written after it.
+            fileMessage = this.lastError(infologStart);
+            this.writeLog(ETISPriceUploadStatus::Refused, '');
+            throw error("@ETISPriceUpload:ErrorNothingUploaded");
+        }
+
+        info(strFmt("@ETISPriceUpload:Uploaded", newRows, changedRows, unchangedRows));
+        this.warnNotActivated();
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lastError</Name>
+				<Source><![CDATA[
+    private str lastError(int _fromLine)
+    {
+        SysInfologEnumerator infologEnum = SysInfologEnumerator::newData(infolog.copy(_fromLine + 1, infologLine()));
+        str                  ret = "@ETISPriceUpload:ErrorPosting";
+
+        while (infologEnum.moveNext())
+        {
+            if (infologEnum.currentException() == Exception::Error)
+            {
+                ret = SysInfologMessageStruct::construct(infologEnum.currentMessage()).message();
+            }
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readFile</Name>
+				<Source><![CDATA[
+    private void readFile(System.IO.Stream _stream)
+    {
+        System.IO.MemoryStream memoryStream = new System.IO.MemoryStream();
+
+        _stream.CopyTo(memoryStream);
+        memoryStream.set_Position(0);
+
+        try
+        {
+            using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage(memoryStream))
+            {
+                sheet = ETISOrderUploadSheet::construct(package, ETISPriceUploadColumns::SheetPrices);
+                this.readRows();
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            this.fileError("@ETISPriceUpload:ErrorNotExcel");
+        }
+        catch (Exception::Error)
+        {
+            // The sheet is completely empty.
+            this.fileError("@ETISPriceUpload:ErrorNoRows");
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fileError</Name>
+				<Source><![CDATA[
+    private void fileError(str _message)
+    {
+        error(_message);
+        fileMessage += (fileMessage ? ' ' : '') + _message;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readRows</Name>
+				<Source><![CDATA[
+    private void readRows()
+    {
+        container columnDefinitions = ETISPriceUploadColumns::columns();
+        container definition;
+        int       i;
+        int       row;
+
+        for (i = 1; i <= conLen(columnDefinitions); i++)
+        {
+            definition = conPeek(columnDefinitions, i);
+
+            if (conPeek(definition, 2) && !sheet.hasColumn(conPeek(definition, 1)))
+            {
+                this.fileError(strFmt("@ETISPriceUpload:ErrorColumnMissing", conPeek(definition, 1)));
+            }
+        }
+
+        if (fileMessage)
+        {
+            return;
+        }
+
+        for (row = 2; row <= sheet.parmLastRow(); row++)
+        {
+            if (!sheet.isEmptyRow(row))
+            {
+                this.readRow(row);
+            }
+        }
+
+        if (!rows.elements())
+        {
+            this.fileError("@ETISPriceUpload:ErrorNoRows");
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readRow</Name>
+				<Source><![CDATA[
+    private void readRow(int _row)
+    {
+        ETISPriceUploadLogLine line;
+        container              errors;
+        InventTable            inventTable;
+        str                    value;
+        boolean                valid;
+        SalesPrice             price;
+        TransDate              fromDate;
+        TransDate              toDate;
+
+        line.ExcelRow = _row;
+
+        value       = sheet.getStr(_row, ETISPriceUploadColumns::ItemNumber);
+        inventTable = InventTable::find(value);
+        if (!value)
+        {
+            errors += strFmt("@ETISPriceUpload:ErrorRequired", ETISPriceUploadColumns::ItemNumber);
+        }
+        else if (!inventTable.RecId)
+        {
+            errors += strFmt("@ETISPriceUpload:ErrorItem", value, curExt());
+        }
+        line.ItemId = inventTable.RecId ? inventTable.ItemId : value;
+        line.UnitId = inventTable.salesUnitId() ? inventTable.salesUnitId() : DefaultUnit;
+
+        value          = sheet.getStr(_row, ETISPriceUploadColumns::SalesPrice);
+        [valid, price] = sheet.getReal(_row, ETISPriceUploadColumns::SalesPrice);
+        if (!value)
+        {
+            errors += strFmt("@ETISPriceUpload:ErrorRequired", ETISPriceUploadColumns::SalesPrice);
+        }
+        else if (!valid || price <= 0)
+        {
+            errors += strFmt("@ETISPriceUpload:ErrorPrice", value);
+        }
+        line.NewPrice = price;
+
+        value             = sheet.getStr(_row, ETISPriceUploadColumns::FromDate);
+        [valid, fromDate] = sheet.getDate(_row, ETISPriceUploadColumns::FromDate);
+        if (!value)
+        {
+            errors += strFmt("@ETISPriceUpload:ErrorRequired", ETISPriceUploadColumns::FromDate);
+        }
+        else if (!valid)
+        {
+            errors += strFmt("@ETISPriceUpload:ErrorDate", value, ETISPriceUploadColumns::FromDate);
+        }
+
+        [valid, toDate] = sheet.getDate(_row, ETISPriceUploadColumns::ToDate);
+        if (!valid)
+        {
+            errors += strFmt("@ETISPriceUpload:ErrorDate", sheet.getStr(_row, ETISPriceUploadColumns::ToDate), ETISPriceUploadColumns::ToDate);
+        }
+        else if (toDate && fromDate && toDate < fromDate)
+        {
+            errors += "@ETISPriceUpload:ErrorToBeforeFrom";
+        }
+        line.FromDate = fromDate;
+        line.ToDate   = toDate;
+
+        errors += this.readCustomer(_row, line);
+
+        if (!errors)
+        {
+            errors += this.checkDates(line);
+        }
+
+        for (int i = 1; i <= conLen(errors); i++)
+        {
+            error(strFmt("@ETISPriceUpload:ErrorRow", _row, conPeek(errors, i)));
+            line.Message += (line.Message ? ' ' : '') + conPeek(errors, i);
+        }
+
+        if (errors)
+        {
+            line.Result = ETISPriceUploadResult::Error;
+            errorRows++;
+        }
+        else
+        {
+            line.Result = ETISPriceUploadResult::NotPosted;
+        }
+
+        rows.addEnd(line);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readCustomer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads who the price is for: a customer, a price group, or all customers when both columns are empty.
+    /// </summary>
+    /// <returns>The problems found.</returns>
+    private container readCustomer(int _row, ETISPriceUploadLogLine _line)
+    {
+        str       customer  = sheet.getStr(_row, ETISPriceUploadColumns::CustomerAccount);
+        str       custGroup = sheet.getStr(_row, ETISPriceUploadColumns::PriceGroup);
+        CustTable custTable;
+        container errors;
+
+        _line.AccountCode = PriceDiscPartyCodeType::All;
+        _line.Currency    = Ledger::accountingCurrency();
+
+        if (customer && custGroup)
+        {
+            errors += "@ETISPriceUpload:ErrorCustomerAndGroup";
+        }
+        else if (customer)
+        {
+            custTable             = CustTable::find(customer);
+            _line.AccountCode     = PriceDiscPartyCodeType::Table;
+            _line.AccountRelation = custTable.RecId ? custTable.AccountNum : customer;
+
+            if (!custTable.RecId)
+            {
+                errors += strFmt("@ETISPriceUpload:ErrorCustomer", customer, curExt());
+            }
+            else if (custTable.Currency)
+            {
+                _line.Currency = custTable.Currency;
+            }
+        }
+        else if (custGroup)
+        {
+            _line.AccountCode     = PriceDiscPartyCodeType::GroupId;
+            _line.AccountRelation = custGroup;
+
+            if (!PriceDiscGroup::exist(ModuleInventCustVend::Cust, PriceGroupType::PriceGroup, custGroup))
+            {
+                errors += strFmt("@ETISPriceUpload:ErrorPriceGroup", custGroup, curExt());
+            }
+        }
+
+        return errors;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>scopeKey</Name>
+				<Source><![CDATA[
+    private static str scopeKey(ETISPriceUploadLogLine _line)
+    {
+        return strUpr(strFmt('%1|%2|%3|%4|%5', _line.ItemId, enum2Str(_line.AccountCode),
+            _line.AccountRelation, _line.UnitId, _line.Currency));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>periodsFor</Name>
+				<Source><![CDATA[
+    private ETISPriceUploadPeriods periodsFor(ETISPriceUploadLogLine _line)
+    {
+        str scope = ETISPriceUpload::scopeKey(_line);
+
+        if (!scopePeriods.exists(scope))
+        {
+            scopePeriods.insert(scope, ETISPriceUploadPeriods::newForScope(_line.ItemId, _line.AccountCode, _line.AccountRelation, _line.UnitId, _line.Currency));
+        }
+
+        return scopePeriods.lookup(scope);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkDates</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks the dates of a row against the earlier rows of the file and against prices that depend on the quantity.
+    /// </summary>
+    /// <returns>The problems found.</returns>
+    private container checkDates(ETISPriceUploadLogLine _line)
+    {
+        str       scope   = ETISPriceUpload::scopeKey(_line);
+        TransDate lastDay = ETISPriceUploadPeriods::lastDay(_line.ToDate);
+        container earlier;
+        container errors;
+        int       otherRow;
+        TransDate otherFrom;
+        TransDate otherLast;
+
+        if (rowDates.exists(scope))
+        {
+            earlier = rowDates.lookup(scope);
+        }
+
+        for (int i = 1; i <= conLen(earlier); i++)
+        {
+            [otherRow, otherFrom, otherLast] = conPeek(earlier, i);
+
+            if (otherFrom <= lastDay && otherLast >= _line.FromDate)
+            {
+                errors += strFmt("@ETISPriceUpload:ErrorSameDates", _line.ItemId, otherRow);
+            }
+        }
+
+        earlier += [[_line.ExcelRow, _line.FromDate, lastDay]];
+        rowDates.insert(scope, earlier);
+
+        if (this.periodsFor(_line).hasQuantityPrice(_line.FromDate, lastDay))
+        {
+            errors += strFmt("@ETISPriceUpload:ErrorQuantityPrice", _line.ItemId);
+        }
+
+        return errors;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>post</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts the prices and writes the log in one transaction.
+    /// </summary>
+    private ETISPriceUploadLog post()
+    {
+        ETISPriceUploadLog      log;
+        ETISPriceUploadLogLine  line;
+        ETISPriceUploadJournal  journal;
+        List                    results = new List(Types::Record);
+        ListEnumerator          rowEnum;
+        MapEnumerator           scopeEnum;
+        ETISPriceUploadPeriods  periods;
+        boolean                 needed;
+        SalesPrice              oldPrice;
+        str                     message;
+
+        newRows       = 0;
+        changedRows   = 0;
+        unchangedRows = 0;
+
+        ttsbegin;
+
+        ETISPriceUploadJournal::lockUploads();
+
+        // Read the prices again, now that no other upload can change them.
+        scopePeriods = new Map(Types::String, Types::Class);
+
+        rowEnum = rows.getEnumerator();
+        while (rowEnum.moveNext())
+        {
+            line    = rowEnum.current();
+            periods = this.periodsFor(line);
+
+            [needed, oldPrice, message] = periods.applyNewPrice(line.NewPrice, line.FromDate, ETISPriceUploadPeriods::lastDay(line.ToDate));
+
+            line.OldPrice = oldPrice;
+            line.Message  = message;
+
+            if (!needed)
+            {
+                line.Result = ETISPriceUploadResult::Unchanged;
+                unchangedRows++;
+            }
+            else if (message)
+            {
+                line.Result = ETISPriceUploadResult::Changed;
+                changedRows++;
+            }
+            else
+            {
+                line.Result = ETISPriceUploadResult::NewPrice;
+                newRows++;
+            }
+
+            results.addEnd(line);
+        }
+
+        if (newRows || changedRows)
+        {
+            journal = ETISPriceUploadJournal::newJournal(strFmt("@ETISPriceUpload:JournalDescription", fileName));
+
+            scopeEnum = scopePeriods.getEnumerator();
+            while (scopeEnum.moveNext())
+            {
+                periods = scopeEnum.currentValue();
+                periods.createJournalLines(journal);
+            }
+
+            rowEnum = results.getEnumerator();
+            while (rowEnum.moveNext())
+            {
+                line = rowEnum.current();
+                if (line.Result != ETISPriceUploadResult::Unchanged)
+                {
+                    journal.addLine(this.newPriceLine(line));
+                }
+            }
+
+            journal.post();
+        }
+
+        // Kept in a separate list until now, so that a rollback leaves the rows as they were read.
+        log = this.writeLog(
+            journal ? ETISPriceUploadStatus::Posted : ETISPriceUploadStatus::NoChange,
+            journal ? journal.parmJournalNum() : '',
+            results);
+
+        ttscommit;
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>newPriceLine</Name>
+				<Source><![CDATA[
+    private PriceDiscAdmTrans newPriceLine(ETISPriceUploadLogLine _line)
+    {
+        PriceDiscAdmTrans journalLine;
+
+        journalLine.initValue();
+        journalLine.Relation        = PriceType::PriceSales;
+        journalLine.ItemCode        = PriceDiscProductCodeType::Table;
+        journalLine.ItemRelation    = _line.ItemId;
+        journalLine.AccountCode     = _line.AccountCode;
+        journalLine.AccountRelation = _line.AccountRelation;
+        journalLine.Currency        = _line.Currency;
+        journalLine.UnitId          = _line.UnitId;
+        journalLine.InventDimId     = InventDim::inventDimIdBlank();
+        journalLine.Amount          = _line.NewPrice;
+        journalLine.PriceUnit       = 1;
+        journalLine.FromDate        = _line.FromDate;
+        journalLine.ToDate          = _line.ToDate;
+        // Stop at this price: a customer price wins over a price group, and a price group over all customers, also when it is higher.
+        journalLine.SearchAgain     = NoYes::No;
+
+        return journalLine;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeLog</Name>
+				<Source><![CDATA[
+    private ETISPriceUploadLog writeLog(ETISPriceUploadStatus _status, PriceDiscJournalNum _journalNum, List _lines = rows)
+    {
+        ETISPriceUploadLog     log;
+        ETISPriceUploadLogLine line;
+        ListEnumerator         lineEnum = _lines.getEnumerator();
+        RecordInsertList       insertList = new RecordInsertList(tableNum(ETISPriceUploadLogLine));
+
+        ttsbegin;
+
+        log.FileName   = fileName;
+        log.Status     = _status;
+        log.JournalNum = _journalNum;
+        log.TotalRows  = _lines.elements();
+        log.Message    = fileMessage;
+
+        if (_status == ETISPriceUploadStatus::Refused)
+        {
+            log.ErrorRows     = errorRows;
+        }
+        else
+        {
+            log.NewRows       = newRows;
+            log.ChangedRows   = changedRows;
+            log.UnchangedRows = unchangedRows;
+        }
+        log.insert();
+
+        while (lineEnum.moveNext())
+        {
+            line = lineEnum.current();
+            line.PriceUploadLog = log.RecId;
+            insertList.add(line);
+        }
+        insertList.insertDatabase();
+
+        ttscommit;
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>warnNotActivated</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Warns when sales orders do not use the uploaded prices because the price type is not activated.
+    /// </summary>
+    private void warnNotActivated()
+    {
+        ListEnumerator         rowEnum = rows.getEnumerator();
+        ETISPriceUploadLogLine line;
+        Set                    checkedCodes = new Set(Types::Enum);
+
+        while (rowEnum.moveNext())
+        {
+            line = rowEnum.current();
+
+            if (!checkedCodes.in(line.AccountCode))
+            {
+                checkedCodes.add(line.AccountCode);
+
+                if (!PriceDiscTable::isPartyCodeProductCodeActivated(PriceType::PriceSales, line.AccountCode, PriceDiscProductCodeType::Table))
+                {
+                    warning(strFmt("@ETISPriceUpload:WarnNotActivated", line.AccountCode));
+                }
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1137,6 +1137,91 @@
       <Name>ETISOrderUpload_en-US</Name>
       <Link>Label Files\ETISOrderUpload_en-US</Link>
     </Content>
+    <Content Include="AxClass\ETISPriceUploadColumns">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadColumns</Name>
+      <Link>Classes\ETISPriceUploadColumns</Link>
+    </Content>
+    <Content Include="AxClass\ETISPriceUploadTemplate">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadTemplate</Name>
+      <Link>Classes\ETISPriceUploadTemplate</Link>
+    </Content>
+    <Content Include="AxClass\ETISPriceUploadPeriods">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadPeriods</Name>
+      <Link>Classes\ETISPriceUploadPeriods</Link>
+    </Content>
+    <Content Include="AxClass\ETISPriceUploadJournal">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadJournal</Name>
+      <Link>Classes\ETISPriceUploadJournal</Link>
+    </Content>
+    <Content Include="AxClass\ETISPriceUpload">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUpload</Name>
+      <Link>Classes\ETISPriceUpload</Link>
+    </Content>
+    <Content Include="AxEnum\ETISPriceUploadStatus">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadStatus</Name>
+      <Link>Base Enums\ETISPriceUploadStatus</Link>
+    </Content>
+    <Content Include="AxEnum\ETISPriceUploadResult">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadResult</Name>
+      <Link>Base Enums\ETISPriceUploadResult</Link>
+    </Content>
+    <Content Include="AxTable\ETISPriceUploadLog">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadLog</Name>
+      <Link>Tables\ETISPriceUploadLog</Link>
+    </Content>
+    <Content Include="AxTable\ETISPriceUploadLogLine">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadLogLine</Name>
+      <Link>Tables\ETISPriceUploadLogLine</Link>
+    </Content>
+    <Content Include="AxForm\ETISPriceUploadLog">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadLog</Name>
+      <Link>Forms\ETISPriceUploadLog</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISPriceUploadLog">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadLog</Name>
+      <Link>Display Menu Items\ETISPriceUploadLog</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISPriceUpload">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUpload</Name>
+      <Link>Action Menu Items\ETISPriceUpload</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISPriceUploadTemplate">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadTemplate</Name>
+      <Link>Action Menu Items\ETISPriceUploadTemplate</Link>
+    </Content>
+    <Content Include="AxMenuExtension\SalesAndMarketing.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>SalesAndMarketing.ETIS_Customizations</Name>
+      <Link>Menu Extensions\SalesAndMarketing.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISPriceUploadRun">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadRun</Name>
+      <Link>Security Privileges\ETISPriceUploadRun</Link>
+    </Content>
+    <Content Include="AxSecurityDutyExtension\PriceDiscProductPriceDiscMasterMaintain.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>PriceDiscProductPriceDiscMasterMaintain.ETIS_Customizations</Name>
+      <Link>Security Duty Extensions\PriceDiscProductPriceDiscMasterMaintain.ETIS_Customizations</Link>
+    </Content>
+    <Content Include="AxLabelFile\ETISPriceUpload_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUpload_en-US</Name>
+      <Link>Label Files\ETISPriceUpload_en-US</Link>
+    </Content>
 </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />
   <Import Project="$(BuildTasksDirectory)\Microsoft.Dynamics.Framework.Tools.BuildTasks.17.0.targets" />

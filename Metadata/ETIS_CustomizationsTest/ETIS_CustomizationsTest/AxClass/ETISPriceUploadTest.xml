@@ -1,0 +1,635 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceUploadTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the sales price Excel upload in company erc, with files built from the real template.
+/// Commits prices, journals and log records for two items without prices, and deletes them at the end.
+/// The template and test files are saved in C:\Temp\ETISPriceUploadTest.
+/// </summary>
+[SysTestTarget(classStr(ETISPriceUpload), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISPriceUploadTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISPriceUploadTest';
+
+    ItemId      item1;
+    ItemId      item2;
+    CustAccount customer;
+    RecId       lastLogBefore;
+    boolean     journalNameExisted;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>findData</Name>
+				<Source><![CDATA[
+    private void findData()
+    {
+        InventTable        inventTable;
+        PriceDiscTable     priceDiscTable;
+        CustTable          custTable;
+        ETISPriceUploadLog log;
+
+        while select firstonly10 inventTable
+            order by ItemId
+            notexists join priceDiscTable
+                where priceDiscTable.ItemRelation == inventTable.ItemId
+        {
+            if (!item1)
+            {
+                item1 = inventTable.ItemId;
+            }
+            else if (!item2)
+            {
+                item2 = inventTable.ItemId;
+            }
+        }
+
+        select firstonly custTable
+            order by AccountNum
+            where custTable.Blocked == CustVendorBlocked::No
+               && custTable.CustGroup == 'CUST-B2B';
+        customer = custTable.AccountNum;
+
+        select maxof(RecId) from log;
+        lastLogBefore      = log.RecId;
+        journalNameExisted = PriceDiscAdmName::find(ETISPriceUploadJournal::JournalName).RecId != 0;
+
+        info(strFmt('items %1, %2; customer %3; sales unit %4', item1, item2, customer, InventTable::find(item1).salesUnitId()));
+        this.assertTrue(item1 && item2 && customer, 'no test data');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cleanUp</Name>
+				<Source><![CDATA[
+    private void cleanUp()
+    {
+        ETISPriceUploadLog     log;
+        ETISPriceUploadLogLine line;
+        PriceDiscTable         priceDiscTable;
+        PriceDiscAdmTable      journalTable;
+        PriceDiscAdmTrans      journalLine;
+        PriceDiscAdmName       admName;
+
+        ttsbegin;
+        delete_from priceDiscTable
+            where priceDiscTable.Relation == PriceType::PriceSales
+               && (priceDiscTable.ItemRelation == item1 || priceDiscTable.ItemRelation == item2);
+
+        while select forupdate log
+            where log.RecId > lastLogBefore
+               && log.FileName like 'TEST-*'
+        {
+            if (log.JournalNum)
+            {
+                delete_from journalLine
+                    where journalLine.JournalNum == log.JournalNum;
+                delete_from journalTable
+                    where journalTable.JournalNum == log.JournalNum;
+            }
+            delete_from line
+                where line.PriceUploadLog == log.RecId;
+            log.doDelete();
+        }
+
+        if (!journalNameExisted)
+        {
+            delete_from admName
+                where admName.JournalName == ETISPriceUploadJournal::JournalName;
+        }
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fill</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fills the real template with rows of [item, price, from, to, customer, price group].
+    /// </summary>
+    private System.IO.MemoryStream fill(container _rows, str _fileName)
+    {
+        System.IO.MemoryStream ret = new System.IO.MemoryStream();
+        System.IO.MemoryStream template = ETISPriceUploadTemplate::build();
+        int                    i;
+        int                    row;
+
+        this.save(template, ETISPriceUploadTemplate::FileName);
+
+        using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage(template))
+        {
+            OfficeOpenXml.ExcelWorksheet worksheet = package.get_Workbook().get_Worksheets().get_Item(ETISPriceUploadColumns::SheetPrices);
+            var cells = worksheet.get_Cells();
+
+            for (row = 1; row <= conLen(_rows); row++)
+            {
+                container values = conPeek(_rows, row);
+
+                for (i = 1; i <= conLen(values); i++)
+                {
+                    anytype value  = conPeek(values, i);
+                    var     target = cells.get_Item(row + 1, i);
+
+                    switch (typeOf(value))
+                    {
+                        case Types::String:
+                            if (value != '')
+                            {
+                                str textValue = value;
+                                target.set_Value(textValue);
+                            }
+                            break;
+                        case Types::Integer:
+                            System.Double numberValue = any2Int(value);
+                            target.set_Value(numberValue);
+                            break;
+                        case Types::Real:
+                            System.Double realValue = any2Real(value);
+                            target.set_Value(realValue);
+                            break;
+                        case Types::Date:
+                            System.DateTime dateValue = any2Date(value);
+                            target.set_Value(dateValue);
+                            break;
+                    }
+                }
+            }
+
+            package.SaveAs(ret);
+        }
+
+        this.save(ret, _fileName);
+        ret.set_Position(0);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>save</Name>
+				<Source><![CDATA[
+    private void save(System.IO.MemoryStream _stream, str _fileName)
+    {
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllBytes(OutputFolder + @'\' + _fileName, _stream.ToArray());
+        _stream.set_Position(0);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>upload</Name>
+				<Source><![CDATA[
+    private ETISPriceUploadLog upload(container _rows, str _name)
+    {
+        str fileName = 'TEST-' + _name + '.xlsx';
+
+        ETISPriceUploadLog log = new ETISPriceUpload().upload(this.fill(_rows, fileName), fileName);
+
+        this.showLog(log.RecId);
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>showLog</Name>
+				<Source><![CDATA[
+    private void showLog(RecId _logRecId)
+    {
+        ETISPriceUploadLog     log;
+        ETISPriceUploadLogLine line;
+
+        select log where log.RecId == _logRecId;
+        info(strFmt('LOG %1 by %2 at %3: %4, journal %5, ', log.FileName, log.CreatedBy, log.CreatedDateTime, log.Status, log.JournalNum)
+            + strFmt('rows %1 new %2 changed %3 same %4 errors %5 %6', log.TotalRows, log.NewRows, log.ChangedRows, log.UnchangedRows, log.ErrorRows, log.Message));
+        this.assertEquals(curUserId(), log.CreatedBy, 'user in the log');
+        this.assertTrue(DateTimeUtil::getDifference(DateTimeUtil::utcNow(), log.CreatedDateTime) < 300, 'time in the log');
+
+        while select line order by ExcelRow where line.PriceUploadLog == _logRecId
+        {
+            info(strFmt('  row %1 %2: %3 -> %4, %5: %6', line.ExcelRow, line.ItemId, line.OldPrice, line.NewPrice, line.Result, line.Message));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>logLine</Name>
+				<Source><![CDATA[
+    private ETISPriceUploadLogLine logLine(RecId _logRecId, int _excelRow)
+    {
+        ETISPriceUploadLogLine line;
+
+        select firstonly line
+            where line.PriceUploadLog == _logRecId
+               && line.ExcelRow       == _excelRow;
+
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>activate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Turns the price types on. The caller rolls this back.
+    /// </summary>
+    private void activate()
+    {
+        PriceParameters priceParameters;
+
+        select firstonly forupdate priceParameters;
+        priceParameters.SalesPriceAllItem     = NoYes::Yes;
+        priceParameters.SalesPriceAccountItem = NoYes::Yes;
+        priceParameters.SalesPriceGroupItem   = NoYes::Yes;
+        priceParameters.update();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>priceOn</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The price that the standard D365 search finds for a customer on a date. Zero when there is none.
+    /// </summary>
+    private SalesPrice priceOn(ItemId _itemId, TransDate _date, CustAccount _customer = '')
+    {
+        InventDim inventDim = InventDim::findOrCreateBlank();
+        PriceDiscParameters parameters = PriceDiscParameters::construct();
+        PriceDisc           priceDisc;
+
+        parameters.parmModuleType(ModuleInventPurchSales::Sales);
+        parameters.parmItemId(_itemId);
+        parameters.parmInventDim(inventDim);
+        parameters.parmUnitID(InventTable::find(_itemId).salesUnitId());
+        parameters.parmPriceDiscDate(_date);
+        parameters.parmQty(1);
+        parameters.parmAccountNum(_customer);
+        parameters.parmCurrencyCode(Ledger::accountingCurrency());
+        priceDisc = PriceDisc::newFromPriceDiscParameters(parameters);
+
+        PriceDisc::flushPriceDiscCache();
+
+        return priceDisc.findPrice('', false) ? priceDisc.price() : 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertPrices</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks the prices that D365 finds, with the price types on.
+    /// </summary>
+    /// <param name = "_expected">Containers of [item, date, customer, price].</param>
+    private void assertPrices(container _expected, str _what)
+    {
+        ItemId      itemId;
+        TransDate   priceDate;
+        CustAccount custAccount;
+        real        expected;
+        container   found;
+        int         i;
+
+        ttsbegin;
+        this.activate();
+        for (i = 1; i <= conLen(_expected); i++)
+        {
+            [itemId, priceDate, custAccount] = conPeek(_expected, i);
+            found += this.priceOn(itemId, priceDate, custAccount);
+        }
+        ttsabort;
+
+        for (i = 1; i <= conLen(_expected); i++)
+        {
+            [itemId, priceDate, custAccount, expected] = conPeek(_expected, i);
+            this.assertRealEquals(expected, conPeek(found, i), 0.001, strFmt('%1: price of %2 on %3 %4', _what, itemId, priceDate, custAccount));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertNoOverlaps</Name>
+				<Source><![CDATA[
+    private void assertNoOverlaps()
+    {
+        PriceDiscTable first;
+        PriceDiscTable second;
+        TransDate      firstTo;
+        TransDate      secondTo;
+
+        while select first
+            order by ItemRelation, AccountRelation, FromDate
+            where first.ItemRelation == item1 || first.ItemRelation == item2
+        {
+            info(strFmt('  PRICE %1 %2 %3 %4 from %5 to %6', first.ItemRelation, first.AccountCode, first.AccountRelation, first.Amount, first.FromDate, first.ToDate));
+            firstTo = ETISPriceUploadPeriods::lastDay(first.ToDate);
+
+            while select second
+                where second.ItemRelation    == first.ItemRelation
+                   && second.AccountCode     == first.AccountCode
+                   && second.AccountRelation == first.AccountRelation
+                   && second.RecId            > first.RecId
+            {
+                secondTo = ETISPriceUploadPeriods::lastDay(second.ToDate);
+                this.assertFalse(first.FromDate <= secondTo && second.FromDate <= firstTo, 'two prices are valid on the same day');
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>countPrices</Name>
+				<Source><![CDATA[
+    private int64 countPrices()
+    {
+        PriceDiscTable priceDiscTable;
+
+        select count(RecId) from priceDiscTable;
+
+        return priceDiscTable.RecId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertRefused</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Uploads a file that must be refused, and checks that no price changed and that the log has the file.
+    /// </summary>
+    private ETISPriceUploadLog assertRefused(System.IO.Stream _stream, str _name)
+    {
+        ETISPriceUploadLog log;
+        boolean            refused;
+        int64              before = this.countPrices();
+        str                fileName = 'TEST-' + _name;
+
+        try
+        {
+            new ETISPriceUpload().upload(_stream, fileName);
+        }
+        catch (Exception::Error)
+        {
+            refused = true;
+        }
+
+        this.assertTrue(refused, _name + ' must be refused');
+        this.assertEquals(before, this.countPrices(), _name + ': no price changed');
+
+        select firstonly log
+            order by RecId desc
+            where log.FileName == fileName;
+        this.assertTrue(log.RecId != 0, _name + ' is in the log');
+        this.assertEquals(enum2Str(ETISPriceUploadStatus::Refused), enum2Str(log.Status));
+        this.assertTrue(log.Message != '', _name + ': reason in the log');
+        this.showLog(log.RecId);
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkStandardSearch</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Shows what D365 does by itself when an old and a new price are both valid. Rolled back.
+    /// </summary>
+    private void checkStandardSearch()
+    {
+        PriceDiscTable price;
+        SalesPrice     lowest;
+        SalesPrice     oldest;
+        int            i;
+
+        ttsbegin;
+        this.activate();
+
+        for (i = 1; i <= 2; i++)
+        {
+            // An old price of 100 and an increase to 120 from the 10th.
+            price.clear();
+            price.initValue();
+            price.Relation     = PriceType::PriceSales;
+            price.ItemCode     = PriceDiscProductCodeType::Table;
+            price.ItemRelation = item1;
+            price.AccountCode  = PriceDiscPartyCodeType::All;
+            price.Currency     = Ledger::accountingCurrency();
+            price.UnitId       = InventTable::find(item1).salesUnitId();
+            price.InventDimId  = InventDim::inventDimIdBlank();
+            price.PriceUnit    = 1;
+            price.SearchAgain  = NoYes::Yes;
+            price.Amount       = i == 1 ? 100 : 120;
+            price.FromDate     = i == 1 ? 1\1\2027 : 10\1\2027;
+            price.ToDate       = 31\1\2027;
+            price.doInsert();
+        }
+        lowest = this.priceOn(item1, 15\1\2027);
+
+        update_recordset price setting SearchAgain = NoYes::No where price.ItemRelation == item1;
+        oldest = this.priceOn(item1, 15\1\2027);
+        ttsabort;
+
+        info(strFmt('Standard D365 with 100 and 120 both valid: finds %1 with Find next on, %2 with Find next off', lowest, oldest));
+        this.assertRealEquals(100, lowest, 0.001, 'the increase is ignored when the old price stays open');
+        this.assertRealEquals(100, oldest, 0.001, 'the increase is ignored when the old price stays open');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runUploads</Name>
+				<Source><![CDATA[
+    private void runUploads()
+    {
+        ETISPriceUploadLog     log;
+        ETISPriceUploadLogLine line;
+        int                    i;
+
+        this.checkStandardSearch();
+
+        // 1. New prices for January
+        log = this.upload([
+            [item1, 100, 1\1\2027, 31\1\2027],
+            [item2, 200, 1\1\2027, 31\1\2027]], 'January');
+        this.assertEquals(2, log.NewRows);
+        this.assertTrue(PriceDiscAdmTable::find(log.JournalNum).Posted == NoYes::Yes, 'journal posted');
+        this.assertPrices([[item1, 1\1\2027, '', 100], [item1, 31\1\2027, '', 100], [item1, 1\2\2027, '', 0], [item2, 15\1\2027, '', 200]], 'January');
+
+        // 2. medhat's example: only item 1 changes, from 10 January. An increase, so that a price left open would show.
+        log = this.upload([[item1, 120, 10\1\2027, 31\1\2027]], 'OneChanged');
+        this.assertEquals(1, log.ChangedRows);
+        line = this.logLine(log.RecId, 2);
+        this.assertRealEquals(100, line.OldPrice, 0.001, 'old price in the log');
+        this.assertRealEquals(120, line.NewPrice, 0.001, 'new price in the log');
+        this.assertPrices([[item1, 9\1\2027, '', 100], [item1, 10\1\2027, '', 120], [item1, 31\1\2027, '', 120], [item2, 15\1\2027, '', 200]], 'One changed');
+        this.assertNoOverlaps();
+
+        // 3. The whole list again with one drop: the other rows are skipped
+        log = this.upload([
+            [item1, 120, 10\1\2027, 31\1\2027],
+            [item2, 180, 10\1\2027, 31\1\2027]], 'WholeList');
+        this.assertEquals(1, log.UnchangedRows);
+        this.assertEquals(1, log.ChangedRows);
+        this.assertPrices([[item1, 15\1\2027, '', 120], [item2, 9\1\2027, '', 200], [item2, 10\1\2027, '', 180]], 'Whole list');
+
+        // 4. Offer inside a longer price: the old price comes back
+        log = this.upload([[item1, 90, '2027-01-15', '20/01/2027']], 'Offer');
+        this.assertPrices([[item1, 14\1\2027, '', 120], [item1, 15\1\2027, '', 90], [item1, 20\1\2027, '', 90], [item1, 21\1\2027, '', 120], [item1, 31\1\2027, '', 120]], 'Offer');
+        this.assertNoOverlaps();
+
+        // 5. Two periods in one file over everything, the last one without an end date
+        log = this.upload([
+            [item1, 130, 5\1\2027, 25\1\2027],
+            [item1, 140, 26\1\2027, '']], 'TwoPeriods');
+        this.assertPrices([[item1, 4\1\2027, '', 100], [item1, 5\1\2027, '', 130], [item1, 25\1\2027, '', 130], [item1, 26\1\2027, '', 140], [item1, 1\6\2028, '', 140]], 'Two periods');
+        this.assertNoOverlaps();
+
+        // 6. A customer price is separate and wins, also when it is higher
+        log = this.upload([[item1, 150, 1\1\2027, '', customer]], 'Customer');
+        this.assertEquals(1, log.NewRows);
+        this.assertPrices([[item1, 15\1\2027, customer, 150], [item1, 15\1\2027, '', 130]], 'Customer');
+        this.assertNoOverlaps();
+
+        // 7. Nothing to change
+        log = this.upload([[item1, 130, 5\1\2027, 25\1\2027]], 'Same');
+        this.assertEquals(enum2Str(ETISPriceUploadStatus::NoChange), enum2Str(log.Status));
+        this.assertEquals('', log.JournalNum);
+
+        // The price date of erc is the day the order line is entered
+        this.upload([[item1, 77, DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone()), DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone())]], 'Today');
+
+        // 8. Refused files
+        log = this.assertRefused(this.fill([
+            [item1, 100, 1\3\2027, 31\3\2027],
+            ['NOITEM', 'abc', '31/31/2027', ''],
+            [item1, 110, 15\3\2027, ''],
+            [item2, 0, 1\3\2027, 1\2\2027, 'NOCUST'],
+            [item2, 5, 1\3\2027, '', '', 'NOGROUP'],
+            [item2, '', '', '', customer, 'NOGROUP']], 'TEST-Bad.xlsx'), 'Bad.xlsx');
+        this.assertEquals(6, log.TotalRows);
+        this.assertEquals(5, log.ErrorRows);
+        line = this.logLine(log.RecId, 2);
+        this.assertEquals(enum2Str(ETISPriceUploadResult::NotPosted), enum2Str(line.Result));
+        for (i = 3; i <= 7; i++)
+        {
+            line = this.logLine(log.RecId, i);
+            this.assertEquals(enum2Str(ETISPriceUploadResult::Error), enum2Str(line.Result));
+            this.assertTrue(line.Message != '', strFmt('row %1 has a reason', i));
+        }
+        this.assertRefused(ETISPriceUploadTemplate::build(), 'Empty.xlsx');
+        this.assertRefused(ETISOrderUploadTemplate::build('Purch'), 'WrongTemplate.xlsx');
+        this.assertRefused(new System.IO.MemoryStream(System.Text.Encoding::get_UTF8().GetBytes('not excel')), 'Text.xlsx');
+
+        this.checkSalesOrder();
+        this.checkForm();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkSalesOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A real sales order line gets the uploaded price. Rolled back.
+    /// </summary>
+    private void checkSalesOrder()
+    {
+        SalesTable salesTable;
+        SalesLine  salesLine;
+        SalesPrice found;
+
+        ttsbegin;
+        this.activate();
+        PriceDisc::flushPriceDiscCache();
+
+        salesTable.initValue();
+        salesTable.SalesId     = 'ETISPRICETEST';
+        salesTable.CustAccount = customer;
+        salesTable.initFromCustTable();
+        salesTable.insert();
+
+        salesLine.initValue();
+        salesLine.SalesId = salesTable.SalesId;
+        salesLine.initFromSalesTable(salesTable);
+        salesLine.ItemId  = item1;
+        salesLine.itemIdChanged();
+        salesLine.SalesQty = 1;
+        salesLine.setPriceDisc(salesLine.inventDim());
+        found = salesLine.SalesPrice;
+        ttsabort;
+
+        info(strFmt('sales order line of customer %1 today: price %2', customer, found));
+        this.assertRealEquals(77, found, 0.001, 'sales order price');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkForm</Name>
+				<Source><![CDATA[
+    private void checkForm()
+    {
+        Args    args    = new Args(formStr(ETISPriceUploadLog));
+        FormRun formRun = classFactory.formRunClass(args);
+
+        formRun.init();
+        formRun.run();
+
+        FormFunctionButtonControl uploadButton   = formRun.design().controlName('ETISPriceUploadButton') as FormFunctionButtonControl;
+        FormFunctionButtonControl templateButton = formRun.design().controlName('ETISPriceUploadTemplateButton') as FormFunctionButtonControl;
+        this.assertTrue(uploadButton.visible() && uploadButton.enabled(), 'upload button');
+        this.assertTrue(templateButton.visible() && templateButton.enabled(), 'template button');
+
+        ETISPriceUploadLog log = formRun.dataSource(1).cursor();
+        this.assertEquals('TEST-Text.xlsx', log.FileName, 'newest upload first');
+
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testUploads</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testUploads()
+    {
+        changecompany('erc')
+        {
+            this.findData();
+
+            try
+            {
+                this.runUploads();
+            }
+            catch
+            {
+                // Outside the aborted transaction, so that the clean-up is kept
+                this.cleanUp();
+                throw Exception::Error;
+            }
+
+            this.cleanUp();
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

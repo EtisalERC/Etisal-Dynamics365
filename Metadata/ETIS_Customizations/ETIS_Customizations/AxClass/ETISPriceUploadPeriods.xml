@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceUploadPeriods</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The sales prices that D365 already has for one item and one price scope (all customers, a customer or a price group),
+/// and what remains of them after new prices take over their dates.
+/// </summary>
+/// <remarks>
+/// D365 can pick the lowest or the oldest of several valid prices, so two prices of one scope must never be valid on the same day.
+/// The rule for what happens to the old price is in <c>applyNewPrice</c>.
+/// </remarks>
+public final class ETISPriceUploadPeriods
+{
+    ItemId                  itemId;
+    PriceDiscPartyCodeType  accountCode;
+    CustVendRel             accountRelation;
+    UnitOfMeasureSymbol     unitId;
+    CurrencyCode            currency;
+
+    container               periods;            // [PriceDiscTable.RecId, from, last day], what remains of the existing prices
+    container               quantityPeriods;    // [from, last day] of the prices that depend on the quantity
+    Set                     touched;            // RecId of the existing prices that change
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newForScope</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads the existing prices of a scope.
+    /// </summary>
+    public static ETISPriceUploadPeriods newForScope(
+        ItemId                  _itemId,
+        PriceDiscPartyCodeType  _accountCode,
+        CustVendRel             _accountRelation,
+        UnitOfMeasureSymbol     _unitId,
+        CurrencyCode            _currency)
+    {
+        ETISPriceUploadPeriods ret = new ETISPriceUploadPeriods();
+
+        ret.init(_itemId, _accountCode, _accountRelation, _unitId, _currency);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(
+        ItemId                  _itemId,
+        PriceDiscPartyCodeType  _accountCode,
+        CustVendRel             _accountRelation,
+        UnitOfMeasureSymbol     _unitId,
+        CurrencyCode            _currency)
+    {
+        PriceDiscTable priceDiscTable;
+        InventDimId    blankDimId = InventDim::inventDimIdBlank();
+
+        itemId          = _itemId;
+        accountCode     = _accountCode;
+        accountRelation = _accountRelation;
+        unitId          = _unitId;
+        currency        = _currency;
+        touched         = new Set(Types::Int64);
+
+        while select priceDiscTable
+            order by FromDate, RecId
+            where priceDiscTable.Relation        == PriceType::PriceSales
+               && priceDiscTable.ItemCode        == PriceDiscProductCodeType::Table
+               && priceDiscTable.ItemRelation    == itemId
+               && priceDiscTable.AccountCode     == accountCode
+               && priceDiscTable.AccountRelation == accountRelation
+               && priceDiscTable.UnitId          == unitId
+               && priceDiscTable.Currency        == currency
+               && priceDiscTable.InventDimId     == blankDimId
+        {
+            if (priceDiscTable.QuantityAmountFrom > 1 || priceDiscTable.QuantityAmountTo != 0)
+            {
+                quantityPeriods += [[priceDiscTable.FromDate, ETISPriceUploadPeriods::lastDay(priceDiscTable.ToDate)]];
+            }
+            else
+            {
+                periods += [[priceDiscTable.RecId, priceDiscTable.FromDate, ETISPriceUploadPeriods::lastDay(priceDiscTable.ToDate)]];
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lastDay</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The last day of a price, where no end date means forever.
+    /// </summary>
+    public static TransDate lastDay(TransDate _toDate)
+    {
+        return _toDate ? _toDate : dateMax();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>toDate</Name>
+				<Source><![CDATA[
+    private static TransDate toDate(TransDate _lastDay)
+    {
+        return _lastDay == dateMax() ? dateNull() : _lastDay;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>periodText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A period as text, such as 2027-01-01 to 2027-01-31.
+    /// </summary>
+    public static str periodText(TransDate _fromDate, TransDate _lastDay)
+    {
+        return strFmt("@ETISPriceUpload:Period",
+            _fromDate ? ETISPriceUploadPeriods::dateText(_fromDate) : "@ETISPriceUpload:NoStart",
+            _lastDay != dateMax() ? ETISPriceUploadPeriods::dateText(_lastDay) : "@ETISPriceUpload:NoEnd");
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dateText</Name>
+				<Source><![CDATA[
+    private static str dateText(TransDate _date)
+    {
+        return date2Str(_date, 321, DateDay::Digits2, DateSeparator::Hyphen, DateMonth::Digits2, DateSeparator::Hyphen, DateYear::Digits4);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>hasQuantityPrice</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether a price that depends on the quantity is valid on any of the days.
+    /// </summary>
+    public boolean hasQuantityPrice(TransDate _fromDate, TransDate _lastDay)
+    {
+        TransDate periodFrom;
+        TransDate periodTo;
+
+        for (int i = 1; i <= conLen(quantityPeriods); i++)
+        {
+            [periodFrom, periodTo] = conPeek(quantityPeriods, i);
+
+            if (periodFrom <= _lastDay && periodTo >= _fromDate)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>applyNewPrice</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Makes room for a new price.
+    /// </summary>
+    /// <returns>
+    /// A container: whether the new price is needed, the old price, and what happens to the old price as text.
+    /// </returns>
+    /// <remarks>
+    /// The old price ends the day before the new price starts. If the old price was to run longer than the new price,
+    /// it comes back the day after the new price ends. An old price inside the new dates is removed.
+    /// </remarks>
+    public container applyNewPrice(SalesPrice _price, TransDate _fromDate, TransDate _lastDay)
+    {
+        PriceDiscTable  priceDiscTable;
+        RefRecId        priceRecId;
+        TransDate       periodFrom;
+        TransDate       periodTo;
+        container       remaining;
+        container       rests;
+        str             restText;
+        str             changes;
+        SalesPrice      oldPrice;
+        boolean         oldPriceFound;
+        int             i;
+
+        for (i = 1; i <= conLen(periods); i++)
+        {
+            [priceRecId, periodFrom, periodTo] = conPeek(periods, i);
+
+            if (periodFrom > _lastDay || periodTo < _fromDate)
+            {
+                remaining += [conPeek(periods, i)];
+                continue;
+            }
+
+            priceDiscTable = PriceDiscTable::findRecId(priceRecId);
+
+            if (!oldPriceFound)
+            {
+                // The price on the first day of the new price, else the first price after it.
+                oldPrice      = priceDiscTable.price();
+                oldPriceFound = true;
+            }
+
+            if (periodFrom <= _fromDate && periodTo >= _lastDay
+                && this.overlapCount(_fromDate, _lastDay) == 1
+                && ETISPriceUploadPeriods::isSamePrice(priceDiscTable, _price))
+            {
+                return [false, oldPrice, strFmt("@ETISPriceUpload:AlreadyValid", ETISPriceUploadPeriods::periodText(periodFrom, periodTo))];
+            }
+
+            touched.add(priceRecId);
+            rests    = conNull();
+            restText = '';
+
+            if (periodFrom < _fromDate)
+            {
+                rests   += [[priceRecId, periodFrom, _fromDate - 1]];
+                restText = ETISPriceUploadPeriods::periodText(periodFrom, _fromDate - 1);
+            }
+
+            if (periodTo > _lastDay)
+            {
+                rests    += [[priceRecId, _lastDay + 1, periodTo]];
+                restText += (restText ? ', ' : '') + ETISPriceUploadPeriods::periodText(_lastDay + 1, periodTo);
+            }
+
+            remaining += rests;
+            changes   += (changes ? ' ' : '') + (restText
+                ? strFmt("@ETISPriceUpload:OldPriceKept", ETISPriceUploadPeriods::priceText(priceDiscTable), restText)
+                : strFmt("@ETISPriceUpload:OldPriceReplaced", ETISPriceUploadPeriods::priceText(priceDiscTable), ETISPriceUploadPeriods::periodText(periodFrom, periodTo)));
+        }
+
+        periods = remaining;
+
+        return [true, oldPrice, changes];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>priceText</Name>
+				<Source><![CDATA[
+    private static str priceText(PriceDiscTable _priceDiscTable)
+    {
+        return num2Str(_priceDiscTable.price(), 0, 2, DecimalSeparator::Dot, ThousandSeparator::None);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isSamePrice</Name>
+				<Source><![CDATA[
+    private static boolean isSamePrice(PriceDiscTable _priceDiscTable, SalesPrice _price)
+    {
+        return _priceDiscTable.price() == _price
+            && _priceDiscTable.priceUnit() == 1
+            && _priceDiscTable.markup() == 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>overlapCount</Name>
+				<Source><![CDATA[
+    private int overlapCount(TransDate _fromDate, TransDate _lastDay)
+    {
+        RefRecId  priceRecId;
+        TransDate periodFrom;
+        TransDate periodTo;
+        int       ret;
+
+        for (int i = 1; i <= conLen(periods); i++)
+        {
+            [priceRecId, periodFrom, periodTo] = conPeek(periods, i);
+
+            if (periodFrom <= _lastDay && periodTo >= _fromDate)
+            {
+                ret++;
+            }
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createJournalLines</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Adds journal lines that shorten, split or remove the existing prices that the new prices replace.
+    /// </summary>
+    public void createJournalLines(ETISPriceUploadJournal _journal)
+    {
+        SetEnumerator     touchedEnum = touched.getEnumerator();
+        PriceDiscTable    priceDiscTable;
+        PriceDiscAdmTrans journalLine;
+        RefRecId          priceRecId;
+        TransDate         periodFrom;
+        TransDate         periodTo;
+        int               parts;
+
+        while (touchedEnum.moveNext())
+        {
+            priceDiscTable = PriceDiscTable::findRecId(touchedEnum.current());
+            parts          = 0;
+
+            for (int i = 1; i <= conLen(periods); i++)
+            {
+                [priceRecId, periodFrom, periodTo] = conPeek(periods, i);
+
+                if (priceRecId != priceDiscTable.RecId)
+                {
+                    continue;
+                }
+
+                parts++;
+                journalLine.clear();
+                journalLine.initValue();
+                journalLine.initFromPriceDiscTable(priceDiscTable);
+                journalLine.FromDate            = periodFrom;
+                journalLine.ToDate              = ETISPriceUploadPeriods::toDate(periodTo);
+                journalLine.DifferentFromPosted = NoYes::Yes;
+
+                if (parts > 1)
+                {
+                    // The first part stays in the existing record, the others are new records.
+                    journalLine.PriceDiscTableRef = 0;
+                }
+
+                _journal.addLine(journalLine);
+            }
+
+            if (!parts)
+            {
+                journalLine.clear();
+                journalLine.initValue();
+                journalLine.initFromPriceDiscTable(priceDiscTable);
+                journalLine.MustBeDeleted = NoYes::Yes;
+                _journal.addLine(journalLine);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

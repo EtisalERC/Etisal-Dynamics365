@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityPrivilege xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceUploadRun</Name>
+	<Description>@ETISPriceUpload:PrivilegeDesc</Description>
+	<Label>@ETISPriceUpload:Privilege</Label>
+	<DataEntityPermissions />
+	<DirectAccessPermissions />
+	<EntryPoints>
+		<AxSecurityEntryPointReference>
+			<Name>ETISPriceUploadLogForm</Name>
+			<Grant>
+				<Read>Allow</Read>
+			</Grant>
+			<ObjectName>ETISPriceUploadLog</ObjectName>
+			<ObjectType>MenuItemDisplay</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+		<AxSecurityEntryPointReference>
+			<Name>ETISPriceUpload</Name>
+			<Grant>
+				<Delete>Allow</Delete>
+			</Grant>
+			<ObjectName>ETISPriceUpload</ObjectName>
+			<ObjectType>MenuItemAction</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+		<AxSecurityEntryPointReference>
+			<Name>ETISPriceUploadTemplate</Name>
+			<Grant>
+				<Delete>Allow</Delete>
+			</Grant>
+			<ObjectName>ETISPriceUploadTemplate</ObjectName>
+			<ObjectType>MenuItemAction</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+	</EntryPoints>
+	<FormControlOverrides />
+</AxSecurityPrivilege>

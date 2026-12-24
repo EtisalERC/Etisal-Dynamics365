@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceUploadTemplate</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Builds the Excel template of the sales price upload ("Download Excel template").
+/// </summary>
+public final class ETISPriceUploadTemplate
+{
+    public const str FileName = 'SalesPriceTemplate.xlsx';
+    private const int FormattedRows = 6000;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        File::SendFileToUser(ETISPriceUploadTemplate::build(), ETISPriceUploadTemplate::FileName);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>build</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Builds the template: the Prices sheet to fill in, and the Instructions sheet.
+    /// </summary>
+    public static System.IO.MemoryStream build()
+    {
+        System.IO.MemoryStream stream = new System.IO.MemoryStream();
+
+        using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage())
+        {
+            OfficeOpenXml.ExcelWorksheets worksheets = package.get_Workbook().get_Worksheets();
+
+            ETISPriceUploadTemplate::addPrices(worksheets.Add(ETISPriceUploadColumns::SheetPrices));
+            ETISPriceUploadTemplate::addInstructions(worksheets.Add(ETISPriceUploadColumns::SheetHelp));
+
+            package.SaveAs(stream);
+        }
+
+        stream.set_Position(0);
+
+        return stream;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setCell</Name>
+				<Source><![CDATA[
+    private static void setCell(OfficeOpenXml.ExcelWorksheet _worksheet, int _row, int _column, str _value, boolean _bold = false)
+    {
+        var cells = _worksheet.get_Cells();
+        var cell  = cells.get_Item(_row, _column);
+
+        cell.set_Value(_value);
+
+        if (_bold)
+        {
+            cell.get_Style().get_Font().set_Bold(true);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addPrices</Name>
+				<Source><![CDATA[
+    private static void addPrices(OfficeOpenXml.ExcelWorksheet _worksheet)
+    {
+        container definitions = ETISPriceUploadColumns::columns();
+        int       column;
+        str       heading;
+        str       type;
+        boolean   required;
+        str       format;
+        var       cells = _worksheet.get_Cells();
+
+        for (column = 1; column <= conLen(definitions); column++)
+        {
+            [heading, required, type] = conPeek(definitions, column);
+
+            ETISPriceUploadTemplate::setCell(_worksheet, 1, column, required ? heading + ' *' : heading, true);
+
+            switch (type)
+            {
+                case 'N':
+                    format = '0.00';
+                    break;
+                case 'D':
+                    format = 'yyyy-mm-dd';
+                    break;
+                default:
+                    // Text format keeps leading zeros and long item numbers as typed.
+                    format = '@';
+                    break;
+            }
+
+            var body = cells.get_Item(2, column, FormattedRows, column);
+            body.get_Style().get_Numberformat().set_Format(format);
+
+            _worksheet.Column(column).set_Width(20);
+        }
+
+        _worksheet.get_View().FreezePanes(2, 1);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addInstructions</Name>
+				<Source><![CDATA[
+    private static void addInstructions(OfficeOpenXml.ExcelWorksheet _worksheet)
+    {
+        container definitions = ETISPriceUploadColumns::columns();
+        container notes = [
+            "@ETISPriceUpload:HelpFill",
+            "@ETISPriceUpload:HelpOnlyChanged",
+            "@ETISPriceUpload:HelpOldPrice",
+            "@ETISPriceUpload:HelpResume",
+            "@ETISPriceUpload:HelpTax",
+            "@ETISPriceUpload:HelpAllOrNothing",
+            "@ETISPriceUpload:HelpLog"];
+        int       row;
+        int       i;
+        str       heading;
+        str       type;
+        boolean   required;
+        str       description;
+        str       example;
+
+        for (i = 1; i <= conLen(notes); i++)
+        {
+            row++;
+            ETISPriceUploadTemplate::setCell(_worksheet, row, 1, conPeek(notes, i));
+        }
+
+        row += 2;
+        ETISPriceUploadTemplate::setCell(_worksheet, row, 1, "@ETISPriceUpload:HelpColumn", true);
+        ETISPriceUploadTemplate::setCell(_worksheet, row, 2, "@ETISPriceUpload:HelpRequired", true);
+        ETISPriceUploadTemplate::setCell(_worksheet, row, 3, "@ETISPriceUpload:HelpExample", true);
+        ETISPriceUploadTemplate::setCell(_worksheet, row, 4, "@ETISPriceUpload:HelpDescription", true);
+
+        for (i = 1; i <= conLen(definitions); i++)
+        {
+            [heading, required, type, description, example] = conPeek(definitions, i);
+
+            row++;
+            ETISPriceUploadTemplate::setCell(_worksheet, row, 1, heading);
+            ETISPriceUploadTemplate::setCell(_worksheet, row, 2, required ? "@ETISPriceUpload:HelpYes" : "@ETISPriceUpload:HelpNo");
+            ETISPriceUploadTemplate::setCell(_worksheet, row, 3, example);
+            ETISPriceUploadTemplate::setCell(_worksheet, row, 4, description);
+        }
+
+        _worksheet.Column(1).set_Width(20);
+        _worksheet.Column(2).set_Width(12);
+        _worksheet.Column(3).set_Width(18);
+        _worksheet.Column(4).set_Width(100);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -18,13 +18,15 @@ public final class ETISOrderUploadSheet
 				<Name>construct</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Opens the Orders sheet of a workbook (or its first sheet) and reads the headings in row 1.
+    /// Opens a sheet of a workbook (or its first sheet) and reads the headings in row 1.
     /// </summary>
-    public static ETISOrderUploadSheet construct(OfficeOpenXml.ExcelPackage _package)
+    /// <param name = "_package">The workbook.</param>
+    /// <param name = "_sheetName">The name of the sheet, Orders by default.</param>
+    public static ETISOrderUploadSheet construct(OfficeOpenXml.ExcelPackage _package, str _sheetName = ETISOrderUploadColumns::SheetOrders)
     {
         ETISOrderUploadSheet sheet = new ETISOrderUploadSheet();
 
-        sheet.init(_package);
+        sheet.init(_package, _sheetName);
 
         return sheet;
     }
@@ -34,7 +36,7 @@ public final class ETISOrderUploadSheet
 			<Method>
 				<Name>init</Name>
 				<Source><![CDATA[
-    private void init(OfficeOpenXml.ExcelPackage _package)
+    private void init(OfficeOpenXml.ExcelPackage _package, str _sheetName)
     {
         OfficeOpenXml.ExcelWorksheets worksheets = _package.get_Workbook().get_Worksheets();
         int lastColumn;
@@ -48,7 +50,7 @@ public final class ETISOrderUploadSheet
             throw error("@ETISOrderUpload:ErrorNoRows");
         }
 
-        worksheet = worksheets.get_Item(ETISOrderUploadColumns::SheetOrders);
+        worksheet = worksheets.get_Item(_sheetName);
         if (CLRInterop::isNull(worksheet))
         {
             worksheet = worksheets.get_Item(1);

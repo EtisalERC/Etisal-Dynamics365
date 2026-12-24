@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceUploadResult</Name>
+	<Label>@ETISPriceUpload:Result</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>Error</Name>
+			<Label>@ETISPriceUpload:ResultError</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>NotPosted</Name>
+			<Label>@ETISPriceUpload:ResultNotPosted</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>NewPrice</Name>
+			<Label>@ETISPriceUpload:ResultNew</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Changed</Name>
+			<Label>@ETISPriceUpload:ResultChanged</Label>
+			<Value>3</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Unchanged</Name>
+			<Label>@ETISPriceUpload:ResultUnchanged</Label>
+			<Value>4</Value>
+		</AxEnumValue>
+	</EnumValues>
+	<IsExtensible>true</IsExtensible>
+</AxEnum>
