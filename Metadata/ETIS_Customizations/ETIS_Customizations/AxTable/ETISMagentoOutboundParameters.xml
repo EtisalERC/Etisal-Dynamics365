@@ -66,7 +66,45 @@ public class ETISMagentoOutboundParameters extends common
     /// </summary>
     public edit ETISMagentoSecret editSecret(boolean _set, ETISMagentoSecret _value)
     {
-        return Global::editEncryptedField(this, _value, fieldNum(ETISMagentoOutboundParameters, Secret), _set);
+        ETISMagentoSecret value = _value;
+
+        if (_set)
+        {
+            // The web client shows a saved password as the dummy "**********"; that dummy coming back means no new value.
+            if (value == '**********')
+            {
+                return this.secret();
+            }
+
+            value = this.AuthType == ETISMagentoAuthType::BearerToken
+                ? ETISMagentoOutboundParameters::normalizeToken(value)
+                : strLRTrim(value);
+        }
+
+        return Global::editEncryptedField(this, value, fieldNum(ETISMagentoOutboundParameters, Secret), _set);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>normalizeToken</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Cleans a pasted token: removes surrounding quotes, backticks and white space, an "Authorization:" and a "Bearer " prefix,
+    /// and any white space or line breaks inside it. It also removes asterisks: the web client shows a saved token as "**********",
+    /// and a token pasted into the field without clearing it first comes back mixed with them. Tokens never contain asterisks.
+    /// </summary>
+    public static str normalizeToken(str _value)
+    {
+        str value = strRem(_value, '*');
+
+        value = System.Text.RegularExpressions.Regex::Replace(value, @'^[\s\x22\x27\x60]+|[\s\x22\x27\x60]+$', '');
+        value = System.Text.RegularExpressions.Regex::Replace(value, @'^(?i:authorization)\s*:\s*', '');
+        value = System.Text.RegularExpressions.Regex::Replace(value, @'^(?i:bearer)\s+', '');
+        value = System.Text.RegularExpressions.Regex::Replace(value, @'^[\s\x22\x27\x60]+|[\s\x22\x27\x60]+$', '');
+        value = System.Text.RegularExpressions.Regex::Replace(value, @'\s+', '');
+
+        return value;
     }
 
 ]]></Source>

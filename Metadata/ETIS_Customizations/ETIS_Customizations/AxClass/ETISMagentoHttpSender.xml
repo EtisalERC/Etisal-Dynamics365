@@ -157,7 +157,7 @@ public final class ETISMagentoHttpSender
         switch (parameters.AuthType)
         {
             case ETISMagentoAuthType::BearerToken:
-                return new System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', secret);
+                return new System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', ETISMagentoOutboundParameters::normalizeToken(secret));
 
             case ETISMagentoAuthType::Basic:
                 str basic = System.Convert::ToBase64String(System.Text.Encoding::UTF8.GetBytes(parameters.UserName + ':' + secret));
@@ -234,6 +234,24 @@ public final class ETISMagentoHttpSender
         {
             info(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundTestOk", result.parmHttpStatus(), result.parmDurationMs()));
             return true;
+        }
+
+        // The test message is not a packing slip, so a 400 answer means Magento accepted the token and rejected only the message.
+        if ((result.parmHttpStatus() == 400 || result.parmHttpStatus() == 422) && _parameters.AuthType != ETISMagentoAuthType::None)
+        {
+            info(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundTestAuthOk", result.parmHttpStatus(), result.errorText()));
+            return true;
+        }
+
+        if (result.parmHttpStatus() == 401 || result.parmHttpStatus() == 403)
+        {
+            // Only the length of the token is shown, never the token.
+            str saved = _parameters.secret();
+            if (_parameters.AuthType == ETISMagentoAuthType::BearerToken)
+            {
+                saved = ETISMagentoOutboundParameters::normalizeToken(saved);
+            }
+            warning(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundTestUnauthorized", enum2Str(_parameters.AuthType), strLen(saved)));
         }
 
         return checkFailed(strFmt("@ETISMagentoOutbound:ETISMagentoOutboundTestFailed", result.parmHttpStatus(), result.errorText()));
