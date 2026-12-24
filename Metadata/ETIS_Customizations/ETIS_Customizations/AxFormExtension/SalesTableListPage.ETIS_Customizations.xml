@@ -83,6 +83,88 @@
 			<PositionType>AfterItem</PositionType>
 			<PreviousSibling>SalesTable_ETISNonDeliveryReasonCode</PreviousSibling>
 		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISOrderChannelExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormComboBoxControl">
+				<Name>SalesTable_ETISOrderChannel</Name>
+				<AllowEdit>No</AllowEdit>
+				<Type>ComboBox</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISOrderChannel</DataField>
+				<DataSource>SalesTable</DataSource>
+				<Items />
+			</FormControl>
+			<Parent>Grid</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>SalesTable_ETISNonDeliveryReasonText</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISOrderTypeExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormComboBoxControl">
+				<Name>SalesTable_ETISOrderType</Name>
+				<AllowEdit>No</AllowEdit>
+				<Type>ComboBox</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISOrderType</DataField>
+				<DataSource>SalesTable</DataSource>
+				<Items />
+			</FormControl>
+			<Parent>Grid</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>SalesTable_ETISOrderChannel</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISSourceStoreCodeExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>SalesTable_ETISSourceStoreCode</Name>
+				<AllowEdit>No</AllowEdit>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISSourceStoreCode</DataField>
+				<DataSource>SalesTable</DataSource>
+			</FormControl>
+			<Parent>Grid</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>SalesTable_ETISOrderType</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISFulfillmentStoreCodeExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>SalesTable_ETISFulfillmentStoreCode</Name>
+				<AllowEdit>No</AllowEdit>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISFulfillmentStoreCode</DataField>
+				<DataSource>SalesTable</DataSource>
+			</FormControl>
+			<Parent>Grid</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>SalesTable_ETISSourceStoreCode</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISOrderCreatedByUserExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormStringControl">
+				<Name>SalesTable_ETISOrderCreatedByUser</Name>
+				<AllowEdit>No</AllowEdit>
+				<Type>String</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISOrderCreatedByUser</DataField>
+				<DataSource>SalesTable</DataSource>
+			</FormControl>
+			<Parent>Grid</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>SalesTable_ETISFulfillmentStoreCode</PreviousSibling>
+		</AxFormExtensionControl>
 	</Controls>
 	<DataSourceModifications />
 	<DataSourceReferences />

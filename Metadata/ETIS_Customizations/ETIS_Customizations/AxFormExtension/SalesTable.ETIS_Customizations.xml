@@ -91,6 +91,74 @@
 			<PositionType>AfterItem</PositionType>
 			<PreviousSibling>Baseinfo</PreviousSibling>
 		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISOrderSourceExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>ETISOrderSource</Name>
+				<Type>Group</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormComboBoxControl">
+						<Name>SalesTable_ETISOrderChannel</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>ComboBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISOrderChannel</DataField>
+						<DataSource>SalesTable</DataSource>
+						<Items />
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormComboBoxControl">
+						<Name>SalesTable_ETISOrderType</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>ComboBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISOrderType</DataField>
+						<DataSource>SalesTable</DataSource>
+						<Items />
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>SalesTable_ETISSourceStoreCode</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISSourceStoreCode</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>SalesTable_ETISFulfillmentStoreCode</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISFulfillmentStoreCode</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>SalesTable_ETISOrderCreatedByUser</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISOrderCreatedByUser</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+				</Controls>
+				<Caption>@ETISOrderSource:ETISOrderSource</Caption>
+			</FormControl>
+			<Parent>TabHeaderGeneral</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>Baseinfo</PreviousSibling>
+		</AxFormExtensionControl>
 	</Controls>
 	<DataSourceModifications />
 	<DataSourceReferences />

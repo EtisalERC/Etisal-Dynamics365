@@ -48,6 +48,45 @@
 			<AssetClassification>Customer Content</AssetClassification>
 			<ExtendedDataType>ETISNonDeliveryReasonText</ExtendedDataType>
 		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ETISOrderChannel</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISOrderChannel</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ETISOrderType</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISOrderType</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ETISSourceStoreCode</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISStoreCode</ExtendedDataType>
+			<HelpText>@ETISOrderSource:ETISSourceStoreHelp</HelpText>
+			<Label>@ETISOrderSource:ETISSourceStore</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ETISFulfillmentStoreCode</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISStoreCode</ExtendedDataType>
+			<HelpText>@ETISOrderSource:ETISFulfillmentStoreHelp</HelpText>
+			<Label>@ETISOrderSource:ETISFulfillmentStore</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ETISOrderCreatedByUser</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISOrderCreatedByUser</ExtendedDataType>
+		</AxTableField>
 	</Fields>
 	<FullTextIndexes />
 	<Indexes>

@@ -27,6 +27,11 @@ public final class ETISSalesOrderCreateContract
     str magentoOrderNumber;
     str courierCode;
     ETISSalesOrderShippingAddressContract shippingAddress;
+    str orderChannel;
+    str orderType;
+    str sourceStoreCode;
+    str fulfillmentStoreCode;
+    str createdByUser;
 
 }
 ]]></Declaration>
@@ -251,6 +256,71 @@ public final class ETISSalesOrderCreateContract
     {
         shippingAddress = _value;
         return shippingAddress;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmOrderChannel</Name>
+				<Source><![CDATA[
+    /// <summary>Where the order was made: Online or POS.</summary>
+    [DataMemberAttribute('OrderChannel')]
+    public str parmOrderChannel(str _value = orderChannel)
+    {
+        orderChannel = _value;
+        return orderChannel;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmOrderType</Name>
+				<Source><![CDATA[
+    /// <summary>HomeDelivery, PickupSameStore or PickupOtherStore.</summary>
+    [DataMemberAttribute('OrderType')]
+    public str parmOrderType(str _value = orderType)
+    {
+        orderType = _value;
+        return orderType;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSourceStoreCode</Name>
+				<Source><![CDATA[
+    /// <summary>The store where the order was made, a store code of the store mapping. Gives the financial dimensions.</summary>
+    [DataMemberAttribute('SourceStoreCode')]
+    public str parmSourceStoreCode(str _value = sourceStoreCode)
+    {
+        sourceStoreCode = _value;
+        return sourceStoreCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmFulfillmentStoreCode</Name>
+				<Source><![CDATA[
+    /// <summary>The store that picks the stock, a store code of the store mapping. Gives the warehouse and location.</summary>
+    [DataMemberAttribute('FulfillmentStoreCode')]
+    public str parmFulfillmentStoreCode(str _value = fulfillmentStoreCode)
+    {
+        fulfillmentStoreCode = _value;
+        return fulfillmentStoreCode;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCreatedByUser</Name>
+				<Source><![CDATA[
+    /// <summary>The Magento or POS user who created the order.</summary>
+    [DataMemberAttribute('CreatedByUser')]
+    public str parmCreatedByUser(str _value = createdByUser)
+    {
+        createdByUser = _value;
+        return createdByUser;
     }
 
 ]]></Source>

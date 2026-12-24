@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderSourceTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the channel, order type, stores and user of the sales order API in company erc. The orders and the second
+/// store are made inside a rolled-back transaction; only rows of the API request log stay.
+/// </summary>
+[SysTestTarget(classStr(ETISSalesOrderSource), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISSalesOrderSourceTest extends SysTestCase
+{
+    public const str WebStore = 'E-Comm';
+    public const str WebWarehouse = 'E-Commerce';
+    public const str Shop = 'TEST-SHOP';
+    public const str ShopWarehouse = 'RET-HARAM';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>order</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCreateContract order(str _channel, str _type, str _source, str _fulfillment, str _user = 'pos.user1')
+    {
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+        request.parmCompany('erc');
+        request.parmCustomerAccount('B2C-86136');
+        request.parmMagentoOrderNumber('MAG-SRC-' + guid2Str(newGuid()));
+        request.parmOrderChannel(_channel);
+        request.parmOrderType(_type);
+        request.parmSourceStoreCode(_source);
+        request.parmFulfillmentStoreCode(_fulfillment);
+        request.parmCreatedByUser(_user);
+        request.parmLines(new List(Types::Class));
+
+        ETISSalesOrderLineContract line = new ETISSalesOrderLineContract();
+        line.parmItemId('5301AQDK');
+        line.parmQuantity(1);
+        line.parmSalesPrice(1000);
+        request.parmLines().addEnd(line);
+
+        return request;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>create</Name>
+				<Source><![CDATA[
+    private SalesTable create(ETISSalesOrderCreateContract _request, InventLocationId _warehouse, boolean _webSale)
+    {
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(_request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        info(FormJsonSerializer::serializeClass(response));
+
+        SalesTable  salesTable = SalesTable::find(response.parmSalesId());
+        SalesLine   salesLine;
+        select firstonly salesLine where salesLine.SalesId == salesTable.SalesId;
+        InventDim   inventDim  = salesLine.inventDim();
+
+        this.assertEquals(_warehouse, salesTable.InventLocationId, 'Order warehouse');
+        this.assertEquals(_warehouse, inventDim.InventLocationId, 'Line warehouse');
+        this.assertEquals(ETISStoreMapping::find(_warehouse).WMSLocationId, inventDim.wMSLocationId, 'Line location');
+        this.assertEquals(salesTable.ETISFulfillmentStoreCode, response.parmFulfillmentStoreCode());
+
+        // Channel and Branch come from the source store: only the web store has them in this test.
+        boolean hasWebChannel = strScan(response.parmFinancialDimensions(), 'Channel=E Commerce', 1, 1000) > 0;
+        this.assertEquals(_webSale, hasWebChannel, response.parmFinancialDimensions());
+
+        return salesTable;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fails</Name>
+				<Source><![CDATA[
+    private void fails(ETISSalesOrderCreateContract _request, str _expected)
+    {
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(_request);
+        this.assertFalse(response.parmSuccess(), 'Must be refused: ' + _expected);
+        this.assertTrue(strScan(response.parmMessage(), _expected, 1, 1000) > 0, response.parmMessage());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testOrders</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testOrders()
+    {
+        ETISStoreMapping    shopMapping;
+        WMSLocation         location;
+        SalesTable          salesTable;
+
+        ttsbegin;
+
+        select firstonly location where location.inventLocationId == ShopWarehouse;
+        shopMapping.initValue();
+        shopMapping.InventLocationId = ShopWarehouse;
+        shopMapping.InventSiteId     = InventLocation::find(ShopWarehouse).InventSiteId;
+        shopMapping.StoreCode        = Shop;
+        shopMapping.WMSLocationId    = location.wMSLocationId;
+        shopMapping.insert();
+
+        // Website order delivered home from a store: the sale is the website's, the stock the store's.
+        salesTable = this.create(this.order('Online', 'HomeDelivery', WebStore, Shop, 'web.customer'), ShopWarehouse, true);
+        this.assertEquals(ETISOrderChannel::Online, salesTable.ETISOrderChannel);
+        this.assertEquals(ETISOrderType::HomeDelivery, salesTable.ETISOrderType);
+        this.assertEquals(WebStore, salesTable.ETISSourceStoreCode);
+        this.assertEquals(Shop, salesTable.ETISFulfillmentStoreCode);
+        this.assertEquals('web.customer', salesTable.ETISOrderCreatedByUser);
+
+        // POS, same store, fulfillment store left out; text in any case.
+        salesTable = this.create(this.order('pos', 'pickupsamestore', Shop, ''), ShopWarehouse, false);
+        this.assertEquals(ETISOrderChannel::POS, salesTable.ETISOrderChannel);
+        this.assertEquals(ETISOrderType::PickupSameStore, salesTable.ETISOrderType);
+        this.assertEquals(Shop, salesTable.ETISFulfillmentStoreCode);
+
+        // POS, picked up from another store.
+        salesTable = this.create(this.order('POS', 'PickupOtherStore', Shop, WebStore), WebWarehouse, false);
+        this.assertEquals(ETISOrderType::PickupOtherStore, salesTable.ETISOrderType);
+
+        // The new fields win over StoreCode; the store's own warehouse may be repeated.
+        ETISSalesOrderCreateContract request = this.order('Online', 'PickupOtherStore', WebStore, Shop);
+        request.parmStoreCode(WebStore);
+        request.parmWarehouse(ShopWarehouse);
+        this.create(request, ShopWarehouse, true);
+
+        // Only StoreCode, as Magento sends today.
+        request = this.order('', '', '', '', '');
+        request.parmStoreCode(WebStore);
+        salesTable = this.create(request, WebWarehouse, true);
+        this.assertEquals(ETISOrderChannel::None, salesTable.ETISOrderChannel);
+        this.assertEquals('', salesTable.ETISSourceStoreCode);
+
+        // A repeated call returns the order with its values.
+        request = this.order('POS', 'PickupSameStore', Shop, Shop);
+        this.create(request, ShopWarehouse, false);
+        ETISSalesOrderCreateResponse again = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(again.parmIsDuplicate(), again.parmMessage());
+        this.assertEquals('POS', again.parmOrderChannel());
+        this.assertEquals('PickupSameStore', again.parmOrderType());
+        this.assertEquals(Shop, again.parmSourceStoreCode());
+        this.assertEquals('pos.user1', again.parmCreatedByUser());
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testRefused</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testRefused()
+    {
+        SalesTable counter;
+        select count(RecId) from counter;
+        int64 ordersBefore = counter.RecId;
+
+        this.fails(this.order('Phone', 'HomeDelivery', WebStore, WebStore), 'OrderChannel Phone');
+        this.fails(this.order('Online', 'Drone', WebStore, WebStore), 'OrderType Drone');
+        this.fails(this.order('', 'HomeDelivery', WebStore, WebStore), 'must be sent together');
+        this.fails(this.order('Online', 'HomeDelivery', '', WebStore), 'must be sent together');
+        this.fails(this.order('Online', 'HomeDelivery', WebStore, ''), 'FulfillmentStoreCode is required');
+        this.fails(this.order('Online', 'HomeDelivery', 'NO-SUCH', WebStore), 'Store code NO-SUCH (SourceStoreCode)');
+        this.fails(this.order('Online', 'HomeDelivery', WebStore, 'NO-SUCH'), 'Store code NO-SUCH (FulfillmentStoreCode)');
+        this.fails(this.order('POS', 'PickupOtherStore', WebStore, WebStore), 'needs a different store');
+
+        ETISSalesOrderCreateContract request = this.order('Online', 'HomeDelivery', WebStore, WebStore);
+        request.parmWarehouse(ShopWarehouse);
+        this.fails(request, 'must be those of fulfillment store');
+
+        request = this.order('Online', 'HomeDelivery', WebStore, WebStore);
+        ListEnumerator lines = request.parmLines().getEnumerator();
+        lines.moveNext();
+        ETISSalesOrderLineContract line = lines.current();
+        line.parmWarehouse(ShopWarehouse);
+        this.fails(request, 'Line 1: Site and Warehouse');
+
+        select count(RecId) from counter;
+        this.assertEquals(ordersBefore, counter.RecId, 'A refused call left an order');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openForm</Name>
+				<Source><![CDATA[
+    private void openForm(str _formName)
+    {
+        FormRun formRun = classFactory.formRunClass(new Args(_formName));
+        formRun.init();
+        formRun.run();
+        this.assertNotNull(formRun.design().controlName('SalesTable_ETISOrderChannel'), _formName);
+        this.assertNotNull(formRun.design().controlName('SalesTable_ETISOrderCreatedByUser'), _formName);
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testForms</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testForms()
+    {
+        this.openForm(formStr(SalesTable));
+        this.openForm(formStr(SalesTableListPage));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCollectedPickup</Name>
+				<Source><![CDATA[
+    /// Pickup from another store, sent as Invoice after the customer collected: the sale is the source store's, the stock the fulfillment store's.
+    [SysTestMethod]
+    public void testCollectedPickup()
+    {
+        ETISStoreMapping            shopMapping;
+        ETISMagentoOutboundQueue    queue;
+        CustPackingSlipJour         packingSlip;
+        InventSum                   inventSum;
+        InventDim                   inventDim;
+        InventTrans                 inventTrans;
+        InventTransOrigin           inventTransOrigin;
+        SalesLine                   salesLine;
+
+        // Serial-tracked items: refused without the serial numbers.
+        ETISSalesOrderCreateContract request = this.order('POS', 'PickupSameStore', WebStore, WebStore);
+        request.parmPostingOption('Invoice');
+        this.fails(request, 'in SerialNumbers to be invoiced');
+
+        ttsbegin;
+
+        shopMapping.initValue();
+        shopMapping.InventLocationId = ShopWarehouse;
+        shopMapping.InventSiteId     = InventLocation::find(ShopWarehouse).InventSiteId;
+        shopMapping.StoreCode        = Shop;
+        shopMapping.DefaultDimension = ETISStoreMapping::findByStoreCode(WebStore).DefaultDimension;
+        shopMapping.insert();
+
+        select firstonly inventDim
+            where inventDim.InventLocationId == WebWarehouse
+               && inventDim.inventSerialId   != ''
+            exists join inventSum
+                where inventSum.InventDimId   == inventDim.inventDimId
+                   && inventSum.ItemId        == '5301AQDK'
+                   && inventSum.Closed        == NoYes::No
+                   && inventSum.AvailPhysical >= 1;
+
+        request = this.order('POS', 'PickupOtherStore', Shop, WebStore);
+        request.parmPostingOption('Invoice');
+        List serials = new List(Types::String);
+        serials.addEnd(inventDim.inventSerialId);
+        ListEnumerator lines = request.parmLines().getEnumerator();
+        lines.moveNext();
+        ETISSalesOrderLineContract line = lines.current();
+        line.parmSerialNumbers(serials);
+
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertNotNull(response.parmInvoice(), 'Invoice');
+        this.assertEquals('Invoiced', response.parmSalesStatus());
+
+        SalesId salesId = response.parmSalesId();
+        select firstonly salesLine where salesLine.SalesId == salesId;
+        select firstonly inventTrans
+            where inventTrans.StatusIssue == StatusIssue::Sold
+            exists join inventTransOrigin
+                where inventTransOrigin.RecId         == inventTrans.InventTransOrigin
+                   && inventTransOrigin.InventTransId == salesLine.InventTransId;
+        InventDim soldDim = InventDim::find(inventTrans.inventDimId);
+        this.assertEquals(WebWarehouse, soldDim.InventLocationId, 'The stock leaves the fulfillment store');
+        this.assertEquals(inventDim.inventSerialId, soldDim.inventSerialId);
+
+        select firstonly RecId from packingSlip where packingSlip.SalesId == salesId;
+        select firstonly RecId from queue where queue.SalesId == salesId;
+        this.assertTrue(packingSlip.RecId == 0, 'No packing slip');
+        this.assertTrue(queue.RecId == 0, 'No order picked notification');
+
+        // Shows how the COD report treats a collected order that came without a payment.
+        ETISCodSettlementTmp cod = ETISCodSettlementCalc::construct(dateNull(), dateNull()).run();
+        select firstonly cod where cod.SalesId == salesId;
+        info(strFmt('COD report lists the unpaid pickup order: %1', cod.RecId != 0));
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -397,6 +397,31 @@
       <Name>WMSWarehouseManager.ETIS_Customizations</Name>
       <Link>Security Role Extensions\WMSWarehouseManager.ETIS_Customizations</Link>
     </Content>
+    <Content Include="AxClass\ETISSalesOrderSource">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderSource</Name>
+      <Link>Classes\ETISSalesOrderSource</Link>
+    </Content>
+    <Content Include="AxEnum\ETISOrderChannel">
+      <SubType>Content</SubType>
+      <Name>ETISOrderChannel</Name>
+      <Link>Base Enums\ETISOrderChannel</Link>
+    </Content>
+    <Content Include="AxEnum\ETISOrderType">
+      <SubType>Content</SubType>
+      <Name>ETISOrderType</Name>
+      <Link>Base Enums\ETISOrderType</Link>
+    </Content>
+    <Content Include="AxEdt\ETISOrderCreatedByUser">
+      <SubType>Content</SubType>
+      <Name>ETISOrderCreatedByUser</Name>
+      <Link>Extended Data Types\ETISOrderCreatedByUser</Link>
+    </Content>
+    <Content Include="AxLabelFile\ETISOrderSource_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISOrderSource_en-US</Name>
+      <Link>Label Files\ETISOrderSource_en-US</Link>
+    </Content>
     <Content Include="AxClass\ETISSalesOrderService">
       <SubType>Content</SubType>
       <Name>ETISSalesOrderService</Name>

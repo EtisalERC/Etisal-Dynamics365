@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderSource</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Where an order of the sales order API comes from and which store picks it: channel, order type,
+/// source store, fulfillment store and the Magento user. Checks the request and fills the sales order.
+/// </summary>
+/// <remarks>
+/// Requests that send none of these fields work as before: StoreCode gives both the dimensions and the warehouse,
+/// and the fields stay empty on the order. When one of them is sent, StoreCode is not used.
+/// </remarks>
+public final class ETISSalesOrderSource
+{
+    boolean                 isSent;
+    ETISOrderChannel        orderChannel;
+    ETISOrderType           orderType;
+    ETISOrderCreatedByUser  createdByUser;
+    ETISStoreMapping        sourceStore;
+    ETISStoreMapping        fulfillmentStore;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newFromContract</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads and checks the request.
+    /// </summary>
+    /// <param name = "_contract">The order.</param>
+    /// <returns>The order source; an error is thrown when the values are missing, unknown or do not fit together.</returns>
+    public static ETISSalesOrderSource newFromContract(ETISSalesOrderCreateContract _contract)
+    {
+        ETISSalesOrderSource orderSource = new ETISSalesOrderSource();
+        orderSource.initFromContract(_contract);
+        return orderSource;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initFromContract</Name>
+				<Source><![CDATA[
+    private void initFromContract(ETISSalesOrderCreateContract _contract)
+    {
+        str channelText     = strLRTrim(_contract.parmOrderChannel());
+        str typeText        = strLRTrim(_contract.parmOrderType());
+        str sourceCode      = strLRTrim(_contract.parmSourceStoreCode());
+        str fulfillmentCode = strLRTrim(_contract.parmFulfillmentStoreCode());
+        str userName        = strLRTrim(_contract.parmCreatedByUser());
+
+        isSent = channelText || typeText || sourceCode || fulfillmentCode || userName;
+
+        if (!isSent)
+        {
+            sourceStore      = ETISSalesOrderSource::findStore(_contract.parmStoreCode(), 'StoreCode');
+            fulfillmentStore = sourceStore.data();
+            return;
+        }
+
+        if (!channelText || !typeText || !sourceCode)
+        {
+            throw error("OrderChannel, OrderType and SourceStoreCode must be sent together.");
+        }
+
+        if (strLen(userName) > 100)
+        {
+            throw error("CreatedByUser cannot be longer than 100 characters.");
+        }
+
+        orderChannel  = ETISSalesOrderSource::parseChannel(channelText);
+        orderType     = ETISSalesOrderSource::parseOrderType(typeText);
+        createdByUser = userName;
+        sourceStore   = ETISSalesOrderSource::findStore(sourceCode, 'SourceStoreCode');
+
+        if (!fulfillmentCode)
+        {
+            if (orderType != ETISOrderType::PickupSameStore)
+            {
+                throw error(strFmt("FulfillmentStoreCode is required when OrderType is %1.", typeText));
+            }
+            fulfillmentCode = sourceCode;
+        }
+
+        fulfillmentStore = ETISSalesOrderSource::findStore(fulfillmentCode, 'FulfillmentStoreCode');
+
+        if (orderType == ETISOrderType::PickupSameStore && fulfillmentStore.RecId != sourceStore.RecId)
+        {
+            throw error("OrderType PickupSameStore needs the same store in SourceStoreCode and FulfillmentStoreCode.");
+        }
+
+        if (orderType == ETISOrderType::PickupOtherStore && fulfillmentStore.RecId == sourceStore.RecId)
+        {
+            throw error("OrderType PickupOtherStore needs a different store in SourceStoreCode and FulfillmentStoreCode.");
+        }
+
+        this.checkWarehouse(_contract.parmSite(), _contract.parmWarehouse(), 'Order');
+
+        if (_contract.parmLines())
+        {
+            ListEnumerator enumerator = _contract.parmLines().getEnumerator();
+            int lineNo;
+            while (enumerator.moveNext())
+            {
+                lineNo++;
+                ETISSalesOrderLineContract line = enumerator.current();
+                this.checkWarehouse(line.parmSite(), line.parmWarehouse(), strFmt("Line %1", lineNo));
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkWarehouse</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The fulfillment store picks the whole order: a site or warehouse sent next to it must be its own.
+    /// </summary>
+    private void checkWarehouse(str _site, str _warehouse, str _where)
+    {
+        InventSiteId        siteId      = strLRTrim(_site);
+        InventLocationId    warehouseId = strLRTrim(_warehouse);
+
+        if ((warehouseId && warehouseId != fulfillmentStore.InventLocationId)
+            || (siteId && siteId != InventLocation::find(fulfillmentStore.InventLocationId).InventSiteId))
+        {
+            throw error(strFmt("%1: Site and Warehouse must be those of fulfillment store %2 (warehouse %3). Leave them out.",
+                _where, fulfillmentStore.StoreCode, fulfillmentStore.InventLocationId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parseChannel</Name>
+				<Source><![CDATA[
+    private static ETISOrderChannel parseChannel(str _text)
+    {
+        switch (strLwr(_text))
+        {
+            case 'online':
+                return ETISOrderChannel::Online;
+
+            case 'pos':
+                return ETISOrderChannel::POS;
+        }
+
+        throw error(strFmt("OrderChannel %1 is not valid. Use Online or POS.", _text));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parseOrderType</Name>
+				<Source><![CDATA[
+    private static ETISOrderType parseOrderType(str _text)
+    {
+        switch (strLwr(_text))
+        {
+            case 'homedelivery':
+                return ETISOrderType::HomeDelivery;
+
+            case 'pickupsamestore':
+                return ETISOrderType::PickupSameStore;
+
+            case 'pickupotherstore':
+                return ETISOrderType::PickupOtherStore;
+        }
+
+        throw error(strFmt("OrderType %1 is not valid. Use HomeDelivery, PickupSameStore or PickupOtherStore.", _text));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findStore</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds an active store mapping.
+    /// </summary>
+    /// <param name = "_storeCode">The store code sent.</param>
+    /// <param name = "_fieldName">The request field, for the error text.</param>
+    /// <returns>The store mapping, or an empty buffer when no store code is sent.</returns>
+    private static ETISStoreMapping findStore(str _storeCode, str _fieldName)
+    {
+        ETISStoreMapping storeMapping;
+        str storeCode = strLRTrim(_storeCode);
+
+        if (storeCode)
+        {
+            storeMapping = ETISStoreMapping::findByStoreCode(storeCode);
+
+            if (!storeMapping.RecId)
+            {
+                throw error(strFmt("Store code %1 (%2) is not in the store mapping of company %3.", storeCode, _fieldName, curExt()));
+            }
+
+            if (!storeMapping.Active)
+            {
+                throw error(strFmt("Store code %1 (%2) is not active in the store mapping.", storeCode, _fieldName));
+            }
+        }
+
+        return storeMapping;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dimensionStore</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The store that gets the sale: its financial dimensions go on the order and the payment, and its
+    /// payment method mapping is used. This is the source store.
+    /// </summary>
+    public ETISStoreMapping dimensionStore()
+    {
+        return sourceStore;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>stockStore</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The store that picks the stock: its warehouse and location go on the order. This is the fulfillment store.
+    /// </summary>
+    public ETISStoreMapping stockStore()
+    {
+        return fulfillmentStore;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initSalesTable</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Saves the values on the sales order; nothing when the request sends none of them.
+    /// </summary>
+    public void initSalesTable(SalesTable _salesTable)
+    {
+        if (isSent)
+        {
+            _salesTable.ETISOrderChannel         = orderChannel;
+            _salesTable.ETISOrderType            = orderType;
+            _salesTable.ETISSourceStoreCode      = sourceStore.StoreCode;
+            _salesTable.ETISFulfillmentStoreCode = fulfillmentStore.StoreCode;
+            _salesTable.ETISOrderCreatedByUser   = createdByUser;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>storeCodeForLog</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The store code of a request for the API request log, before the request is checked.
+    /// </summary>
+    public static str storeCodeForLog(ETISSalesOrderCreateContract _contract)
+    {
+        return strLRTrim(_contract.parmSourceStoreCode()) ? _contract.parmSourceStoreCode() : _contract.parmStoreCode();
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

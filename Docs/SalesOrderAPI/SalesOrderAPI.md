@@ -20,6 +20,11 @@ Everything is inside `_contract`. Only `CustomerAccount` and `Lines` (with `Item
 | DeliveryDate | `yyyy-MM-dd` |
 | PostingOption | `Open` (default) or `Invoice` |
 | StoreCode | Code in the store mapping, e.g. `E-Comm`: gives site, warehouse, location and dimensions |
+| OrderChannel | `Online` or `POS`. OrderChannel, OrderType and SourceStoreCode are sent together, or none of the new fields is sent |
+| OrderType | `HomeDelivery`, `PickupSameStore` or `PickupOtherStore` |
+| SourceStoreCode | Store code of the store that captured the order. Gives the financial dimensions (Branch, Channel); its stock does not change |
+| FulfillmentStoreCode | Store code of the store that picks the stock. Gives site, warehouse and location. Required, except for `PickupSameStore`, where it is the source store. Must differ from the source store for `PickupOtherStore` |
+| CreatedByUser | Optional. Magento or POS user name, text up to 100 characters |
 | Site, Warehouse | Optional; on the order or on a line. Default site `Etisal` |
 | CustomerReference, PurchaseOrder, SalesPoolId | Optional |
 | MagentoOrderNumber | Optional, recommended. Saved on the order header (field Magento order number, read-only, shown on the General tab of the sales order and as a column in All sales orders). An order number already used returns the existing order instead of creating a second one |
@@ -62,6 +67,21 @@ Everything is inside `_contract`. Only `CustomerAccount` and `Lines` (with `Item
       { "ItemId": "5301AQDK", "Quantity": 1, "SalesPrice": 250 }
     ],
     "Payment": { "PaymentMethod": "CASH", "Amount": 550, "PaymentReference": "POS-10001" }
+  }
+}
+```
+
+### Home delivery from another store
+
+```json
+{
+  "_contract": {
+    "CustomerAccount": "B2C-86136",
+    "MagentoOrderNumber": "100001235",
+    "OrderChannel": "Online", "OrderType": "HomeDelivery",
+    "SourceStoreCode": "E-Comm", "FulfillmentStoreCode": "<store code>", "CreatedByUser": "web.user",
+    "PostingOption": "Open", "CourierCode": "ARAMEX",
+    "Lines": [ { "ItemId": "5301AQDK", "Quantity": 1, "SalesPrice": 250 } ]
   }
 }
 ```
@@ -127,6 +147,7 @@ The other fields are present but empty.
 | Company, CustomerAccount, CustomerName, CurrencyCode | As saved on the order |
 | SalesStatus, DocumentStatus | e.g. `Backorder` / `None` when open, `Invoiced` / `Invoice` when invoiced |
 | DeliveryDate, Site, Warehouse, StoreCode, CustomerReference, PurchaseOrder | As saved on the order |
+| OrderChannel, OrderType, SourceStoreCode, FulfillmentStoreCode, CreatedByUser | As saved on the order; empty when not sent |
 | FinancialDimensions | `Name=Value` pairs separated by `; ` |
 | LinesAmount, DiscountAmount, TaxAmount, OrderTotal | Order totals |
 | PricesIncludeTax | Whether prices include VAT, from the customer: `true` for customers made by the customer API |
@@ -156,6 +177,9 @@ The other fields are present but empty.
 - SalesPrice includes VAT: a 550 EGP order is invoiced at 550, of which 67.54 is VAT (14%). This comes from the customer setting Prices include sales tax, which the customer API sets to Yes.
 - Any failure rolls back the whole request: order, invoice and payment.
 - Dimensions: the order takes the store mapping's, then the customer's. A line takes the released product's, then the order's.
+- Channel, order type and stores (2026-12-24): shown read-only on the sales order (General > Order source) and as columns in All sales orders. When they are sent, StoreCode is not used, and a Site or Warehouse that is not the fulfillment store's is refused. Requests with only StoreCode work as before and leave the fields empty.
+- Agreed use of PostingOption: `Open` for home delivery; `Invoice` for both pickup types, which Magento sends once the customer has the products. D365 does not check this. An `Invoice` order needs SerialNumbers for serial-tracked items, available in the fulfillment store. It gets no packing slip, so no order picked notification is sent.
+- Every store used in SourceStoreCode or FulfillmentStoreCode needs an active row in Etisal integrations > Setup > Store mapping, with its warehouse, default location and dimensions.
 - Serial numbers must be available in the line's warehouse. An open order without them waits for the storekeeper to enter them at picking or packing.
 - Duplicates: a MagentoOrderNumber already on an order in the company (or a RequestId already processed) returns that order with Status `Existing` and IsDuplicate `true`; nothing new is created. A second call while the first is still running (under 2 minutes) gets an error asking to retry. Without MagentoOrderNumber or RequestId nothing blocks duplicates.
 - Shipping address: saved natively as a postal address of the customer (Customers > Addresses). An address with the same street, building number, district, city, zip code and country is reused, not created again. It is added without purpose and not primary, so the customer's default addresses don't change. The order header and its lines get it as delivery address.

@@ -59,7 +59,7 @@ public class ETISSalesOrderService
             logger.parmRequestId(_contract.parmRequestId());
             logger.parmCorrelationId(_contract.parmCorrelationId());
             logger.parmExternalReference(_contract.parmMagentoOrderNumber());
-            logger.parmStoreCode(_contract.parmStoreCode());
+            logger.parmStoreCode(ETISSalesOrderSource::storeCodeForLog(_contract));
             if (strLRTrim(_contract.parmCompany()))
             {
                 company = strLRTrim(_contract.parmCompany());
@@ -211,7 +211,7 @@ public class ETISSalesOrderService
 
             response = this.buildResponse(
                 salesTable.SalesId,
-                previous.StoreCode ? previous.StoreCode : strLRTrim(_contract.parmStoreCode()),
+                previous.StoreCode ? previous.StoreCode : strLRTrim(ETISSalesOrderSource::storeCodeForLog(_contract)),
                 new Map(Types::String, Types::Class),
                 custInvoiceJour,
                 paymentTrans);
@@ -253,12 +253,12 @@ public class ETISSalesOrderService
             throw error("At least one line is required in Lines.");
         }
 
-        ETISStoreMapping storeMapping = this.findStoreMapping(_contract.parmStoreCode());
+        ETISSalesOrderSource orderSource = ETISSalesOrderSource::newFromContract(_contract);
 
         // The response is built before the commit: when it cannot be built, nothing is created.
         ttsbegin;
 
-        salesTable = this.createHeader(_contract, storeMapping);
+        salesTable = this.createHeader(_contract, orderSource);
 
         ListEnumerator enumerator = _contract.parmLines().getEnumerator();
         int lineNo;
@@ -266,7 +266,7 @@ public class ETISSalesOrderService
         {
             lineNo++;
             ETISSalesOrderLineContract line = enumerator.current();
-            SalesLine salesLine = this.createLine(salesTable, line, lineNo, storeMapping);
+            SalesLine salesLine = this.createLine(salesTable, line, lineNo, orderSource.stockStore());
 
             List serials = this.pickSerials(salesLine, line.parmSerialNumbers(), lineNo);
             serialsByLine.insert(salesLine.InventTransId, serials);
@@ -284,10 +284,10 @@ public class ETISSalesOrderService
 
         if (_contract.parmPayment())
         {
-            paymentTrans = this.createPayment(salesTable, _contract.parmPayment(), storeMapping, custInvoiceJour);
+            paymentTrans = this.createPayment(salesTable, _contract.parmPayment(), orderSource.dimensionStore(), custInvoiceJour);
         }
 
-        response = this.buildResponse(salesTable.SalesId, storeMapping.StoreCode, serialsByLine, custInvoiceJour, paymentTrans);
+        response = this.buildResponse(salesTable.SalesId, orderSource.dimensionStore().StoreCode, serialsByLine, custInvoiceJour, paymentTrans);
 
         ttscommit;
 
@@ -299,9 +299,11 @@ public class ETISSalesOrderService
 			<Method>
 				<Name>createHeader</Name>
 				<Source><![CDATA[
-    private SalesTable createHeader(ETISSalesOrderCreateContract _contract, ETISStoreMapping _storeMapping)
+    private SalesTable createHeader(ETISSalesOrderCreateContract _contract, ETISSalesOrderSource _orderSource)
     {
-        SalesTable salesTable;
+        SalesTable          salesTable;
+        ETISStoreMapping    stockStore = _orderSource.stockStore();
+        ETISStoreMapping    dimensionStore = _orderSource.dimensionStore();
 
         CustAccount custAccount = strLRTrim(_contract.parmCustomerAccount());
         if (!custAccount)
@@ -341,6 +343,7 @@ public class ETISSalesOrderService
         }
 
         salesTable.ETISMagentoOrderNumber = strLRTrim(_contract.parmMagentoOrderNumber());
+        _orderSource.initSalesTable(salesTable);
 
         if (strLRTrim(_contract.parmPurchaseOrder()))
         {
@@ -390,16 +393,16 @@ public class ETISSalesOrderService
             }
         }
 
-        // Site and warehouse: the request, else the store mapping, else the customer, else the default site.
-        if (strLRTrim(_contract.parmSite()) || strLRTrim(_contract.parmWarehouse()))
+        // Site and warehouse: the fulfillment store when sent, else the request, else the store mapping, else the customer, else the default site.
+        if (!salesTable.ETISFulfillmentStoreCode && (strLRTrim(_contract.parmSite()) || strLRTrim(_contract.parmWarehouse())))
         {
             [salesTable.InventSiteId, salesTable.InventLocationId] = ETISSalesOrderService::siteAndWarehouse(
                 _contract.parmSite(), _contract.parmWarehouse(), 'Order');
         }
-        else if (_storeMapping.RecId)
+        else if (stockStore.RecId)
         {
-            salesTable.InventSiteId     = InventLocation::find(_storeMapping.InventLocationId).InventSiteId;
-            salesTable.InventLocationId = _storeMapping.InventLocationId;
+            salesTable.InventSiteId     = InventLocation::find(stockStore.InventLocationId).InventSiteId;
+            salesTable.InventLocationId = stockStore.InventLocationId;
         }
         else if (!salesTable.InventSiteId && InventSite::exist(DefaultSite))
         {
@@ -407,9 +410,9 @@ public class ETISSalesOrderService
             salesTable.InventLocationId = '';
         }
 
-        // The store's dimension values win over the customer's.
+        // The dimension values of the store that gets the sale win over the customer's.
         salesTable.DefaultDimension = LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(
-            _storeMapping.DefaultDimension, salesTable.DefaultDimension);
+            dimensionStore.DefaultDimension, salesTable.DefaultDimension);
 
         if (!salesTable.validateWrite())
         {
@@ -705,34 +708,6 @@ public class ETISSalesOrderService
         }
 
         return [siteId, warehouseId];
-    }
-
-]]></Source>
-			</Method>
-			<Method>
-				<Name>findStoreMapping</Name>
-				<Source><![CDATA[
-    private ETISStoreMapping findStoreMapping(str _storeCode)
-    {
-        ETISStoreMapping storeMapping;
-        str storeCode = strLRTrim(_storeCode);
-
-        if (storeCode)
-        {
-            storeMapping = ETISStoreMapping::findByStoreCode(storeCode);
-
-            if (!storeMapping.RecId)
-            {
-                throw error(strFmt("Store code %1 is not in the store mapping of company %2.", storeCode, curExt()));
-            }
-
-            if (!storeMapping.Active)
-            {
-                throw error(strFmt("Store code %1 is not active in the store mapping.", storeCode));
-            }
-        }
-
-        return storeMapping;
     }
 
 ]]></Source>
@@ -1134,6 +1109,11 @@ public class ETISSalesOrderService
         response.parmSite(salesTable.InventSiteId);
         response.parmWarehouse(salesTable.InventLocationId);
         response.parmStoreCode(_storeCode);
+        response.parmOrderChannel(salesTable.ETISOrderChannel == ETISOrderChannel::None ? '' : enum2Symbol(enumNum(ETISOrderChannel), enum2int(salesTable.ETISOrderChannel)));
+        response.parmOrderType(salesTable.ETISOrderType == ETISOrderType::None ? '' : enum2Symbol(enumNum(ETISOrderType), enum2int(salesTable.ETISOrderType)));
+        response.parmSourceStoreCode(salesTable.ETISSourceStoreCode);
+        response.parmFulfillmentStoreCode(salesTable.ETISFulfillmentStoreCode);
+        response.parmCreatedByUser(salesTable.ETISOrderCreatedByUser);
         response.parmCustomerReference(salesTable.CustomerRef);
         response.parmPurchaseOrder(salesTable.PurchOrderFormNum);
         response.parmMagentoOrderNumber(salesTable.ETISMagentoOrderNumber);
