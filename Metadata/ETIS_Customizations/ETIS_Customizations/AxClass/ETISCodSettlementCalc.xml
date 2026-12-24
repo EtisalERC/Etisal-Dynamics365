@@ -8,7 +8,8 @@
 /// </summary>
 /// <remarks>
 /// An order counts as cash on delivery when it came from Magento (it has a Magento order number) and the sales order
-/// API created no payment for it, because Magento leaves the payment out for these orders. The courier result API posts
+/// API created no payment for it, because Magento leaves the payment out for these orders. Only home delivery counts,
+/// and orders without an order type (made before Magento sent it): pickup orders have no courier. The courier result API posts
 /// the invoice on delivery, so an open invoice means delivered and not paid yet. The row disappears when finance
 /// settles the invoice with a customer payment. The delivery status is shown, not filtered: an invoice posted by
 /// hand, without a courier result, must not go missing. Open credit notes are left out.
@@ -117,6 +118,7 @@ public final class ETISCodSettlementCalc
             join salesTable
                 where salesTable.SalesId                == jour.SalesId
                    && salesTable.ETISMagentoOrderNumber != ''
+                   && (salesTable.ETISOrderType == ETISOrderType::HomeDelivery || salesTable.ETISOrderType == ETISOrderType::None)
                    && (!courierCode || salesTable.ETISCourierCode == courierCode)
             join RecId from custTrans
                 where custTrans.AccountNum == jour.InvoiceAccount

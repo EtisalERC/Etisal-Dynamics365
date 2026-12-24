@@ -284,10 +284,17 @@ public class ETISSalesOrderSourceTest extends SysTestCase
         this.assertTrue(packingSlip.RecId == 0, 'No packing slip');
         this.assertTrue(queue.RecId == 0, 'No order picked notification');
 
-        // Shows how the COD report treats a collected order that came without a payment.
+        // A pickup order is never cash on delivery, also when it came without a payment; home delivery is.
         ETISCodSettlementTmp cod = ETISCodSettlementCalc::construct(dateNull(), dateNull()).run();
         select firstonly cod where cod.SalesId == salesId;
-        info(strFmt('COD report lists the unpaid pickup order: %1', cod.RecId != 0));
+        this.assertTrue(cod.RecId == 0, 'Pickup order in the COD report');
+
+        SalesTable salesTable = SalesTable::find(salesId, true);
+        salesTable.ETISOrderType = ETISOrderType::HomeDelivery;
+        salesTable.doUpdate();
+        cod = ETISCodSettlementCalc::construct(dateNull(), dateNull()).run();
+        select firstonly cod where cod.SalesId == salesId;
+        this.assertTrue(cod.RecId != 0, 'Home delivery order missing from the COD report');
 
         ttsabort;
     }

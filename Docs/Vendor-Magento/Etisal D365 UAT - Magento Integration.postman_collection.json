@@ -3,7 +3,7 @@
     "_postman_id": "7a44acc7-5d6f-4619-bfb5-dc4dc8c7b6d4",
     "name": "Etisal D365 UAT - Magento Integration",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Etisal Dynamics 365 Finance & Operations <-> Magento integration (UAT).\n\n1. Customers: find or create by phone (available in UAT).\n2. Sales orders: create with MagentoOrderNumber, courier, shipping address, payment; duplicates return Status Existing (next UAT deployment).\n3. Order picked: sample of the notification D365 sends to Magento's endpoint (Magento builds it).\n4. Shipment status: send the courier result; delivered is invoiced, not delivered is cancelled (next UAT deployment).\n\nSetup: import with the environment 'Etisal D365 UAT - Magento Integration', fill tenant_id, client_id, client_secret (from Etisal, secure channel) and, for folder 3, magento_picked_url and magento_auth_token. Send requests one at a time; 1.1, 1.3, 2.1 and 2.3 create real UAT records.\n\nSee 'Etisal D365 - Magento Integration Guide' for the full contract."
+    "description": "Etisal Dynamics 365 Finance & Operations <-> Magento integration (UAT).\n\n1. Customers: find or create by phone (available in UAT).\n2. Sales orders: create with MagentoOrderNumber, courier, shipping address, payment; duplicates return Status Existing (next UAT deployment).\n3. Order picked: sample of the notification D365 sends to Magento's endpoint (Magento builds it).\n4. Shipment status: send the courier result; delivered is invoiced, not delivered is cancelled (next UAT deployment).\n\nSetup: import with the environment 'Etisal D365 UAT - Magento Integration', fill tenant_id, client_id, client_secret (from Etisal, secure channel) and, for folder 3, magento_picked_url and magento_auth_token. Send requests one at a time; 1.1, 1.3, 2.1, 2.3, 2.8 and 2.9 create real UAT records.\n\nSee 'Etisal D365 - Magento Integration Guide' for the full contract."
   },
   "auth": {
     "type": "bearer",
@@ -625,6 +625,144 @@
             },
             "auth": {
               "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "2.8 Create order - home delivery with channel and stores",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Order created with its channel and stores', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Created'); pm.expect(r.OrderChannel).to.eql('Online'); pm.expect(r.OrderType).to.eql('HomeDelivery'); pm.expect(r.FulfillmentStoreCode).to.eql(pm.variables.get('fulfillment_store_code')); });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('magento_order_number_other', 'TEST-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "Channel, order type, source store, fulfillment store and Magento user. Expect Status = Created and the same values in the response. Creates a real order. Next UAT deployment.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"OrderChannel\": \"Online\",\n    \"OrderType\": \"HomeDelivery\",\n    \"SourceStoreCode\": \"{{store_code}}\",\n    \"FulfillmentStoreCode\": \"{{fulfillment_store_code}}\",\n    \"CreatedByUser\": \"web.user\",\n    \"PostingOption\": \"Open\",\n    \"CourierCode\": \"{{courier_code}}\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.9 Create order - POS pickup from another store (invoiced)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Order created and invoiced', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.SalesStatus).to.eql('Invoiced'); pm.expect(r.Invoice).to.not.eql(null); });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('magento_order_number_other', 'TEST-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "Sent after the customer collected the products: the order is invoiced immediately, which cannot be undone. Fill pickup_store_code (not the source store) and serial_number_1 (in stock in that store) in the environment first. Expect SalesStatus = Invoiced and an Invoice. Next UAT deployment.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"OrderChannel\": \"POS\",\n    \"OrderType\": \"PickupOtherStore\",\n    \"SourceStoreCode\": \"{{store_code}}\",\n    \"FulfillmentStoreCode\": \"{{pickup_store_code}}\",\n    \"CreatedByUser\": \"pos.user1\",\n    \"PostingOption\": \"Invoice\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150,\n        \"SerialNumbers\": [\n          \"{{serial_number_1}}\"\n        ]\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.10 Error - order type missing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Business error, nothing saved', () => { pm.expect(r.Success).to.eql(false); pm.expect(r.Status).to.eql('Error'); pm.expect(r.Message).to.not.be.empty; });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('magento_order_number_other', 'TEST-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "OrderChannel, OrderType and SourceStoreCode must be sent together. Expect Success = false, Status = Error. Nothing is created. Next UAT deployment.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"OrderChannel\": \"Online\",\n    \"SourceStoreCode\": \"{{store_code}}\",\n    \"FulfillmentStoreCode\": \"{{fulfillment_store_code}}\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         }

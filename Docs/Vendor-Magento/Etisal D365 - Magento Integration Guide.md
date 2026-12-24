@@ -1,12 +1,26 @@
 # Etisal D365 and Magento integration guide
 
-Version 1.2 · Dec 16, 2026 · For the Magento development team
+Version 1.3 · Dec 24, 2026 · For the Magento development team
 
 ## 1. Overview
 
 Four calls connect Magento and Etisal's Dynamics 365, from the customer's checkout to the invoice or the return.
 
 *Diagram: Magento makes three calls to D365 and receives one (The order cycle between Magento and Dynamics 365)*
+
+Magento\
+Dynamics 365\
+1\. Find or create the customer\
+returns CustomerAccount\
+2\. Create the sales order\
+returns SalesId\
+Warehouse picks and packs\
+3\. Order picked, with packingSlipId\
+Magento builds this endpoint\
+Courier delivers or returns\
+4\. Send the courier result\
+Delivered: invoice the order · Not delivered: cancel and return to stock\
+returns the invoice number or the cancellation
 
 | Call | Direction | Built by | In UAT on 16 December 2026 |
 | --- | --- | --- | --- |
@@ -22,7 +36,7 @@ The Magento team can start building now from the formats in this guide. Etisal w
 Magento makes three calls to Dynamics 365 (D365) and receives one call from it.
 
 1. **Customer:** at registration or checkout, call API 1 with `Phone`, `Name` and `MagentoCustomerId`. Save the returned `CustomerAccount` on the Magento customer.
-2. **Order:** after the order is placed or paid, call API 2 with `CustomerAccount`, `MagentoOrderNumber`, `StoreCode` and the lines. Add the courier, shipping address and payment when you have them. Save the returned `SalesId`.
+2. **Order:** after the order is placed or paid, call API 2 with `CustomerAccount`, `MagentoOrderNumber`, `StoreCode` and the lines. Pickup orders are sent when the customer has the products. After the next deployment, also send the channel, order type and store codes (section 5). Add the courier, shipping address and payment when you have them. Save the returned `SalesId`.
 3. **Order picked:** build an endpoint that accepts the D365 notification. Match it by `magentoOrderNumber`, save `packingSlipId`, create the shipment with the courier and return 2xx.
 4. **Courier result:** when the courier reports the final result, call API 4 with `MagentoOrderNumber`, `PackingSlipId` and `Status`, plus the reason when the order was not delivered.
 
@@ -254,9 +268,56 @@ Creates one sales order with its lines and, optionally, the customer's payment. 
 | CourierCode | No | Courier chosen in Magento. Must exist and be active in D365, otherwise the call returns `Error`. UAT demo codes: `ARAMEX`, `BOSTA`. |
 | ShippingAddress | No | Delivery address of this order; if not sent, the customer's default address is used |
 | Payment | No | Send it when the customer has already paid |
-| PostingOption | No | Do not send unless Etisal asks; `Invoice` invoices the order immediately and cannot be undone |
+| PostingOption | No | Depends on the order type, see below. Default is an open order; `Invoice` invoices the order immediately and cannot be undone |
 | RequestId, CorrelationId | No | Alternative duplicate key, and trace reference |
-| Site, Warehouse, SalesPoolId | No | Do not send; they come from `StoreCode` |
+| Site, Warehouse, SalesPoolId | No | Do not send; they come from the store codes or `StoreCode` |
+
+### Channel, order type and stores
+
+These fields tell D365 where the order was made, which store picks the stock and how the customer gets it. They arrive with the next UAT deployment: do not send them until Etisal confirms it, because D365 can reject unknown fields.
+
+| Field | Required | Description |
+| --- | --- | --- |
+| OrderChannel | Yes | `Online` for the website, `POS` for Magento POS |
+| OrderType | Yes | `HomeDelivery`, `PickupSameStore` or `PickupOtherStore` |
+| SourceStoreCode | Yes | Store that captured the order. Sets the financial dimensions; its stock does not change unless it is also the fulfillment store. |
+| FulfillmentStoreCode | Except for `PickupSameStore` | Store that picks the stock. Sets the warehouse. Must be another store than the source for `PickupOtherStore`. |
+| CreatedByUser | No | Magento or POS user who created the order, at most 100 characters |
+
+OrderChannel, OrderType and SourceStoreCode must be sent together. Both store codes come from the list agreed with Etisal. When these fields are sent, D365 does not use `StoreCode`.
+
+| Order type | When Magento sends the order | PostingOption | SerialNumbers |
+| --- | --- | --- | --- |
+| `HomeDelivery` | When the order is placed or paid | `Open` | Do not send |
+| `PickupSameStore` | When the customer has taken the products | `Invoice` | Required for items with serial numbers |
+| `PickupOtherStore` | When the customer has collected the products from the fulfillment store | `Invoice` | Required for items with serial numbers |
+
+Pickup orders are invoiced immediately, so they get no order picked notification and need no courier result. Their serial numbers must be in stock in the fulfillment store. Send `Payment` when the customer has paid.
+
+Home delivery picked by another store:
+
+```json
+"OrderChannel": "Online",
+"OrderType": "HomeDelivery",
+"SourceStoreCode": "E-Comm",
+"FulfillmentStoreCode": "{store code}",
+"CreatedByUser": "web.user",
+"PostingOption": "Open"
+```
+
+Pickup from another store, after the customer collected:
+
+```json
+"OrderChannel": "POS",
+"OrderType": "PickupOtherStore",
+"SourceStoreCode": "{store A}",
+"FulfillmentStoreCode": "{store B}",
+"CreatedByUser": "pos.user1",
+"PostingOption": "Invoice",
+"Lines": [
+  { "ItemId": "5301AMUX", "Quantity": 1, "SalesPrice": 150, "SerialNumbers": ["SN0001"] }
+]
+```
 
 ### Shipping address
 
@@ -281,7 +342,7 @@ Street and City are required only when `ShippingAddress` is sent. The customer's
 | Quantity | Yes | Greater than zero, in the item's sales unit |
 | SalesPrice | Yes | Unit price in EGP, **including 14% VAT** |
 | LineDiscount | No | Discount **per unit**, including VAT |
-| SerialNumbers | No | Do not send; D365 returns them in the order picked notification |
+| SerialNumbers | No | Only for pickup orders. For home delivery, D365 returns them in the order picked notification. |
 
 ### Payment
 
@@ -390,6 +451,8 @@ Common errors: unknown customer, item or `StoreCode`; unknown or inactive `Couri
 
 Orders currently ship complete on one packing slip, so expect one notification per order with `partial = false`. If an order ever ships in parts, each packing slip sends its own notification.
 
+Pickup orders sent with `PostingOption` = `Invoice` get no packing slip, so D365 sends no notification for them.
+
 ### Endpoint requirements
 
 - Accept `POST` with `Content-Type: application/json`.
@@ -453,6 +516,8 @@ POST {D365 URL}/api/services/ETISSalesOrderServices/ETISShipmentStatusService/up
 ```
 
 Call it once per packing slip, when the courier reports the **final** result. Do not send intermediate statuses such as out for delivery or a second attempt.
+
+Use it for home delivery only. Pickup orders are already invoiced when they are created.
 
 | Status sent | What D365 does |
 | --- | --- |
@@ -572,6 +637,9 @@ Never share an exported environment that contains secrets.
 | 2.5 Unknown customer | `Error` | Next deployment |
 | 2.6 Shipping address without city | `Error` | Next deployment |
 | 2.7 No token | HTTP 401 | Yes |
+| 2.8 Home delivery with channel and stores | Created, with the same values | Next deployment |
+| 2.9 POS pickup from another store | Created and invoiced | Next deployment |
+| 2.10 Order type missing | Error | Next deployment |
 | 3.1 Order picked | 2xx from your endpoint | When your endpoint is ready |
 | 3.2 Repeat 3.1 | 2xx, not processed twice | When your endpoint is ready |
 | 3.3 Order picked, partial shipment | 2xx | When your endpoint is ready |
@@ -580,7 +648,9 @@ Never share an exported environment that contains secrets.
 | 4.3 Not delivered | `Cancelled` | Next deployment |
 | 4.4 Not delivered without a reason | `Error` | Next deployment |
 
-Requests 1.1, 1.3, 2.1 and 2.3 create real UAT records, so do not run them in a loop.
+Requests 1.1, 1.3, 2.1, 2.3, 2.8 and 2.9 create real UAT records, so do not run them in a loop.
+
+Request 2.9 posts an invoice, which cannot be undone. Fill `pickup_store_code` and `serial_number_1` with values from Etisal first.
 
 Folder 4 needs two orders whose packing slips Etisal has posted, because 4.1 and 4.3 cannot be undone. Fill these environment variables first:
 
@@ -601,6 +671,7 @@ Send 4.4 before 4.3, while the second order is still open.
 - [ ] List of non-delivery reasons the courier reports
 - [ ] Confirmation that Magento SKUs equal the D365 item numbers, or a mapping list
 - [ ] Confirmation that prices are sent per unit and include 14% VAT
+- [ ] List of the Magento and POS stores, to agree a store code for each
 
 Etisal provides the UAT credentials, the store codes, the posted packing slips for testing, and the production URL and credentials before go-live.
 
