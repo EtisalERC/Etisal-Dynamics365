@@ -1292,6 +1292,36 @@
       <Name>ETISSalesPriceLogViewer</Name>
       <Link>Security Roles\ETISSalesPriceLogViewer</Link>
     </Content>
+    <Content Include="AxClass\ETISStockValueCalc">
+      <SubType>Content</SubType>
+      <Name>ETISStockValueCalc</Name>
+      <Link>Classes\ETISStockValueCalc</Link>
+    </Content>
+    <Content Include="AxTable\ETISStockValueTmp">
+      <SubType>Content</SubType>
+      <Name>ETISStockValueTmp</Name>
+      <Link>Tables\ETISStockValueTmp</Link>
+    </Content>
+    <Content Include="AxForm\ETISStockValue">
+      <SubType>Content</SubType>
+      <Name>ETISStockValue</Name>
+      <Link>Forms\ETISStockValue</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISStockValue">
+      <SubType>Content</SubType>
+      <Name>ETISStockValue</Name>
+      <Link>Display Menu Items\ETISStockValue</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISStockValueView">
+      <SubType>Content</SubType>
+      <Name>ETISStockValueView</Name>
+      <Link>Security Privileges\ETISStockValueView</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISInventReportsView">
+      <SubType>Content</SubType>
+      <Name>ETISInventReportsView</Name>
+      <Link>Security Duties\ETISInventReportsView</Link>
+    </Content>
 </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />
   <Import Project="$(BuildTasksDirectory)\Microsoft.Dynamics.Framework.Tools.BuildTasks.17.0.targets" />

@@ -6,6 +6,9 @@
 	<DirectAccessPermissions />
 	<Duties>
 		<AxSecurityDutyReference>
+			<Name>ETISInventReportsView</Name>
+		</AxSecurityDutyReference>
+		<AxSecurityDutyReference>
 			<Name>ETISSalesReportsView</Name>
 		</AxSecurityDutyReference>
 	</Duties>

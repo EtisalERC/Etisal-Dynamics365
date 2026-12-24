@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStockValueTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the stock value report against the on-hand inventory of the company. Changes no data.
+/// </summary>
+[SysTestTarget(classStr(ETISStockValueCalc), UtilElementType::Class),
+ SysTestCaseDataDependency('erc')]
+public class ETISStockValueTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>testTotalsMatchOnHand</Name>
+				<Source><![CDATA[
+    public void testTotalsMatchOnHand()
+    {
+        ETISStockValueTmp result = ETISStockValueCalc::construct().run();
+        ETISStockValueTmp total;
+        InventSum         inventSum;
+
+        total.linkPhysicalTableInstance(result);
+        select sum(AvailableUnits), sum(FinancialCost), count(RecId) from total;
+        select sum(PhysicalInvent), sum(PostedValue) from inventSum
+            where inventSum.Closed == NoYes::No;
+
+        info(strFmt('%1 rows, %2 units, cost %3', total.RecId, total.AvailableUnits, total.FinancialCost));
+        this.assertTrue(total.RecId > 0, 'The report is empty');
+        this.assertEquals(inventSum.PhysicalInvent, total.AvailableUnits, 'Units');
+        this.assertEquals(inventSum.PostedValue, total.FinancialCost, 'Cost');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testRows</Name>
+				<Source><![CDATA[
+    public void testRows()
+    {
+        ETISStockValueTmp result = ETISStockValueCalc::construct().run();
+        Set               keys = new Set(Types::Container);
+        int               mismatches;
+
+        while select result
+        {
+            container key = [result.ItemId, result.InventLocationId];
+            this.assertFalse(keys.in(key), strFmt('%1 is reported twice in %2', result.ItemId, result.InventLocationId));
+            keys.add(key);
+            this.assertTrue(result.ItemName != '' && result.Category != '' && result.Brand != '' && result.InventLocationId != '',
+                strFmt('%1 misses product details', result.ItemId));
+
+            if (abs(result.UnitCost * result.AvailableUnits - result.FinancialCost) > 0.05)
+            {
+                mismatches++;
+                info(strFmt('%1 %2: units %3, cost %4, unit cost %5', result.ItemId, result.InventLocationId,
+                    result.AvailableUnits, result.FinancialCost, result.UnitCost));
+            }
+            if (keys.elements() <= 3 || result.ItemId == '1GF019CPA2A04')
+            {
+                info(strFmt('%1 | %2 | %3 | %4 | %5 | %6', result.ItemId, result.ItemName, result.Category, result.SubCategory,
+                    result.Brand, result.AvailableUnits) + strFmt(' | %1 | %2 | %3', result.FinancialCost, result.UnitCost, result.InventLocationId));
+            }
+        }
+        info(strFmt('%1 rows where units x unit cost differs from the cost', mismatches));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testFormOpens</Name>
+				<Source><![CDATA[
+    public void testFormOpens()
+    {
+        FormRun formRun = classFactory.formRunClass(new Args(formStr(ETISStockValue)));
+        formRun.init();
+        formRun.run();
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

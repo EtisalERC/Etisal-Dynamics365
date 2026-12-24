@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStockValueCalc</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Collects the stock value report: the current stock of every item in every warehouse, with its cost.
+/// </summary>
+/// <remarks>
+/// Units are the physical on-hand inventory, including reserved units, because their cost is still in stock.
+/// The unit cost divides the financial cost by the financially posted quantity, not by the units on hand: the two
+/// quantities differ while a packing slip or product receipt is not invoiced yet.
+/// </remarks>
+public final class ETISStockValueCalc
+{
+    // Levels of the sales category hierarchy; level 1 is its root.
+    private const int CategoryLevel = 2;
+    private const int SubCategoryLevel = 3;
+
+    ETISStockValueTmp result;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISStockValueCalc construct()
+    {
+        return new ETISStockValueCalc();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fills the results table for the current company, one row per item and warehouse.
+    /// </summary>
+    /// <returns>The filled temporary table.</returns>
+    public ETISStockValueTmp run()
+    {
+        InventSum inventSum;
+        ItemId    detailsItemId;
+        container details;
+
+        while select sum(PhysicalInvent), sum(PostedQty), sum(PostedValue) from inventSum
+            group by ItemId, InventLocationId
+            where inventSum.Closed == NoYes::No
+        {
+            // A row without units stays when it still has cost, so that the total cost is complete.
+            if (!inventSum.PhysicalInvent && !inventSum.PostedValue)
+            {
+                continue;
+            }
+
+            if (inventSum.ItemId != detailsItemId)
+            {
+                detailsItemId = inventSum.ItemId;
+                details = ETISStockValueCalc::itemDetails(detailsItemId);
+            }
+
+            result.clear();
+            result.ItemId            = inventSum.ItemId;
+            [result.ItemName, result.Category, result.SubCategory, result.Brand] = details;
+            result.AvailableUnits    = inventSum.PhysicalInvent;
+            result.FinancialCost     = inventSum.PostedValue;
+            result.UnitCost          = inventSum.PostedQty ? inventSum.PostedValue / inventSum.PostedQty : 0;
+            result.InventLocationId  = inventSum.InventLocationId;
+            result.insert();
+        }
+
+        return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>itemDetails</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Product name, category, sub category and brand of an item.
+    /// The categories are levels 2 and 3 of the sales category hierarchy, for example Mobile And Telecom and
+    /// Smartphones. An item without a product category shows its Category financial dimension instead.
+    /// </summary>
+    private static container itemDetails(ItemId _itemId)
+    {
+        InventTable             inventTable = InventTable::find(_itemId);
+        EcoResProductCategory   productCategory = EcoResProductCategory::findByProductIdCategoryHierarchyRole(
+            inventTable.Product, EcoResCategoryNamedHierarchyRole::Sales);
+        EcoResCategory          category = EcoResCategory::find(productCategory.Category);
+        str                     categoryName, subCategoryName;
+
+        while (category.RecId && category.Level >= CategoryLevel)
+        {
+            if (category.Level == SubCategoryLevel)
+            {
+                subCategoryName = category.Name;
+            }
+            else if (category.Level == CategoryLevel)
+            {
+                categoryName = category.Name;
+            }
+            category = EcoResCategory::find(category.ParentCategory);
+        }
+
+        if (!categoryName)
+        {
+            categoryName = ETISStockValueCalc::dimensionValue(inventTable.DefaultDimension, 'Category');
+        }
+
+        return [
+            inventTable.defaultProductName(),
+            categoryName,
+            subCategoryName,
+            ETISStockValueCalc::dimensionValue(inventTable.DefaultDimension, 'Brand')];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dimensionValue</Name>
+				<Source><![CDATA[
+    private static str dimensionValue(DimensionDefault _defaultDimension, Name _dimensionName)
+    {
+        DimensionAttributeValueSetItemView  itemView;
+        RefRecId                            attributeRecId = DimensionAttribute::findByName(_dimensionName).RecId;
+
+        select firstonly DisplayValue from itemView
+            where itemView.DimensionAttributeValueSet == _defaultDimension
+               && itemView.DimensionAttribute == attributeRecId;
+
+        return itemView.DisplayValue;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
