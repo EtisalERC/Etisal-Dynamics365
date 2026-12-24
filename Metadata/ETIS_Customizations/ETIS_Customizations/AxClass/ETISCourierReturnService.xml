@@ -1,0 +1,506 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCourierReturnService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Handles orders the courier could not deliver, in two steps.
+/// </summary>
+/// <remarks>
+/// register: called when the courier result is NotDelivered. The packing slip stays posted, so the stock stays out.
+/// confirm: called by the storekeeper on form ETISCourierReturn. Cancels the packing slip, which returns the stock,
+/// cancels the quantities on the order and carries out the action chosen for damaged items, in one transaction.
+/// </remarks>
+public class ETISCourierReturnService
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>checkCancellable</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Throws when a packing slip can no longer be taken back by cancelling it.
+    /// </summary>
+    public static void checkCancellable(SalesTable _salesTable, CustPackingSlipJour _packingSlip)
+    {
+        if (_packingSlip.isInvoiceMatched() || (!_packingSlip.isCanceled() && _packingSlip.isFullyInvoiced()))
+        {
+            throw error(strFmt("Packing slip %1 of order %2 is already invoiced, so it cannot be set to NotDelivered. Use a return order in Dynamics 365.", _packingSlip.PackingSlipId, _salesTable.SalesId));
+        }
+
+        // Cancelled by hand: fine when the order is cancelled too.
+        if (_packingSlip.isCanceled() && _salesTable.SalesStatus != SalesStatus::Canceled)
+        {
+            throw error(strFmt("Packing slip %1 was already cancelled in Dynamics 365, but order %2 is still open. Cancel the order in Dynamics 365.", _packingSlip.PackingSlipId, _salesTable.SalesId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>register</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Puts an undelivered packing slip on the list of returns the storekeeper has to confirm.
+    /// </summary>
+    /// <returns>The return; empty when the packing slip and the order were already cancelled by hand, so nothing is left to confirm.</returns>
+    public static ETISCourierReturn register(SalesTable _salesTable, CustPackingSlipJour _packingSlip,
+        ETISNonDeliveryReasonCode _reasonCode, ETISNonDeliveryReasonText _reasonText, utcdatetime _reportedDateTime)
+    {
+        ETISCourierReturn       courierReturn;
+        ETISCourierReturnLine   line;
+        InventTrans             inventTrans;
+        InventTransOrigin       inventTransOrigin;
+
+        ETISCourierReturnService::checkCancellable(_salesTable, _packingSlip);
+
+        if (_packingSlip.isCanceled())
+        {
+            return courierReturn;
+        }
+
+        ttsbegin;
+
+        courierReturn.SalesId             = _salesTable.SalesId;
+        courierReturn.MagentoOrderNumber  = _salesTable.ETISMagentoOrderNumber;
+        courierReturn.PackingSlipId       = _packingSlip.PackingSlipId;
+        courierReturn.CustPackingSlipJour = _packingSlip.RecId;
+        courierReturn.CustomerName        = _salesTable.SalesName;
+        courierReturn.CourierCode         = _salesTable.ETISCourierCode;
+        courierReturn.InventLocationId    = _salesTable.InventLocationId;
+        courierReturn.ReasonCode          = _reasonCode;
+        courierReturn.ReasonText          = _reasonText;
+        courierReturn.ReportedDateTime    = _reportedDateTime;
+        courierReturn.Status              = ETISCourierReturnStatus::WaitingForReturn;
+        courierReturn.insert();
+
+        // What left the stock with this packing slip: one transaction per serial number.
+        while select inventTrans
+            where inventTrans.PackingSlipId       == _packingSlip.PackingSlipId
+               && inventTrans.DatePhysical        == _packingSlip.DeliveryDate
+               && inventTrans.PackingSlipReturned == NoYes::No
+               && inventTrans.StatusIssue         == StatusIssue::Deducted
+            join InventTransId from inventTransOrigin
+                where inventTransOrigin.RecId             == inventTrans.InventTransOrigin
+                   && inventTransOrigin.ReferenceCategory == InventTransType::Sales
+                   && inventTransOrigin.ReferenceId       == _salesTable.SalesId
+        {
+            line.clear();
+            line.initValue();
+            line.CourierReturn    = courierReturn.RecId;
+            line.InventTransId    = inventTransOrigin.InventTransId;
+            line.ItemId           = inventTrans.ItemId;
+            line.InventDimId      = inventTrans.InventDimId;
+            line.ExpectedSerialId = InventDim::find(inventTrans.InventDimId).InventSerialId;
+            line.Qty              = -inventTrans.Qty;
+            line.LineNum          = ETISCourierReturnService::nextLineNum(courierReturn.RecId);
+            line.insert();
+        }
+
+        // The "order picked" notification must not go out any more when it was still waiting.
+        ETISMagentoOutboundQueue queue = ETISMagentoOutboundQueue::findBySalesId(_salesTable.SalesId, _packingSlip.PackingSlipId, ETISMagentoOutboundEvent::OrderPicked);
+
+        if (queue.canCancel())
+        {
+            ETISMagentoOutboundQueue::cancel(queue.RecId);
+        }
+
+        ttscommit;
+
+        return courierReturn;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>nextLineNum</Name>
+				<Source><![CDATA[
+    private static LineNum nextLineNum(RefRecId _courierReturn)
+    {
+        ETISCourierReturnLine line;
+
+        select maxof(LineNum) from line
+            where line.CourierReturn == _courierReturn;
+
+        return line.LineNum + 1;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>confirm</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The storekeeper confirms that the store has the products of a courier return back.
+    /// </summary>
+    /// <param name = "_courierReturn">Record ID of the return.</param>
+    /// <returns>The return after the confirmation.</returns>
+    public static ETISCourierReturn confirm(RefRecId _courierReturn)
+    {
+        ETISCourierReturn       courierReturn = ETISCourierReturn::find(_courierReturn);
+        ETISCourierReturnLine   line;
+        SalesTable              salesTable;
+        boolean                 ready = true;
+
+        ttsbegin;
+
+        // The order is locked first, like in the courier result API.
+        select pessimisticlock firstonly salesTable
+            where salesTable.SalesId == courierReturn.SalesId;
+
+        select pessimisticlock firstonly courierReturn
+            where courierReturn.RecId == _courierReturn;
+
+        if (courierReturn.Status != ETISCourierReturnStatus::WaitingForReturn)
+        {
+            throw error(strFmt("The return of order %1 is not waiting any more. Refresh the list.", courierReturn.SalesId));
+        }
+
+        CustPackingSlipJour packingSlip = CustPackingSlipJour::findRecId(courierReturn.CustPackingSlipJour);
+
+        if (!packingSlip.RecId || !salesTable.RecId)
+        {
+            throw error(strFmt("Order %1 or its packing slip %2 no longer exists.", courierReturn.SalesId, courierReturn.PackingSlipId));
+        }
+
+        if (!packingSlip.isCanceled() && packingSlip.isFullyInvoiced())
+        {
+            // Delivered after all and invoiced by hand: the stock stays out, only the return is closed.
+            courierReturn.Status = ETISCourierReturnStatus::ClosedWithoutReturn;
+            warning(strFmt("Order %1 is already invoiced, so its return is closed and no stock comes back. If the store has the product, use a return order.", courierReturn.SalesId));
+        }
+        else
+        {
+            while select line
+                where line.CourierReturn == courierReturn.RecId
+            {
+                ready = line.checkReady() && ready;
+            }
+
+            if (!ready)
+            {
+                throw error("The return is not confirmed. Correct the items first.");
+            }
+
+            new ETISCourierReturnService().cancelShipment(salesTable, packingSlip);
+
+            while select forupdate line
+                where line.CourierReturn == courierReturn.RecId
+                   && line.Condition     == ETISCourierReturnCondition::Damaged
+            {
+                switch (line.Action)
+                {
+                    case ETISCourierReturnAction::BlockFromSale:
+                        ETISCourierReturnService::blockFromSale(line, courierReturn.SalesId);
+                        break;
+
+                    case ETISCourierReturnAction::MoveToWarehouse:
+                        line.TransferJournalId = ETISCourierReturnService::moveStock(line.ItemId, line.InventDimId, line.MoveToInventLocationId, line.DamagedQty,
+                            strFmt("Damaged courier return %1", courierReturn.SalesId));
+                        line.update();
+                        break;
+                }
+            }
+
+            courierReturn.Status = ETISCourierReturnStatus::Confirmed;
+        }
+
+        courierReturn.ConfirmedBy       = curUserId();
+        courierReturn.ConfirmedDateTime = DateTimeUtil::utcNow();
+        courierReturn.update();
+
+        ETISCourierReturnService::updateOrderStatus(courierReturn.SalesId, courierReturn.Status);
+
+        ttscommit;
+
+        return courierReturn;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>updateOrderStatus</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Shows the return status on the order; an order with another return still waiting stays Waiting for return.
+    /// </summary>
+    public static void updateOrderStatus(SalesId _salesId, ETISCourierReturnStatus _status)
+    {
+        ETISCourierReturn waiting;
+
+        ttsbegin;
+
+        select firstonly RecId from waiting
+            where waiting.SalesId == _salesId
+               && waiting.Status  == ETISCourierReturnStatus::WaitingForReturn;
+
+        SalesTable salesTable = SalesTable::find(_salesId, true);
+        salesTable.ETISCourierReturnStatus = waiting.RecId ? ETISCourierReturnStatus::WaitingForReturn : _status;
+        salesTable.update();
+
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>blockFromSale</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Blocks the damaged quantity with the standard inventory blocking, so that it cannot be sold.
+    /// It is released in Inventory management > Periodic tasks > Inventory blocking, by deleting the blocking.
+    /// </summary>
+    private static void blockFromSale(ETISCourierReturnLine _line, SalesId _salesId)
+    {
+        InventBlocking blocking;
+
+        ttsbegin;
+
+        blocking.initValue();
+        blocking.ItemId              = _line.ItemId;
+        blocking.InventDimId         = _line.InventDimId;
+        blocking.Qty                 = _line.DamagedQty;
+        blocking.ExpectReceipt       = NoYes::No;
+        blocking.ExpectedReceiptDate = dateNull();
+        blocking.Description         = strFmt("Damaged courier return %1. %2", _salesId, _line.Note);
+        blocking.insert();
+
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>moveStock</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Moves stock to another warehouse with a posted transfer journal, dated today.
+    /// </summary>
+    /// <returns>The transfer journal.</returns>
+    public static InventJournalId moveStock(ItemId _itemId, InventDimId _fromInventDimId, InventLocationId _toInventLocationId, InventQty _qty, str _description)
+    {
+        InventJournalTable  journalTable;
+        InventJournalTrans  journalTrans;
+        InventJournalName   journalName = InventJournalName::find(InventJournalName::standardJournalName(InventJournalType::Transfer));
+        InventLocation      toLocation  = InventLocation::find(_toInventLocationId);
+        InventDim           toDim       = InventDim::find(_fromInventDimId);
+
+        if (!journalName.RecId)
+        {
+            select firstonly journalName
+                order by JournalNameId
+                where journalName.JournalType == InventJournalType::Transfer;
+        }
+
+        if (!journalName.RecId)
+        {
+            throw error("There is no inventory journal name of type Transfer. Set it up in Inventory management > Setup > Journal names.");
+        }
+
+        toDim.InventSiteId     = toLocation.InventSiteId;
+        toDim.InventLocationId = toLocation.InventLocationId;
+
+        if (toDim.wmsLocationId)
+        {
+            if (!toLocation.WMSLocationIdDefaultReceipt)
+            {
+                throw error(strFmt("Warehouse %1 has no default receipt location. Choose another warehouse, or set the location on the warehouse.", toLocation.InventLocationId));
+            }
+
+            toDim.wmsLocationId = toLocation.WMSLocationIdDefaultReceipt;
+        }
+
+        ttsbegin;
+
+        JournalTableData journalTableData = JournalTableData::newTable(journalTable);
+
+        journalTable.clear();
+        journalTable.JournalId = journalTableData.nextJournalId();
+        journalTable.initFromInventJournalName(journalName);
+        journalTable.Description = _description;
+        journalTable.insert();
+
+        JournalTransData journalTransData = journalTableData.journalStatic().newJournalTransData(journalTrans, journalTableData);
+
+        journalTrans.clear();
+        journalTransData.initFromJournalTable();
+        journalTrans.TransDate = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+        journalTrans.initFromInventTable(InventTable::find(_itemId), false, false);
+        journalTrans.InventDimId   = _fromInventDimId;
+        journalTrans.ToInventDimId = InventDim::findOrCreate(toDim).InventDimId;
+        journalTrans.Qty           = -_qty;
+        journalTransData.create();
+
+        InventJournalCheckPost::newPostJournal(InventJournalTable::find(journalTable.JournalId)).run();
+
+        if (!InventJournalTable::find(journalTable.JournalId).Posted)
+        {
+            throw error(strFmt("Transfer journal %1 could not be posted.", journalTable.JournalId));
+        }
+
+        ttscommit;
+
+        return journalTable.JournalId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cancelShipment</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Cancels the packing slip, which returns the stock, and then the same quantities on the order.
+    /// </summary>
+    /// <remarks>
+    /// An order shipped with one packing slip ends as Canceled. Other packing slips and quantities not shipped yet are left alone.
+    /// </remarks>
+    private void cancelShipment(SalesTable _salesTable, CustPackingSlipJour _packingSlip)
+    {
+        CustPackingSlipTrans    packingSlipTrans;
+        SalesLine               salesLine;
+        Map                     quantities = new Map(Types::String, Types::Container);
+        boolean                 nothingElseOpen;
+
+        ETISCourierReturnService::checkCancellable(_salesTable, _packingSlip);
+
+        if (_packingSlip.isCanceled())
+        {
+            return;
+        }
+
+        while select packingSlipTrans
+            where packingSlipTrans.SalesId       == _packingSlip.SalesId
+               && packingSlipTrans.PackingSlipId == _packingSlip.PackingSlipId
+               && packingSlipTrans.DeliveryDate  == _packingSlip.DeliveryDate
+        {
+            SalesQty    salesQty;
+            InventQty   inventQty;
+
+            if (quantities.exists(packingSlipTrans.InventTransId))
+            {
+                [salesQty, inventQty] = quantities.lookup(packingSlipTrans.InventTransId);
+            }
+
+            quantities.insert(packingSlipTrans.InventTransId, [salesQty + packingSlipTrans.Qty, inventQty + packingSlipTrans.InventQty]);
+        }
+
+        select firstonly RecId from salesLine
+            where salesLine.SalesId             == _salesTable.SalesId
+               && salesLine.RemainSalesPhysical != 0;
+        nothingElseOpen = !salesLine.RecId;
+
+        this.cancelPackingSlip(_packingSlip);
+
+        MapEnumerator enumerator = quantities.getEnumerator();
+
+        while (enumerator.moveNext())
+        {
+            this.releasePicked(SalesLine::findInventTransId(enumerator.currentKey()));
+        }
+
+        if (nothingElseOpen)
+        {
+            if (!SalesUpdateRemain::construct().cancelOpenOrderLinesDeliveryRemainder(SalesTable::find(_salesTable.SalesId, true)))
+            {
+                throw error(strFmt("Order %1 could not be cancelled.", _salesTable.SalesId));
+            }
+        }
+        else
+        {
+            enumerator.reset();
+
+            while (enumerator.moveNext())
+            {
+                SalesQty    salesQty;
+                InventQty   inventQty;
+                [salesQty, inventQty] = enumerator.currentValue();
+
+                salesLine = SalesLine::findInventTransId(enumerator.currentKey(), true);
+
+                if (!SalesUpdateRemain::construct().updateDeliverRemainder(
+                    salesLine,
+                    salesLine.RemainSalesPhysical - salesQty,
+                    salesLine.RemainInventPhysical - inventQty))
+                {
+                    throw error(strFmt("Line %1 of order %2 could not be cancelled.", salesLine.LineNum, _salesTable.SalesId));
+                }
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cancelPackingSlip</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Runs the standard "Cancel" of the packing slip journal, dated today.
+    /// </summary>
+    private void cancelPackingSlip(CustPackingSlipJour _packingSlip)
+    {
+        SalesFormLetter_PackingSlip salesFormLetter = SalesFormLetter::construct(DocumentStatus::PackingSlip);
+
+        salesFormLetter.parmCallerTable(_packingSlip);
+        salesFormLetter.parmVersioningUpdateType(VersioningUpdateType::Cancel);
+        salesFormLetter.allowEmptyTable(false);
+        salesFormLetter.update(
+            _packingSlip,
+            DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone()),
+            SalesUpdate::All,
+            AccountOrder::None,
+            NoYes::No,      // proforma
+            NoYes::No);     // print
+
+        if (!CustPackingSlipJour::findRecId(_packingSlip.RecId).isCanceled())
+        {
+            throw error(strFmt("Packing slip %1 could not be cancelled.", _packingSlip.PackingSlipId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>releasePicked</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Takes back the picking of an order line, such as the serial numbers picked by the sales order API:
+    /// a picked quantity cannot be cancelled.
+    /// </summary>
+    private void releasePicked(SalesLine _salesLine)
+    {
+        InventTrans         inventTrans;
+        InventTransOrigin   inventTransOrigin;
+        InventDimParm       activeParm;
+        List                picked = new List(Types::Container);
+
+        while select InventDimId, Qty from inventTrans
+            where inventTrans.StatusIssue   == StatusIssue::Picked
+               && inventTrans.StatusReceipt == StatusReceipt::None
+            exists join inventTransOrigin
+                where inventTransOrigin.RecId         == inventTrans.InventTransOrigin
+                   && inventTransOrigin.InventTransId == _salesLine.InventTransId
+        {
+            picked.addEnd([inventTrans.InventDimId, inventTrans.Qty]);
+        }
+
+        InventDimGroupSetup::newItemId(_salesLine.ItemId).inventDimParmActive(activeParm);
+
+        ListEnumerator enumerator = picked.getEnumerator();
+
+        while (enumerator.moveNext())
+        {
+            InventDimId inventDimId;
+            InventQty   qty;
+            [inventDimId, qty] = enumerator.current();
+
+            InventDim inventDim = InventDim::find(inventDimId);
+            InventUpd_Picked::newParameters(InventMovement::construct(_salesLine), inventDim, activeParm, inventDim, activeParm, -qty).updateNow();
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

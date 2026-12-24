@@ -84,6 +84,23 @@
 			<PreviousSibling>SalesTable_ETISNonDeliveryReasonCode</PreviousSibling>
 		</AxFormExtensionControl>
 		<AxFormExtensionControl xmlns="">
+			<Name>ETISCourierReturnStatusExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormComboBoxControl">
+				<Name>SalesTable_ETISCourierReturnStatus</Name>
+				<AllowEdit>No</AllowEdit>
+				<Type>ComboBox</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<DataField>ETISCourierReturnStatus</DataField>
+				<DataSource>SalesTable</DataSource>
+				<Items />
+			</FormControl>
+			<Parent>Grid</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>SalesTable_ETISNonDeliveryReasonText</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
 			<Name>ETISOrderChannelExt</Name>
 			<FormControl xmlns=""
 				i:type="AxFormComboBoxControl">
@@ -98,7 +115,7 @@
 			</FormControl>
 			<Parent>Grid</Parent>
 			<PositionType>AfterItem</PositionType>
-			<PreviousSibling>SalesTable_ETISNonDeliveryReasonText</PreviousSibling>
+			<PreviousSibling>SalesTable_ETISCourierReturnStatus</PreviousSibling>
 		</AxFormExtensionControl>
 		<AxFormExtensionControl xmlns="">
 			<Name>ETISOrderTypeExt</Name>

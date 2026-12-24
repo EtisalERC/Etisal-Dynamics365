@@ -1,0 +1,769 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>ETISCourierReturn</Name>
+	<SourceCode>
+		<Methods xmlns="">
+			<Method>
+				<Name>classDeclaration</Name>
+				<Source><![CDATA[
+/// <summary>
+/// Orders the courier could not deliver. The storekeeper checks each item and confirms that the store has it back.
+/// </summary>
+[Form]
+public class ETISCourierReturn extends FormRun
+{
+}
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setLineAccess</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Opens only the fields that make sense for the condition and action of the current item.
+    /// </summary>
+    public void setLineAccess()
+    {
+        boolean waiting = ETISCourierReturn.Status == ETISCourierReturnStatus::WaitingForReturn;
+        boolean damaged = waiting && ETISCourierReturnLine.Condition == ETISCourierReturnCondition::Damaged;
+
+        ETISCourierReturnLine_ds.object(fieldNum(ETISCourierReturnLine, ReceivedSerialId)).allowEdit(waiting && ETISCourierReturnLine.ExpectedSerialId != '');
+        ETISCourierReturnLine_ds.object(fieldNum(ETISCourierReturnLine, Condition)).allowEdit(waiting);
+        ETISCourierReturnLine_ds.object(fieldNum(ETISCourierReturnLine, Note)).allowEdit(waiting);
+        ETISCourierReturnLine_ds.object(fieldNum(ETISCourierReturnLine, DamagedQty)).allowEdit(damaged && ETISCourierReturnLine.Qty > 1);
+        ETISCourierReturnLine_ds.object(fieldNum(ETISCourierReturnLine, Action)).allowEdit(damaged);
+        ETISCourierReturnLine_ds.object(fieldNum(ETISCourierReturnLine, MoveToInventLocationId)).allowEdit(damaged && ETISCourierReturnLine.Action == ETISCourierReturnAction::MoveToWarehouse);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+		<DataSources xmlns="">
+			<DataSource>
+				<Name>ETISCourierReturn</Name>
+				<Methods>
+					<Method>
+						<Name>init</Name>
+						<Source><![CDATA[
+        public void init()
+        {
+            super();
+
+            // The longest waiting returns first.
+            QueryBuildDataSource qbds = this.query().dataSourceTable(tableNum(ETISCourierReturn));
+            qbds.clearSortIndex();
+            qbds.addSortField(fieldNum(ETISCourierReturn, ReportedDateTime), SortOrder::Ascending);
+
+            // The menu item "Courier returns to confirm" passes the status; "Courier returns" shows all.
+            if (element.args().parmEnumType() == enumNum(ETISCourierReturnStatus) && element.args().parmEnum())
+            {
+                QueryBuildRange statusRange = qbds.addRange(fieldNum(ETISCourierReturn, Status));
+                statusRange.value(queryValue(element.args().parmEnum()));
+                statusRange.status(RangeStatus::Locked);
+                element.design().caption("@ETISCourierReturn:ToConfirm");
+            }
+        }
+
+]]></Source>
+					</Method>
+					<Method>
+						<Name>active</Name>
+						<Source><![CDATA[
+        public int active()
+        {
+            int ret = super();
+            boolean waiting = ETISCourierReturn.RecId && ETISCourierReturn.Status == ETISCourierReturnStatus::WaitingForReturn;
+
+            ConfirmButton.enabled(waiting);
+            ETISCourierReturn_ds.object(fieldNum(ETISCourierReturn, Note)).allowEdit(waiting);
+
+            return ret;
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+				<Fields />
+			</DataSource>
+			<DataSource>
+				<Name>ETISCourierReturnLine</Name>
+				<Methods>
+					<Method>
+						<Name>active</Name>
+						<Source><![CDATA[
+        public int active()
+        {
+            int ret = super();
+
+            element.setLineAccess();
+
+            return ret;
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+				<Fields>
+					<Field>
+						<DataField>Condition</DataField>
+						<Methods>
+							<Method>
+								<Name>modified</Name>
+								<Source><![CDATA[
+            public void modified()
+            {
+                super();
+
+                element.setLineAccess();
+                ETISCourierReturnLine_ds.refresh();
+            }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+					<Field>
+						<DataField>Action</DataField>
+						<Methods>
+							<Method>
+								<Name>modified</Name>
+								<Source><![CDATA[
+            public void modified()
+            {
+                super();
+
+                element.setLineAccess();
+                ETISCourierReturnLine_ds.refresh();
+            }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+				</Fields>
+			</DataSource>
+		</DataSources>
+		<DataControls xmlns="">
+			<Control>
+				<Name>ConfirmButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            if (ETISCourierReturnLine.RecId)
+            {
+                ETISCourierReturnLine_ds.write();
+            }
+
+            if (Box::yesNo("@ETISCourierReturn:ConfirmQuestion", DialogButton::No) == DialogButton::Yes)
+            {
+                ETISCourierReturn confirmed = ETISCourierReturnService::confirm(ETISCourierReturn.RecId);
+
+                if (confirmed.Status == ETISCourierReturnStatus::Confirmed)
+                {
+                    info(strFmt("Return of order %1 is confirmed: the stock is back.", confirmed.SalesId));
+                }
+
+                ETISCourierReturn_ds.research(true);
+            }
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+		</DataControls>
+		<Members xmlns="" />
+	</SourceCode>
+	<DataSources>
+		<AxFormDataSource xmlns="">
+			<Name>ETISCourierReturn</Name>
+			<Table>ETISCourierReturn</Table>
+			<Fields>
+				<AxFormDataSourceField>
+					<DataField>SalesId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>MagentoOrderNumber</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>PackingSlipId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CustPackingSlipJour</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CustomerName</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CourierCode</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InventLocationId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ReasonCode</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ReasonText</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ReportedDateTime</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Status</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ConfirmedBy</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ConfirmedDateTime</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Note</DataField>
+				</AxFormDataSourceField>
+			</Fields>
+			<ReferencedDataSources />
+			<AllowCreate>No</AllowCreate>
+			<AllowDelete>No</AllowDelete>
+			<InsertIfEmpty>No</InsertIfEmpty>
+			<DataSourceLinks />
+			<DerivedDataSources />
+		</AxFormDataSource>
+		<AxFormDataSource xmlns="">
+			<Name>ETISCourierReturnLine</Name>
+			<Table>ETISCourierReturnLine</Table>
+			<Fields>
+				<AxFormDataSourceField>
+					<DataField>CourierReturn</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>LineNum</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InventTransId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ItemId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InventDimId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ExpectedSerialId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Qty</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ReceivedSerialId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Condition</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>DamagedQty</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Action</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>MoveToInventLocationId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>TransferJournalId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Note</DataField>
+				</AxFormDataSourceField>
+			</Fields>
+			<ReferencedDataSources />
+			<JoinSource>ETISCourierReturn</JoinSource>
+			<AllowCreate>No</AllowCreate>
+			<AllowDelete>No</AllowDelete>
+			<InsertIfEmpty>No</InsertIfEmpty>
+			<DataSourceLinks />
+			<DerivedDataSources />
+		</AxFormDataSource>
+	</DataSources>
+	<Design>
+		<Caption xmlns="">@ETISCourierReturn:Returns</Caption>
+		<DataSource xmlns="">ETISCourierReturn</DataSource>
+		<Pattern xmlns="">SimpleListDetails-Grid</Pattern>
+		<PatternVersion xmlns="">1.4</PatternVersion>
+		<Style xmlns="">SimpleListDetails</Style>
+		<TitleDataSource xmlns="">ETISCourierReturn</TitleDataSource>
+		<Controls xmlns="">
+			<AxFormControl xmlns=""
+				i:type="AxFormActionPaneControl">
+				<Name>ActionPaneMain</Name>
+				<Type>ActionPane</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormActionPaneTabControl">
+						<Name>ActionPaneTabMain</Name>
+						<Type>ActionPaneTab</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormButtonGroupControl">
+								<Name>ButtonGroupConfirm</Name>
+								<Type>ButtonGroup</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<Controls>
+									<AxFormControl xmlns=""
+										i:type="AxFormButtonControl">
+										<Name>ConfirmButton</Name>
+										<AutoDeclaration>Yes</AutoDeclaration>
+										<HelpText>@ETISCourierReturn:ConfirmHelp</HelpText>
+										<Type>Button</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<Text>@ETISCourierReturn:Confirm</Text>
+									</AxFormControl>
+								</Controls>
+								<Caption>@ETISCourierReturn:Return</Caption>
+								<DataSource>ETISCourierReturn</DataSource>
+							</AxFormControl>
+						</Controls>
+						<Caption>@ETISCourierReturn:Returns</Caption>
+					</AxFormControl>
+				</Controls>
+				<DataSource>ETISCourierReturn</DataSource>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>GridContainer</Name>
+				<HeightMode>SizeToAvailable</HeightMode>
+				<Type>Group</Type>
+				<Width>300</Width>
+				<WidthMode>Manual</WidthMode>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl>
+						<Name>QuickFilterControl</Name>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension>
+							<Name>QuickFilterControl</Name>
+							<ExtensionComponents />
+							<ExtensionProperties>
+								<AxFormControlExtensionProperty>
+									<Name>targetControlName</Name>
+									<Type>String</Type>
+									<Value>Grid</Value>
+								</AxFormControlExtensionProperty>
+								<AxFormControlExtensionProperty>
+									<Name>placeholderText</Name>
+									<Type>String</Type>
+								</AxFormControlExtensionProperty>
+								<AxFormControlExtensionProperty>
+									<Name>defaultColumnName</Name>
+									<Type>String</Type>
+									<Value>Grid_MagentoOrderNumber</Value>
+								</AxFormControlExtensionProperty>
+							</ExtensionProperties>
+						</FormControlExtension>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormGridControl">
+						<Name>Grid</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>Grid</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_MagentoOrderNumber</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>MagentoOrderNumber</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_SalesId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>SalesId</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_ReasonText</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ReasonText</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormIntegerControl">
+	<Name>Grid_daysWaiting</Name>
+	<Type>Integer</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataMethod>daysWaiting</DataMethod>
+	<DataSource>ETISCourierReturn</DataSource>
+	<Label>@ETISCourierReturn:Days</Label>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_CourierCode</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CourierCode</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_InventLocationId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InventLocationId</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_CustomerName</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CustomerName</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormDateTimeControl">
+	<Name>Grid_ReportedDateTime</Name>
+	<Type>DateTime</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ReportedDateTime</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Grid_Status</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Status</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+	<Items />
+</AxFormControl>
+						</Controls>
+						<DataSource>ETISCourierReturn</DataSource>
+						<MultiSelect>No</MultiSelect>
+						<ShowRowLabels>No</ShowRowLabels>
+						<Style>Tabular</Style>
+					</AxFormControl>
+				</Controls>
+				<FrameType>None</FrameType>
+				<Style>SidePanel</Style>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>ListDetailSplitter</Name>
+				<AutoDeclaration>Yes</AutoDeclaration>
+				<Type>Group</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls />
+				<HideIfEmpty>No</HideIfEmpty>
+				<Style>SplitterVerticalContainer</Style>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>DetailsHeader</Name>
+				<Pattern>FieldsFieldGroups</Pattern>
+				<PatternVersion>1.1</PatternVersion>
+				<Type>Group</Type>
+				<WidthMode>SizeToAvailable</WidthMode>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_SalesId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>SalesId</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_MagentoOrderNumber</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>MagentoOrderNumber</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_PackingSlipId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>PackingSlipId</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_CustomerName</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CustomerName</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_CourierCode</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CourierCode</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_InventLocationId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InventLocationId</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_ReasonCode</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ReasonCode</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_ReasonText</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ReasonText</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormDateTimeControl">
+	<Name>Header_ReportedDateTime</Name>
+	<Type>DateTime</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ReportedDateTime</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormIntegerControl">
+	<Name>Header_daysWaiting</Name>
+	<Type>Integer</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataMethod>daysWaiting</DataMethod>
+	<DataSource>ETISCourierReturn</DataSource>
+	<Label>@ETISCourierReturn:Days</Label>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Header_Status</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Status</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_ConfirmedBy</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ConfirmedBy</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormDateTimeControl">
+	<Name>Header_ConfirmedDateTime</Name>
+	<Type>DateTime</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ConfirmedDateTime</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_Note</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Note</DataField>
+	<DataSource>ETISCourierReturn</DataSource>
+</AxFormControl>
+				</Controls>
+				<ColumnsMode>Fill</ColumnsMode>
+				<FrameType>None</FrameType>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormTabControl">
+				<Name>Tab</Name>
+				<Type>Tab</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabLines</Name>
+						<Pattern>ToolbarList</Pattern>
+						<PatternVersion>1.2</PatternVersion>
+						<Type>TabPage</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormGridControl">
+								<Name>LinesGrid</Name>
+								<Type>Grid</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_ItemId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ItemId</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_displayItemName</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataMethod>displayItemName</DataMethod>
+	<DataSource>ETISCourierReturnLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_ExpectedSerialId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ExpectedSerialId</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_ReceivedSerialId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ReceivedSerialId</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormRealControl">
+	<Name>Lines_Qty</Name>
+	<Type>Real</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Qty</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Lines_Condition</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Condition</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormRealControl">
+	<Name>Lines_DamagedQty</Name>
+	<Type>Real</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>DamagedQty</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Lines_Action</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Action</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_MoveToInventLocationId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>MoveToInventLocationId</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_Note</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Note</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_TransferJournalId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>TransferJournalId</DataField>
+	<DataSource>ETISCourierReturnLine</DataSource>
+</AxFormControl>
+								</Controls>
+								<DataSource>ETISCourierReturnLine</DataSource>
+								<ShowRowLabels>No</ShowRowLabels>
+								<Style>Tabular</Style>
+							</AxFormControl>
+						</Controls>
+						<Caption>@ETISCourierReturn:Lines</Caption>
+						<DataSource>ETISCourierReturnLine</DataSource>
+					</AxFormControl>
+				</Controls>
+				<Style>FastTabs</Style>
+			</AxFormControl>
+		</Controls>
+	</Design>
+	<Parts />
+</AxForm>

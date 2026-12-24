@@ -5,6 +5,23 @@
 	<Elements>
 		<AxMenuElement xmlns=""
 			i:type="AxMenuElementSubMenu">
+			<Name>CourierReturns</Name>
+			<Label>@ETISCourierReturn:Returns</Label>
+			<Elements>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISCourierReturnsToConfirm</Name>
+					<MenuItemName>ETISCourierReturnsToConfirm</MenuItemName>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISCourierReturnsAll</Name>
+					<MenuItemName>ETISCourierReturnsAll</MenuItemName>
+				</AxMenuElement>
+			</Elements>
+		</AxMenuElement>
+		<AxMenuElement xmlns=""
+			i:type="AxMenuElementSubMenu">
 			<Name>Inquiries</Name>
 			<Label>@ETIS_Customizations:ETISIntegrationsInquiries</Label>
 			<Elements>

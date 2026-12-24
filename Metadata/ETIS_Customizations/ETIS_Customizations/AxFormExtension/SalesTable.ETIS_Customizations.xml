@@ -84,6 +84,17 @@
 						<DataField>ETISNonDeliveryReasonText</DataField>
 						<DataSource>SalesTable</DataSource>
 					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormComboBoxControl">
+						<Name>SalesTable_ETISCourierReturnStatus</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>ComboBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISCourierReturnStatus</DataField>
+						<DataSource>SalesTable</DataSource>
+						<Items />
+					</AxFormControl>
 				</Controls>
 				<Caption>@ETISDelivery:ETISDeliveryResult</Caption>
 			</FormControl>

@@ -20,6 +20,7 @@ public final class ETISShipmentStatusResponse
     str packingSlipId;
     str deliveryStatus;
     str salesStatus;
+    str returnStatus;
     str reasonCode;
     str reasonText;
     ETISSalesOrderInvoiceResponse invoice;
@@ -190,6 +191,21 @@ public final class ETISShipmentStatusResponse
     {
         invoice = _value;
         return invoice;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmReturnStatus</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// For NotDelivered: WaitingForReturn until the storekeeper confirms the return, then Confirmed.
+    /// </summary>
+    [DataMemberAttribute('ReturnStatus')]
+    public str parmReturnStatus(str _value = returnStatus)
+    {
+        returnStatus = _value;
+        return returnStatus;
     }
 
 ]]></Source>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISCourierReturnCondition</Name>
+	<Help>@ETISCourierReturn:ConditionHelp</Help>
+	<Label>@ETISCourierReturn:Condition</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>NotChecked</Name>
+			<Label>@ETISCourierReturn:NotChecked</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Good</Name>
+			<Label>@ETISCourierReturn:Good</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Damaged</Name>
+			<Label>@ETISCourierReturn:Damaged</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+	</EnumValues>
+	<IsExtensible>true</IsExtensible>
+</AxEnum>

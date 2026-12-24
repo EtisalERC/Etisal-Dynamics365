@@ -30,6 +30,39 @@ public class ETISShipmentStatusFormsTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>openReturns</Name>
+				<Source><![CDATA[
+    private void openReturns(str _menuItem, boolean _onlyWaiting)
+    {
+        MenuFunction menuFunction = new MenuFunction(_menuItem, MenuItemType::Display);
+        Args         args = new Args(menuFunction.object());
+
+        args.parmEnumType(menuFunction.enumTypeParameter());
+        args.parmEnum(menuFunction.enumParameter());
+
+        FormRun formRun = classFactory.formRunClass(args);
+        formRun.init();
+        formRun.run();
+
+        FormDataSource    ds = formRun.dataSource(1);
+        ETISCourierReturn first = ds.getFirst();
+        int rows, waiting;
+
+        while (first)
+        {
+            rows++;
+            waiting += first.Status == ETISCourierReturnStatus::WaitingForReturn ? 1 : 0;
+            first = ds.getNext();
+        }
+
+        info(strFmt('%1: %2 rows, %3 waiting', _menuItem, rows, waiting));
+        this.assertTrue(!_onlyWaiting || rows == waiting, _menuItem);
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testFormsOpen</Name>
 				<Source><![CDATA[
     [SysTestMethod]
@@ -37,6 +70,11 @@ public class ETISShipmentStatusFormsTest extends SysTestCase
     {
         this.openForm(formStr(SalesTable), 'SalesTable_ETISNonDeliveryReasonText');
         this.openForm(formStr(SalesTableListPage), 'SalesTable_ETISNonDeliveryReasonText');
+        this.openForm(formStr(SalesTable), 'SalesTable_ETISCourierReturnStatus');
+        this.openForm(formStr(SalesTableListPage), 'SalesTable_ETISCourierReturnStatus');
+        this.openForm(formStr(ETISCourierReturn), 'ConfirmButton');
+        this.openReturns(menuItemDisplayStr(ETISCourierReturnsToConfirm), true);
+        this.openReturns(menuItemDisplayStr(ETISCourierReturnsAll), false);
 
         FormRun formRun = classFactory.formRunClass(new Args(formStr(ETISNonDeliveryReason)));
         formRun.init();

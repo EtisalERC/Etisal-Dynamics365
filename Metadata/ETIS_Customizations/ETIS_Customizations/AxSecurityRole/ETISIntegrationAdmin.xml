@@ -29,6 +29,9 @@
 		<AxSecurityDutyReference>
 			<Name>ETISStorePortalAdmin</Name>
 		</AxSecurityDutyReference>
+		<AxSecurityDutyReference>
+			<Name>ETISCourierReturnMaintain</Name>
+		</AxSecurityDutyReference>
 	</Duties>
 	<Privileges />
 	<SubRoles />

@@ -3,7 +3,7 @@
     "_postman_id": "7a44acc7-5d6f-4619-bfb5-dc4dc8c7b6d4",
     "name": "Etisal D365 UAT - Magento Integration",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Etisal Dynamics 365 Finance & Operations <-> Magento integration (UAT).\n\n1. Customers: find or create by phone (available in UAT).\n2. Sales orders: create with MagentoOrderNumber, courier, shipping address, payment; duplicates return Status Existing (next UAT deployment).\n3. Order picked: sample of the notification D365 sends to Magento's endpoint (Magento builds it).\n4. Shipment status: send the courier result; delivered is invoiced, not delivered is cancelled (next UAT deployment).\n\nSetup: import with the environment 'Etisal D365 UAT - Magento Integration', fill tenant_id, client_id, client_secret (from Etisal, secure channel) and, for folder 3, magento_picked_url and magento_auth_token. Send requests one at a time; 1.1, 1.3, 2.1, 2.3, 2.8 and 2.9 create real UAT records.\n\nSee 'Etisal D365 - Magento Integration Guide' for the full contract."
+    "description": "Etisal Dynamics 365 Finance & Operations <-> Magento integration (UAT).\n\n1. Customers: find or create by phone (available in UAT).\n2. Sales orders: create with MagentoOrderNumber, courier, shipping address, payment; duplicates return Status Existing (next UAT deployment).\n3. Order picked: sample of the notification D365 sends to Magento's endpoint (Magento builds it).\n4. Shipment status: send the courier result; delivered is invoiced, not delivered waits until the store confirms the return (next UAT deployment).\n\nSetup: import with the environment 'Etisal D365 UAT - Magento Integration', fill tenant_id, client_id, client_secret (from Etisal, secure channel) and, for folder 3, magento_picked_url and magento_auth_token. Send requests one at a time; 1.1, 1.3, 2.1, 2.3, 2.8 and 2.9 create real UAT records.\n\nSee 'Etisal D365 - Magento Integration Guide' for the full contract."
   },
   "auth": {
     "type": "bearer",
@@ -1011,7 +1011,7 @@
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
                   "const r = pm.response.json();",
                   "console.log(r);",
-                  "pm.test('Status Cancelled', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Cancelled'); });"
+                  "pm.test('Waiting for return', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('WaitingForReturn'); pm.expect(r.ReturnStatus).to.eql('WaitingForReturn'); });"
                 ]
               }
             }
@@ -1025,7 +1025,7 @@
               }
             ],
             "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISShipmentStatusService/updateShipmentStatus",
-            "description": "Cancels the packing slip and the order and saves the reason. Expect Status = Cancelled.",
+            "description": "Saves the reason; the stock comes back and the order is cancelled only after the store confirms the return. Expect Status = WaitingForReturn. Send it again later to check: Status = Existing, and ReturnStatus = Confirmed after the store confirmed.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"_contract\": {\n    \"Company\": \"{{company}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_returned}}\",\n    \"PackingSlipId\": \"{{packing_slip_id_returned}}\",\n    \"Status\": \"NotDelivered\",\n    \"StatusDateTime\": \"{{courier_datetime}}\",\n    \"ReasonCode\": \"REFUSED\",\n    \"ReasonText\": \"Customer changed their mind\"\n  }\n}",

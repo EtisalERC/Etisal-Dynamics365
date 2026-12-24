@@ -1322,6 +1322,76 @@
       <Name>ETISInventReportsView</Name>
       <Link>Security Duties\ETISInventReportsView</Link>
     </Content>
+    <Content Include="AxLabelFile\ETISCourierReturn_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturn_en-US</Name>
+      <Link>Label Files\ETISCourierReturn_en-US</Link>
+    </Content>
+    <Content Include="AxEnum\ETISCourierReturnStatus">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnStatus</Name>
+      <Link>Base Enums\ETISCourierReturnStatus</Link>
+    </Content>
+    <Content Include="AxEnum\ETISCourierReturnCondition">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnCondition</Name>
+      <Link>Base Enums\ETISCourierReturnCondition</Link>
+    </Content>
+    <Content Include="AxEnum\ETISCourierReturnAction">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnAction</Name>
+      <Link>Base Enums\ETISCourierReturnAction</Link>
+    </Content>
+    <Content Include="AxTable\ETISCourierReturn">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturn</Name>
+      <Link>Tables\ETISCourierReturn</Link>
+    </Content>
+    <Content Include="AxTable\ETISCourierReturnLine">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnLine</Name>
+      <Link>Tables\ETISCourierReturnLine</Link>
+    </Content>
+    <Content Include="AxClass\ETISCourierReturnService">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnService</Name>
+      <Link>Classes\ETISCourierReturnService</Link>
+    </Content>
+    <Content Include="AxForm\ETISCourierReturn">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturn</Name>
+      <Link>Forms\ETISCourierReturn</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISCourierReturnsToConfirm">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnsToConfirm</Name>
+      <Link>Display Menu Items\ETISCourierReturnsToConfirm</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISCourierReturnsAll">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnsAll</Name>
+      <Link>Display Menu Items\ETISCourierReturnsAll</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISCourierReturnMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnMaintain</Name>
+      <Link>Security Privileges\ETISCourierReturnMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISCourierReturnView">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnView</Name>
+      <Link>Security Privileges\ETISCourierReturnView</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISCourierReturnMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnMaintain</Name>
+      <Link>Security Duties\ETISCourierReturnMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityRole\ETISCourierReturnKeeper">
+      <SubType>Content</SubType>
+      <Name>ETISCourierReturnKeeper</Name>
+      <Link>Security Roles\ETISCourierReturnKeeper</Link>
+    </Content>
 </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />
   <Import Project="$(BuildTasksDirectory)\Microsoft.Dynamics.Framework.Tools.BuildTasks.17.0.targets" />

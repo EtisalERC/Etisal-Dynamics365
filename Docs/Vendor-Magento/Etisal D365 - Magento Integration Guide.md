@@ -1,6 +1,6 @@
 # Etisal D365 and Magento integration guide
 
-Version 1.3 · Dec 24, 2026 · For the Magento development team
+Version 1.4 · Dec 24, 2026 · For the Magento development team
 
 ## 1. Overview
 
@@ -19,8 +19,8 @@ Warehouse picks and packs\
 Magento builds this endpoint\
 Courier delivers or returns\
 4\. Send the courier result\
-Delivered: invoice the order · Not delivered: cancel and return to stock\
-returns the invoice number or the cancellation
+Delivered: invoice the order · Not delivered: wait until the store confirms\
+returns the invoice number or the return status
 
 | Call | Direction | Built by | In UAT on 16 December 2026 |
 | --- | --- | --- | --- |
@@ -97,7 +97,7 @@ A business result always returns HTTP 200. Read `Success` and `Status`, not only
 | --- | --- | --- | --- |
 | `Found` | true | The customer already existed | Continue |
 | `Created` | true | The customer or order was created | Continue |
-| `Invoiced`, `Cancelled` | true | The courier result was processed | Continue |
+| `Invoiced`, `WaitingForReturn` | true | The courier result was processed | Continue |
 | `Existing` | true | Repeat of a request already processed; the original result is returned | Treat as success |
 | `Error` | false | Business error, nothing saved; the reason is in `Message` | Alert; do not resend unchanged |
 
@@ -522,9 +522,9 @@ Use it for home delivery only. Pickup orders are already invoiced when they are 
 | Status sent | What D365 does |
 | --- | --- |
 | `Delivered` | Invoices the packing slip and returns the invoice number |
-| `NotDelivered` | Cancels the packing slip, returns the items to stock, cancels the sales order and saves the reason on it |
+| `NotDelivered` | Saves the reason and marks the order as waiting for return. The stock comes back and the sales order is cancelled only after the store confirms that it has the items. |
 
-D365 processes the call immediately, so the response confirms that the invoice or cancellation is posted. If anything fails, nothing is saved.
+D365 processes the call immediately, so the response confirms that the invoice is posted or the return is registered. If anything fails, nothing is saved.
 
 ### Request when delivered
 
@@ -599,13 +599,27 @@ The reason codes are not final. Test with these demo codes: `REFUSED`, `NO_ANSWE
 
 | Field | Description |
 | --- | --- |
-| Status | `Invoiced`, `Cancelled`, `Existing` or `Error` |
-| SalesStatus | Order status after the call: `Invoiced` when delivered, `Canceled` when not delivered |
+| Status | `Invoiced`, `WaitingForReturn`, `Existing` or `Error` |
+| SalesStatus | Order status after the call: `Invoiced` when delivered, `Canceled` only after the store confirms a return |
 | Invoice | Invoice details when delivered, otherwise `null` |
+
+### When the order is not delivered
+
+The response has `Status` = `WaitingForReturn` and a field `ReturnStatus`. Do not make the items available for sale in Magento yet.
+
+| ReturnStatus | Meaning | What Magento does |
+| --- | --- | --- |
+| `WaitingForReturn` | The store has not confirmed the items yet | Keep the items unavailable |
+| `Confirmed` | The store has the items and the packing slip is cancelled. A damaged item can be blocked from sale or moved to another warehouse. | Close the order as returned |
+| `ClosedWithoutReturn` | Etisal invoiced the packing slip after all, so nothing came back | Treat the order as delivered |
+
+D365 does not notify Magento when the store confirms. To check, send the same `NotDelivered` request again: it returns `Existing` with the current `ReturnStatus` and changes nothing. Once a day is enough.
+
+If Etisal had already cancelled the order by hand, `Status` is `Cancelled` and `ReturnStatus` is empty.
 
 ### Rules
 
-- **The first result is final.** An invoiced packing slip cannot become `NotDelivered`, and a cancelled one cannot become `Delivered`. Both return `Error`, and Etisal handles these cases by hand.
+- **The first result is final.** An invoiced packing slip cannot become `NotDelivered`, and one reported as not delivered cannot become `Delivered`. Both return `Error`, and Etisal handles these cases by hand.
 - **One result covers the whole packing slip.** If a customer accepts only some of the items, contact Etisal.
 - **Refunds are separate.** This call does not refund an order that was already paid.
 
@@ -645,7 +659,7 @@ Never share an exported environment that contains secrets.
 | 3.3 Order picked, partial shipment | 2xx | When your endpoint is ready |
 | 4.1 Delivered | `Invoiced` with the invoice number | Next deployment |
 | 4.2 Repeat 4.1 | `Existing`, same invoice | Next deployment |
-| 4.3 Not delivered | `Cancelled` | Next deployment |
+| 4.3 Not delivered | `WaitingForReturn` | Next deployment |
 | 4.4 Not delivered without a reason | `Error` | Next deployment |
 
 Requests 1.1, 1.3, 2.1, 2.3, 2.8 and 2.9 create real UAT records, so do not run them in a loop.

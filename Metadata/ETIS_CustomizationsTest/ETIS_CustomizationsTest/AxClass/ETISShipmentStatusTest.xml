@@ -208,6 +208,77 @@ public class ETISShipmentStatusTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>line</Name>
+				<Source><![CDATA[
+    private ETISCourierReturnLine line(SalesId _salesId)
+    {
+        ETISCourierReturn       courierReturn;
+        ETISCourierReturnLine   line;
+
+        select firstonly line
+            exists join courierReturn
+                where courierReturn.RecId   == line.CourierReturn
+                   && courierReturn.SalesId == _salesId;
+
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>check</Name>
+				<Source><![CDATA[
+    /// What the storekeeper fills in on the form. Without a serial number, the shipped one is taken.
+    private void check(SalesId _salesId, ETISCourierReturnCondition _condition, ETISCourierReturnAction _action = ETISCourierReturnAction::None,
+        InventLocationId _toWarehouse = '', InventSerialId _serial = '')
+    {
+        ETISCourierReturnLine line = this.line(_salesId);
+
+        this.assertTrue(line.RecId != 0, 'The return has an item');
+        this.assertEquals(1, line.Qty);
+
+        ttsbegin;
+        line.selectForUpdate(true);
+        line.reread();
+        line.ReceivedSerialId = _serial ? _serial : line.ExpectedSerialId;
+        line.Condition = _condition;
+        line.modifiedField(fieldNum(ETISCourierReturnLine, Condition));
+
+        if (_action != ETISCourierReturnAction::None)
+        {
+            line.Action = _action;
+            line.modifiedField(fieldNum(ETISCourierReturnLine, Action));
+            line.MoveToInventLocationId = _toWarehouse;
+        }
+
+        line.update();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>tryConfirm</Name>
+				<Source><![CDATA[
+    private boolean tryConfirm(SalesId _salesId)
+    {
+        ETISCourierReturn courierReturn;
+
+        select firstonly courierReturn where courierReturn.SalesId == _salesId;
+
+        try
+        {
+            return ETISCourierReturnService::confirm(courierReturn.RecId).Status == ETISCourierReturnStatus::Confirmed;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testCourierResults</Name>
 				<Source><![CDATA[
     [SysTestMethod]
@@ -256,25 +327,91 @@ public class ETISShipmentStatusTest extends SysTestCase
         this.assertFalse(response.parmSuccess(), 'Reason required');
         response = this.send('B', slip, 'NotDelivered', 'REFUSED', 'Customer changed their mind');
         this.assertTrue(response.parmSuccess(), response.parmMessage());
-        this.assertEquals('Cancelled', response.parmStatus());
+        this.assertEquals('WaitingForReturn', response.parmStatus());
+        this.assertEquals('WaitingForReturn', response.parmReturnStatus());
+        this.assertEquals('Delivered', response.parmSalesStatus());
+        salesTable = SalesTable::find(salesId);
+        this.assertEquals(SalesStatus::Delivered, salesTable.SalesStatus, 'The order is not cancelled yet');
+        this.assertEquals(ETISCourierReturnStatus::WaitingForReturn, salesTable.ETISCourierReturnStatus);
+        this.assertEquals(before - 2, ETISShipmentStatusTest::onHand(), 'B is not in stock before the storekeeper confirms');
+        response = this.send('B', slip, 'NotDelivered', 'REFUSED');
+        this.assertEquals('Existing', response.parmStatus());
+        this.assertEquals('WaitingForReturn', response.parmReturnStatus());
+        response = this.send('B', slip, 'Delivered');
+        this.assertFalse(response.parmSuccess(), 'The first result is final');
+        this.assertFalse(this.tryConfirm(salesId), 'Not checked yet');
+        this.assertEquals(before - 2, ETISShipmentStatusTest::onHand(), 'A refused confirmation changes nothing');
+        this.check(salesId, ETISCourierReturnCondition::Good);
+        this.assertTrue(this.tryConfirm(salesId), 'B confirmed');
+        this.assertFalse(this.tryConfirm(salesId), 'Confirmed once');
         salesTable = SalesTable::find(salesId);
         this.assertEquals(SalesStatus::Canceled, salesTable.SalesStatus);
+        this.assertEquals(ETISCourierReturnStatus::Confirmed, salesTable.ETISCourierReturnStatus);
+        ETISCourierReturn courierReturn;
+        select firstonly courierReturn where courierReturn.SalesId == salesId;
+        this.assertEquals('REFUSED', courierReturn.ReasonCode);
+        this.assertEquals('Customer changed their mind', courierReturn.ReasonText);
+        this.assertEquals(curUserId(), courierReturn.ConfirmedBy);
         this.assertEquals(ETISDeliveryStatus::NotDelivered, salesTable.ETISDeliveryStatus);
         this.assertEquals('REFUSED', salesTable.ETISNonDeliveryReasonCode);
         this.assertEquals('Customer changed their mind', salesTable.ETISNonDeliveryReasonText);
         this.assertEquals(before - 1, ETISShipmentStatusTest::onHand(), 'B is back in stock');
         response = this.send('B', slip, 'NotDelivered', 'REFUSED');
         this.assertEquals('Existing', response.parmStatus());
+        this.assertEquals('Confirmed', response.parmReturnStatus());
+        this.assertEquals('Canceled', response.parmSalesStatus());
         response = this.send('B', slip, 'Delivered');
         this.assertFalse(response.parmSuccess(), 'A cancelled packing slip cannot be invoiced');
 
         // C. Not delivered, serial number picked by the order API, free text only.
-        salesId = this.order('C', 1, ETISShipmentStatusTest::freeSerial());
+        InventSerialId serial = ETISShipmentStatusTest::freeSerial();
+        salesId = this.order('C', 1, serial);
         slip = this.ship(salesId, 1, false);
         response = this.send('C', slip, 'NotDelivered', '', 'Phone switched off');
         this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.check(salesId, ETISCourierReturnCondition::Good, ETISCourierReturnAction::None, '', 'WRONG-SERIAL');
+        this.assertFalse(this.tryConfirm(salesId), 'Another serial number came back');
+        this.check(salesId, ETISCourierReturnCondition::Good, ETISCourierReturnAction::None, '', serial);
+        this.assertTrue(this.tryConfirm(salesId), 'C confirmed');
         this.assertEquals(SalesStatus::Canceled, SalesTable::find(salesId).SalesStatus);
         this.assertEquals(before - 1, ETISShipmentStatusTest::onHand(), 'C is back in stock');
+
+        // F. Damaged, serial number, kept in the store but blocked from sale.
+        salesId = this.order('F', 1, serial);
+        slip = this.ship(salesId, 1, false);
+        response = this.send('F', slip, 'NotDelivered', 'DAMAGED');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.check(salesId, ETISCourierReturnCondition::Damaged, ETISCourierReturnAction::None, '', serial);
+        this.assertFalse(this.tryConfirm(salesId), 'The storekeeper must choose an action');
+        this.check(salesId, ETISCourierReturnCondition::Damaged, ETISCourierReturnAction::BlockFromSale, '', serial);
+        this.assertTrue(this.tryConfirm(salesId), 'F confirmed');
+        this.assertEquals(before - 2, ETISShipmentStatusTest::onHand(), 'F is in the store but not available');
+        InventBlocking blocking;
+        ttsbegin;
+        select forupdate firstonly blocking order by RecId desc where blocking.ItemId == Item;
+        this.assertEquals(serial, InventDim::find(blocking.InventDimId).inventSerialId, 'This serial number is blocked');
+        blocking.delete();
+        ttscommit;
+        this.assertEquals(before - 1, ETISShipmentStatusTest::onHand(), 'F is available after the blocking is removed');
+
+        // G. Damaged, moved to another warehouse; then moved back.
+        salesId = this.order('G', 1, serial);
+        slip = this.ship(salesId, 1, false);
+        response = this.send('G', slip, 'NotDelivered', 'DAMAGED');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.check(salesId, ETISCourierReturnCondition::Damaged, ETISCourierReturnAction::MoveToWarehouse, '', serial);
+        this.assertFalse(this.tryConfirm(salesId), 'Warehouse required');
+        this.check(salesId, ETISCourierReturnCondition::Damaged, ETISCourierReturnAction::MoveToWarehouse, 'WH-MAIN', serial);
+        this.assertTrue(this.tryConfirm(salesId), 'G confirmed');
+        this.assertEquals(before - 2, ETISShipmentStatusTest::onHand(), 'G left the warehouse');
+        ETISCourierReturnLine line = this.line(salesId);
+        this.assertTrue(InventJournalTable::find(line.TransferJournalId).Posted == NoYes::Yes, 'Transfer journal posted');
+        InventJournalTrans moved;
+        select firstonly moved where moved.JournalId == line.TransferJournalId;
+        this.assertEquals('WH-MAIN', InventDim::find(moved.ToInventDimId).InventLocationId);
+        this.assertEquals(serial, InventDim::find(moved.ToInventDimId).inventSerialId);
+        ETISCourierReturnService::moveStock(Item, moved.ToInventDimId, 'E-Commerce', 1, 'Test: back');
+        this.assertEquals(before - 1, ETISShipmentStatusTest::onHand(), 'G moved back');
 
         // D. Three units: two packing slips, one delivered, one not, one unit never shipped.
         salesId = this.order('D', 3);
@@ -284,6 +421,8 @@ public class ETISShipmentStatusTest extends SysTestCase
         this.assertFalse(response.parmSuccess(), 'Two packing slips: the number is required');
         response = this.send('D', slip1, 'NotDelivered', 'NO_ANSWER');
         this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.check(salesId, ETISCourierReturnCondition::Good);
+        this.assertTrue(this.tryConfirm(salesId), 'D confirmed');
         SalesLine salesLine;
         select firstonly salesLine where salesLine.SalesId == salesId;
         this.assertEquals(SalesStatus::Backorder, salesLine.SalesStatus, 'The unit not shipped stays open');
@@ -295,6 +434,28 @@ public class ETISShipmentStatusTest extends SysTestCase
         response = this.send('D', slip1, 'NotDelivered', 'NO_ANSWER');
         this.assertEquals('Existing', response.parmStatus());
         this.assertEquals(before - 2, ETISShipmentStatusTest::onHand(), 'D: one unit left the stock');
+
+        // H. Not delivered, then invoiced by hand: the return can be closed, nothing comes back.
+        salesId = this.order('H', 1);
+        slip = this.ship(salesId, 1);
+        response = this.send('H', slip, 'NotDelivered', 'NO_ANSWER');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        SalesFormLetter invoice = SalesFormLetter::construct(DocumentStatus::Invoice);
+        invoice.update(SalesTable::find(salesId), systemDateGet(), SalesUpdate::PackingSlip, AccountOrder::None, NoYes::No, NoYes::No);
+        this.assertEquals(SalesStatus::Invoiced, SalesTable::find(salesId).SalesStatus);
+        select firstonly courierReturn where courierReturn.SalesId == salesId;
+        this.assertEquals(ETISCourierReturnStatus::ClosedWithoutReturn, ETISCourierReturnService::confirm(courierReturn.RecId).Status);
+        this.assertEquals(ETISCourierReturnStatus::ClosedWithoutReturn, SalesTable::find(salesId).ETISCourierReturnStatus);
+        this.assertEquals(before - 3, ETISShipmentStatusTest::onHand(), 'H stays out of stock');
+
+        response = this.send('H', slip, 'NotDelivered', 'NO_ANSWER');
+        this.assertEquals('ClosedWithoutReturn', response.parmReturnStatus());
+
+        // I. Left waiting, so that the screen has something to confirm.
+        salesId = this.order('I', 1, ETISShipmentStatusTest::freeSerial());
+        slip = this.ship(salesId, 1, false);
+        response = this.send('I', slip, 'NotDelivered', 'NO_ANSWER');
+        this.assertEquals('WaitingForReturn', response.parmStatus());
 
         // E. Errors.
         response = this.send('Z', '', 'Delivered');

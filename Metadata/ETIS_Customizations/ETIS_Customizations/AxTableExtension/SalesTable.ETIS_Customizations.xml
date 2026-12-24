@@ -87,6 +87,13 @@
 			<AssetClassification>Customer Content</AssetClassification>
 			<ExtendedDataType>ETISOrderCreatedByUser</ExtendedDataType>
 		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ETISCourierReturnStatus</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISCourierReturnStatus</EnumType>
+		</AxTableField>
 	</Fields>
 	<FullTextIndexes />
 	<Indexes>
