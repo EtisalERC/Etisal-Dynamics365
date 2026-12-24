@@ -1,10 +1,12 @@
 # Etisal D365 and Magento integration guide
 
-Version 1.4 · Dec 24, 2026 · For the Magento development team
+Version 1.5 · Dec 24, 2026 · For the Magento development team
 
 ## 1. Overview
 
-Four calls connect Magento and Etisal's Dynamics 365, from the customer's checkout to the invoice or the return.
+Five calls connect Magento and Etisal's Dynamics 365, from the customer's checkout to the invoice or the return.
+
+The diagram shows calls 1 to 4, for an order that goes to the courier. Call 5 cancels an order that is not picked or invoiced yet.
 
 *Diagram: Magento makes three calls to D365 and receives one (The order cycle between Magento and Dynamics 365)*
 
@@ -28,17 +30,19 @@ returns the invoice number or the return status
 | 2. Create a sales order | Magento to D365 | Etisal | Next deployment |
 | 3. Order picked notification | D365 to Magento | **Magento** | Next deployment, and needs Magento's URL and credentials |
 | 4. Send the courier result | Magento to D365 | Etisal | Next deployment |
+| 5. Cancel a sales order | Magento to D365 | Etisal | Next deployment |
 
-The Magento team can start building now from the formats in this guide. Etisal will confirm when UAT is updated. Until then, calls 2 and 4 return HTTP 404 or 500 in UAT.
+The Magento team can start building now from the formats in this guide. Etisal will confirm when UAT is updated. Until then, calls 2, 4 and 5 return HTTP 404 or 500 in UAT.
 
 ## 2. What the Magento team builds
 
-Magento makes three calls to Dynamics 365 (D365) and receives one call from it.
+Magento makes four calls to Dynamics 365 (D365) and receives one call from it.
 
 1. **Customer:** at registration or checkout, call API 1 with `Phone`, `Name` and `MagentoCustomerId`. Save the returned `CustomerAccount` on the Magento customer.
 2. **Order:** after the order is placed or paid, call API 2 with `CustomerAccount`, `MagentoOrderNumber`, `StoreCode` and the lines. Pickup orders are sent when the customer has the products. After the next deployment, also send the channel, order type and store codes (section 5). Add the courier, shipping address and payment when you have them. Save the returned `SalesId`.
 3. **Order picked:** build an endpoint that accepts the D365 notification. Match it by `magentoOrderNumber`, save `packingSlipId`, create the shipment with the courier and return 2xx.
 4. **Courier result:** when the courier reports the final result, call API 4 with `MagentoOrderNumber`, `PackingSlipId` and `Status`, plus the reason when the order was not delivered.
+5. **Cancellation:** when the customer cancels before the order is picked, call API 5 with `MagentoOrderNumber`, plus the reason when there is one. Cancel the order in Magento only after D365 answers with success.
 
 For every call to D365, Magento also needs to:
 
@@ -63,7 +67,7 @@ Etisal provides the production URL and credentials before go-live. Only the URL,
 
 ### Get an access token
 
-D365 uses Microsoft Entra ID with OAuth 2.0 client credentials. One token works for all three D365 APIs.
+D365 uses Microsoft Entra ID with OAuth 2.0 client credentials. One token works for all four D365 APIs.
 
 ```http
 POST https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token
@@ -84,9 +88,9 @@ Send `Authorization: Bearer {access_token}` and `Content-Type: application/json`
 ### Request rules
 
 - All calls are `POST` with a JSON body.
-- The fields are wrapped in one object: `_request` for customers, `_contract` for sales orders and courier results.
+- The fields are wrapped in one object: `_request` for customers, `_contract` for all other calls.
 - Field names are case-sensitive. Send only the fields in this guide; an unknown field can make D365 reject the request.
-- Use a timeout of 60 seconds for customers and 120 seconds for sales orders and courier results.
+- Use a timeout of 60 seconds for customers and 120 seconds for all other calls.
 - `CorrelationId` is optional on all APIs. D365 stores it in its request log, so both teams can trace one checkout across calls.
 
 ### Read the result
@@ -98,6 +102,7 @@ A business result always returns HTTP 200. Read `Success` and `Status`, not only
 | `Found` | true | The customer already existed | Continue |
 | `Created` | true | The customer or order was created | Continue |
 | `Invoiced`, `WaitingForReturn` | true | The courier result was processed | Continue |
+| Cancelled | true | The order was cancelled | Continue |
 | `Existing` | true | Repeat of a request already processed; the original result is returned | Treat as success |
 | `Error` | false | Business error, nothing saved; the reason is in `Message` | Alert; do not resend unchanged |
 
@@ -119,6 +124,7 @@ A repeated call returns the original result instead of processing twice, as long
 | Customer | `MagentoCustomerId` |
 | Sales order | `MagentoOrderNumber` |
 | Courier result | `MagentoOrderNumber` and `PackingSlipId` |
+| Order cancellation | MagentoOrderNumber |
 
 ## 4. API 1: Find or create a customer
 
@@ -625,7 +631,83 @@ If Etisal had already cancelled the order by hand, `Status` is `Cancelled` and `
 
 Common errors: unknown order, no posted packing slip yet, missing reason, unknown `ReasonCode`, unknown `Status`.
 
-## 8. Test with Postman
+## 8. API 5: Cancel a sales order
+
+```http
+POST {D365 URL}/api/services/ETISSalesOrderServices/ETISSalesOrderCancelService/cancelSalesOrder
+```
+
+Cancels a whole order that is still open. D365 refuses the call when any item of the order is already picked or invoiced, and then changes nothing. This call arrives with the next UAT deployment.
+
+### Request
+
+```json
+{
+  "_contract": {
+    "Company": "erc",
+    "MagentoOrderNumber": "100001234",
+    "CancellationReason": "Customer changed their mind"
+  }
+}
+```
+
+| Field | Required | Description |
+| --- | --- | --- |
+| MagentoOrderNumber | Yes | The number sent in API 2 |
+| CancellationReason | No | Free text, saved on the order. D365 keeps the first 255 characters. Leave it out or send it empty when there is no reason. |
+| Company | No | Default `erc` |
+| SalesId | No | D365 order number, as an extra check |
+| RequestId, CorrelationId | No | Trace references, stored in the log only |
+
+### Response
+
+```json
+{
+  "Success": true,
+  "Status": "Cancelled",
+  "IsDuplicate": false,
+  "Message": "Sales order SO-000070 is cancelled.",
+  "RequestId": "DC07B132-...",
+  "Company": "erc",
+  "MagentoOrderNumber": "100001234",
+  "SalesId": "SO-000070",
+  "SalesStatus": "Canceled",
+  "CancellationReason": "Customer changed their mind"
+}
+```
+
+When D365 refuses the call:
+
+```json
+{
+  "Success": false,
+  "Status": "Error",
+  "Message": "Order SO-000070 is already picked with packing slip ERC-000007, so it cannot be cancelled.",
+  "MagentoOrderNumber": "100001234"
+}
+```
+
+### Which orders can be cancelled
+
+| Order in D365 | Result |
+| --- | --- |
+| Open, nothing picked. Stock may be reserved. | `Cancelled`, and reserved stock is available again |
+| Already cancelled | `Existing`, nothing changes and the first reason stays |
+| Picking has started in the store | `Error` |
+| Picked, waiting for the courier result or for a return | `Error` |
+| Invoiced, including pickup orders | `Error` |
+
+### Rules
+
+- **Cancel the order in Magento only when `Success` is `true`.** The store can start picking before Magento receives the order picked notification.
+- **After picking, use the courier result.** When the customer refuses the delivery, send `NotDelivered` with API 4.
+- **The whole order is cancelled.** Single lines or quantities cannot be cancelled with this call.
+- **Refunds are separate.** D365 does not refund or reverse a payment sent with the order. `Message` then names the payment journal.
+- **A cancelled order cannot be opened again.** Its `MagentoOrderNumber` stays used, so send a new order with a new number.
+
+Common errors: unknown order, order already picked, order already invoiced.
+
+## 9. Test with Postman
 
 Two files come with this guide: a Postman collection with every request, and a Postman environment without secrets.
 
@@ -661,8 +743,13 @@ Never share an exported environment that contains secrets.
 | 4.2 Repeat 4.1 | `Existing`, same invoice | Next deployment |
 | 4.3 Not delivered | `WaitingForReturn` | Next deployment |
 | 4.4 Not delivered without a reason | `Error` | Next deployment |
+| 5.1 Create an order to cancel | Created | Next deployment |
+| 5.2 Cancel with a reason | Cancelled | Next deployment |
+| 5.3 Repeat 5.2 without a reason | Existing, the first reason stays | Next deployment |
+| 5.4 Unknown order | Error | Next deployment |
+| 5.5 Order already picked or invoiced | Error | Next deployment |
 
-Requests 1.1, 1.3, 2.1, 2.3, 2.8 and 2.9 create real UAT records, so do not run them in a loop.
+Requests 1.1, 1.3, 2.1, 2.3, 2.8, 2.9 and 5.1 create real UAT records, so do not run them in a loop.
 
 Request 2.9 posts an invoice, which cannot be undone. Fill `pickup_store_code` and `serial_number_1` with values from Etisal first.
 
@@ -675,7 +762,9 @@ Folder 4 needs two orders whose packing slips Etisal has posted, because 4.1 and
 
 Send 4.4 before 4.3, while the second order is still open.
 
-## 9. What we need from the Magento team
+Folder 5 creates its own order, so it needs no preparation. Only 5.5 uses `magento_order_number_delivered` from folder 4.
+
+## 10. What we need from the Magento team
 
 - [ ] URL of the order picked endpoint for UAT, and later for production
 - [ ] Authentication method of that endpoint, with UAT credentials sent over a secure channel
@@ -689,6 +778,6 @@ Send 4.4 before 4.3, while the second order is still open.
 
 Etisal provides the UAT credentials, the store codes, the posted packing slips for testing, and the production URL and credentials before go-live.
 
-## 10. Support
+## 11. Support
 
 Contact the Etisal D365 team for credentials, access problems or unexpected errors. Include the request time in UTC, the `MagentoOrderNumber` or phone, and the full response body.

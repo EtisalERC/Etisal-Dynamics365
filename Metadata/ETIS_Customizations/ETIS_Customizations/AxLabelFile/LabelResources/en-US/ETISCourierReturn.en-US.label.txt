@@ -5,6 +5,7 @@ ActionMove=Move to another warehouse
 ActionNone=None
 ActionStock=Return to sellable stock
 AllHelp=All courier returns, with who confirmed them and when.
+AllReturns=All courier returns
 Condition=Condition
 ConditionHelp=What the storekeeper found when checking the item.
 Confirm=Confirm receipt

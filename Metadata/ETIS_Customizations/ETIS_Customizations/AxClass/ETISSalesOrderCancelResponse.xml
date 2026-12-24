@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderCancelResponse</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Result of ETISSalesOrderCancelService.cancelSalesOrder.
+/// </summary>
+[DataContractAttribute]
+public final class ETISSalesOrderCancelResponse
+{
+    boolean success;
+    str status;
+    boolean isDuplicate;
+    str message;
+    str requestId;
+    str company;
+    str magentoOrderNumber;
+    str salesId;
+    str salesStatus;
+    str cancellationReason;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmSuccess</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Success')]
+    public boolean parmSuccess(boolean _value = success)
+    {
+        success = _value;
+        return success;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStatus</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Status')]
+    public str parmStatus(str _value = status)
+    {
+        status = _value;
+        return status;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmIsDuplicate</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('IsDuplicate')]
+    public boolean parmIsDuplicate(boolean _value = isDuplicate)
+    {
+        isDuplicate = _value;
+        return isDuplicate;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMessage</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Message')]
+    public str parmMessage(str _value = message)
+    {
+        message = _value;
+        return message;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRequestId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('RequestId')]
+    public str parmRequestId(str _value = requestId)
+    {
+        requestId = _value;
+        return requestId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCompany</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Company')]
+    public str parmCompany(str _value = company)
+    {
+        company = _value;
+        return company;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMagentoOrderNumber</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('MagentoOrderNumber')]
+    public str parmMagentoOrderNumber(str _value = magentoOrderNumber)
+    {
+        magentoOrderNumber = _value;
+        return magentoOrderNumber;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SalesId')]
+    public str parmSalesId(str _value = salesId)
+    {
+        salesId = _value;
+        return salesId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesStatus</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SalesStatus')]
+    public str parmSalesStatus(str _value = salesStatus)
+    {
+        salesStatus = _value;
+        return salesStatus;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCancellationReason</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CancellationReason')]
+    public str parmCancellationReason(str _value = cancellationReason)
+    {
+        cancellationReason = _value;
+        return cancellationReason;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

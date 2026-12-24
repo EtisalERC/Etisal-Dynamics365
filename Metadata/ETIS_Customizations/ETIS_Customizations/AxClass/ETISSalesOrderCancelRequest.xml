@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderCancelRequest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// A sales order to cancel, sent by Magento.
+/// </summary>
+[DataContractAttribute]
+public final class ETISSalesOrderCancelRequest
+{
+    str company;
+    str magentoOrderNumber;
+    str salesId;
+    str cancellationReason;
+    str requestId;
+    str correlationId;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmCompany</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('Company')]
+    public str parmCompany(str _value = company)
+    {
+        company = _value;
+        return company;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMagentoOrderNumber</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('MagentoOrderNumber')]
+    public str parmMagentoOrderNumber(str _value = magentoOrderNumber)
+    {
+        magentoOrderNumber = _value;
+        return magentoOrderNumber;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSalesId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('SalesId')]
+    public str parmSalesId(str _value = salesId)
+    {
+        salesId = _value;
+        return salesId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCancellationReason</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CancellationReason')]
+    public str parmCancellationReason(str _value = cancellationReason)
+    {
+        cancellationReason = _value;
+        return cancellationReason;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRequestId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('RequestId')]
+    public str parmRequestId(str _value = requestId)
+    {
+        requestId = _value;
+        return requestId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCorrelationId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CorrelationId')]
+    public str parmCorrelationId(str _value = correlationId)
+    {
+        correlationId = _value;
+        return correlationId;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

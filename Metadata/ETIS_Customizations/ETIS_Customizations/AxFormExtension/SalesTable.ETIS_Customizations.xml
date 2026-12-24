@@ -103,6 +103,42 @@
 			<PreviousSibling>Baseinfo</PreviousSibling>
 		</AxFormExtensionControl>
 		<AxFormExtensionControl xmlns="">
+			<Name>ETISCancellationExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>ETISCancellation</Name>
+				<Type>Group</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormDateTimeControl">
+						<Name>SalesTable_ETISCancelledDateTime</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>DateTime</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISCancelledDateTime</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>SalesTable_ETISCancellationReason</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISCancellationReason</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+				</Controls>
+				<Caption>@ETISOrderSource:ETISCancellation</Caption>
+			</FormControl>
+			<Parent>TabHeaderGeneral</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>ETISDeliveryResult</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
 			<Name>ETISOrderSourceExt</Name>
 			<FormControl xmlns=""
 				i:type="AxFormGroupControl">

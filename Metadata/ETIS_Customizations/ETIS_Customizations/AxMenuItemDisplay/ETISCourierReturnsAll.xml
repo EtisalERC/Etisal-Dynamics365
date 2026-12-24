@@ -3,6 +3,6 @@
 	<Name>ETISCourierReturnsAll</Name>
 	<AllowRootNavigation>Yes</AllowRootNavigation>
 	<HelpText>@ETISCourierReturn:AllHelp</HelpText>
-	<Label>@ETISCourierReturn:Returns</Label>
+	<Label>@ETISCourierReturn:AllReturns</Label>
 	<Object>ETISCourierReturn</Object>
 </AxMenuItemDisplay>

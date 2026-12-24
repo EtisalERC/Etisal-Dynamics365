@@ -12,5 +12,9 @@
 			<Name>ETISShipmentStatusService</Name>
 			<Service>ETISShipmentStatusService</Service>
 		</AxServiceGroupService>
+		<AxServiceGroupService>
+			<Name>ETISSalesOrderCancelService</Name>
+			<Service>ETISSalesOrderCancelService</Service>
+		</AxServiceGroupService>
 	</Services>
 </AxServiceGroup>

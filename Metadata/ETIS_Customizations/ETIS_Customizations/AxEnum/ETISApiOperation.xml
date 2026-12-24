@@ -49,6 +49,11 @@
 			<Label>@ETISStorePortal:ETISStorePortalApiOperationTransferReceive</Label>
 			<Value>8</Value>
 		</AxEnumValue>
+		<AxEnumValue>
+			<Name>SalesOrderCancel</Name>
+			<Label>@ETISOrderSource:ETISApiOperationSalesOrderCancel</Label>
+			<Value>9</Value>
+		</AxEnumValue>
 	</EnumValues>
 	<IsExtensible>true</IsExtensible>
 </AxEnum>

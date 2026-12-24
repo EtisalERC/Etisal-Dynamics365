@@ -53,13 +53,17 @@ public class ETISCourierReturn extends FormRun
             qbds.clearSortIndex();
             qbds.addSortField(fieldNum(ETISCourierReturn, ReportedDateTime), SortOrder::Ascending);
 
-            // The menu item "Courier returns to confirm" passes the status; "Courier returns" shows all.
+            // The menu item "Courier returns to confirm" passes the status; "All courier returns" shows all.
             if (element.args().parmEnumType() == enumNum(ETISCourierReturnStatus) && element.args().parmEnum())
             {
                 QueryBuildRange statusRange = qbds.addRange(fieldNum(ETISCourierReturn, Status));
                 statusRange.value(queryValue(element.args().parmEnum()));
                 statusRange.status(RangeStatus::Locked);
                 element.design().caption("@ETISCourierReturn:ToConfirm");
+            }
+            else
+            {
+                element.design().caption("@ETISCourierReturn:AllReturns");
             }
         }
 

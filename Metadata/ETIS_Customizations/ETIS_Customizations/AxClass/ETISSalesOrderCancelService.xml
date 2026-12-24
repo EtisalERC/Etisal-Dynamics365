@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderCancelService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Custom service that cancels an open Magento order.
+/// Exposed as /api/services/ETISSalesOrderServices/ETISSalesOrderCancelService/cancelSalesOrder.
+/// </summary>
+/// <remarks>
+/// Only an order that is still completely open can be cancelled: nothing picked, shipped or invoiced.
+/// The reason is optional. The order stays in Dynamics 365 with status Canceled and its reservations are released.
+/// A payment of the order is left as it is: nothing is refunded or reversed.
+/// A repeated call changes nothing and answers Existing.
+/// </remarks>
+public class ETISSalesOrderCancelService
+{
+    public const str StatusCancelled = 'Cancelled';
+    public const str StatusExisting  = 'Existing';
+    public const str StatusError     = 'Error';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>cancelSalesOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Cancels an open sales order.
+    /// </summary>
+    /// <param name = "_contract">The order and, when there is one, the reason.</param>
+    /// <returns>The cancelled order, or the reason why it was not cancelled.</returns>
+    public ETISSalesOrderCancelResponse cancelSalesOrder(ETISSalesOrderCancelRequest _contract)
+    {
+        ETISSalesOrderCancelResponse response;
+        int         infologStart = infologLine();
+        DataAreaId  company = ETISSalesOrderService::DefaultCompany;
+        RefRecId    salesTableRecId;
+
+        ETISApiRequestLogger logger = ETISApiRequestLogger::construct(ETISApiOperation::SalesOrderCancel);
+
+        if (_contract)
+        {
+            logger.parmRequestId(_contract.parmRequestId());
+            logger.parmCorrelationId(_contract.parmCorrelationId());
+            logger.parmExternalReference(_contract.parmMagentoOrderNumber());
+
+            if (strLRTrim(_contract.parmCompany()))
+            {
+                company = strLRTrim(_contract.parmCompany());
+            }
+        }
+
+        logger.parmLegalEntity(xDataArea::exist(company) ? xDataArea::find(company).Id : company);
+        logger.start(_contract);
+
+        try
+        {
+            if (!_contract)
+            {
+                throw error("The request is empty: send the order in _contract.");
+            }
+
+            if (!xDataArea::exist(company))
+            {
+                throw error(strFmt("Company %1 does not exist.", company));
+            }
+
+            company = xDataArea::find(company).Id;
+
+            changecompany(company)
+            {
+                response = this.process(_contract);
+                salesTableRecId = SalesTable::find(response.parmSalesId()).RecId;
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            System.Exception clrException = CLRInterop::getLastException();
+            str clrMessage = clrException ? clrException.get_Message() : '';
+
+            if (clrException && clrException.get_InnerException())
+            {
+                clrMessage = clrException.get_InnerException().get_Message();
+            }
+
+            response = ETISSalesOrderCancelService::errorResponse(_contract, company, strLRTrim(ETISMagentoHttpSender::infologText(infologStart) + ' ' + clrMessage));
+        }
+        catch
+        {
+            response = ETISSalesOrderCancelService::errorResponse(_contract, company, ETISMagentoHttpSender::infologText(infologStart));
+        }
+
+        // The outcome is in the response: do not leave the messages in the infolog.
+        if (infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        response.parmRequestId(logger.parmRequestId());
+
+        ETISApiLogStatus logStatus = ETISApiLogStatus::Error;
+
+        if (response.parmSuccess())
+        {
+            logStatus = response.parmIsDuplicate() ? ETISApiLogStatus::Existing : ETISApiLogStatus::Success;
+        }
+
+        logger.finish(
+            logStatus,
+            response.parmSalesId(),
+            salesTableRecId,
+            response,
+            response.parmSuccess() ? '' : response.parmMessage());
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>process</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCancelResponse process(ETISSalesOrderCancelRequest _contract)
+    {
+        ETISSalesOrderCancelResponse response;
+
+        ttsbegin;
+
+        // Locks the order: a second call for the same order waits here, then finds it cancelled.
+        SalesTable  salesTable  = this.findOrder(_contract);
+        boolean     isDuplicate = salesTable.SalesStatus == SalesStatus::Canceled;
+
+        if (!isDuplicate)
+        {
+            ETISSalesOrderCancelService::checkOpen(salesTable);
+
+            this.cancelOrder(salesTable.SalesId, strLRTrim(_contract.parmCancellationReason()));
+        }
+
+        response = this.buildResponse(salesTable.SalesId, isDuplicate);
+
+        ttscommit;
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findOrder</Name>
+				<Source><![CDATA[
+    private SalesTable findOrder(ETISSalesOrderCancelRequest _contract)
+    {
+        SalesTable              salesTable;
+        SalesTable              other;
+        ETISMagentoOrderNumber  magentoOrderNumber = strLRTrim(_contract.parmMagentoOrderNumber());
+        SalesId                 salesId = strLRTrim(_contract.parmSalesId());
+
+        if (!magentoOrderNumber)
+        {
+            throw error("MagentoOrderNumber is required.");
+        }
+
+        select pessimisticlock firstonly salesTable
+            order by RecId
+            where salesTable.ETISMagentoOrderNumber == magentoOrderNumber
+               && (salesId == '' || salesTable.SalesId == salesId);
+
+        if (!salesTable.RecId)
+        {
+            throw error(salesId
+                ? strFmt("Sales order %1 with Magento order number %2 does not exist in company %3.", salesId, magentoOrderNumber, curExt())
+                : strFmt("No sales order with Magento order number %1 exists in company %2.", magentoOrderNumber, curExt()));
+        }
+
+        if (!salesId)
+        {
+            select firstonly RecId from other
+                where other.ETISMagentoOrderNumber == magentoOrderNumber
+                   && other.RecId                  != salesTable.RecId;
+
+            if (other.RecId)
+            {
+                throw error(strFmt("More than one sales order has Magento order number %1. Send SalesId.", magentoOrderNumber));
+            }
+        }
+
+        return salesTable;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkOpen</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Throws when anything of the order is already picked, shipped or invoiced.
+    /// </summary>
+    /// <remarks>
+    /// Picked covers a posted packing slip, a picking list that is not finished, and quantities or serial numbers
+    /// already picked for the order. A packing slip that was cancelled again does not count. Reserved stock is not picked.
+    /// </remarks>
+    public static void checkOpen(SalesTable _salesTable)
+    {
+        CustInvoiceTrans    invoiceTrans;
+        CustPackingSlipJour packingSlip;
+        WMSPickingRoute     pickingRoute;
+        InventTrans         inventTrans;
+        InventTransOrigin   inventTransOrigin;
+
+        select firstonly InvoiceId from invoiceTrans
+            where invoiceTrans.OrigSalesId == _salesTable.SalesId;
+
+        if (_salesTable.SalesStatus == SalesStatus::Invoiced || invoiceTrans.InvoiceId)
+        {
+            throw error(strFmt("Order %1 is already invoiced, so it cannot be cancelled.", _salesTable.SalesId));
+        }
+
+        while select packingSlip
+            where packingSlip.SalesId == _salesTable.SalesId
+        {
+            if (!packingSlip.isCanceled())
+            {
+                throw error(strFmt("Order %1 is already picked with packing slip %2, so it cannot be cancelled.", _salesTable.SalesId, packingSlip.PackingSlipId));
+            }
+        }
+
+        if (_salesTable.SalesStatus != SalesStatus::Backorder)
+        {
+            throw error(strFmt("Order %1 has status %2, so it cannot be cancelled.", _salesTable.SalesId, _salesTable.SalesStatus));
+        }
+
+        select firstonly PickingRouteID from pickingRoute
+            where pickingRoute.TransType        == InventTransType::Sales
+               && pickingRoute.TransRefId       == _salesTable.SalesId
+               && pickingRoute.ExpeditionStatus != WMSExpeditionStatus::Cancelled
+               && pickingRoute.ExpeditionStatus != WMSExpeditionStatus::Complete;
+
+        if (pickingRoute.PickingRouteID)
+        {
+            throw error(strFmt("The store is already picking order %1 with picking list %2, so it cannot be cancelled.", _salesTable.SalesId, pickingRoute.PickingRouteID));
+        }
+
+        select firstonly RecId from inventTrans
+            where (inventTrans.StatusIssue == StatusIssue::Picked
+                || inventTrans.StatusIssue == StatusIssue::Deducted
+                || inventTrans.StatusIssue == StatusIssue::Sold)
+            exists join inventTransOrigin
+                where inventTransOrigin.RecId             == inventTrans.InventTransOrigin
+                   && inventTransOrigin.ReferenceCategory == InventTransType::Sales
+                   && inventTransOrigin.ReferenceId       == _salesTable.SalesId;
+
+        if (inventTrans.RecId)
+        {
+            throw error(strFmt("The store has already picked items of order %1, so it cannot be cancelled.", _salesTable.SalesId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cancelOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Runs the standard cancellation of the order, which also releases its reservations, and saves the reason.
+    /// </summary>
+    private void cancelOrder(SalesId _salesId, ETISCancellationReason _reason)
+    {
+        if (!SalesUpdateRemain::construct().cancelOpenOrderLinesDeliveryRemainder(SalesTable::find(_salesId, true)))
+        {
+            throw error(strFmt("Order %1 could not be cancelled.", _salesId));
+        }
+
+        SalesTable salesTable = SalesTable::find(_salesId, true);
+
+        if (salesTable.SalesStatus != SalesStatus::Canceled)
+        {
+            throw error(strFmt("Order %1 could not be cancelled completely, so nothing was changed.", _salesId));
+        }
+
+        salesTable.ETISCancellationReason = _reason;
+        salesTable.ETISCancelledDateTime  = DateTimeUtil::utcNow();
+        salesTable.update();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>paymentJournal</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The payment journal the sales order API created for the order; empty when the order came without a payment.
+    /// </summary>
+    private static LedgerJournalId paymentJournal(SalesTable _salesTable)
+    {
+        LedgerJournalTrans  journalTrans;
+        CustAccount         custAccount = _salesTable.InvoiceAccount ? _salesTable.InvoiceAccount : _salesTable.CustAccount;
+
+        // ETISSalesOrderService.createPayment writes the order number in the text of the journal line.
+        str paymentText = strFmt("Payment for sales order %1*", _salesTable.SalesId);
+
+        RecId ledgerDimension = LedgerDynamicAccountHelper::getDynamicAccountFromAccountNumber(custAccount, LedgerJournalACType::Cust);
+
+        select firstonly JournalNum from journalTrans
+            order by RecId desc
+            where journalTrans.AccountType     == LedgerJournalACType::Cust
+               && journalTrans.LedgerDimension == ledgerDimension
+               && journalTrans.Txt             like paymentText;
+
+        return journalTrans.JournalNum;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildResponse</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCancelResponse buildResponse(SalesId _salesId, boolean _isDuplicate)
+    {
+        ETISSalesOrderCancelResponse response = new ETISSalesOrderCancelResponse();
+        SalesTable      salesTable = SalesTable::find(_salesId);
+        LedgerJournalId paymentJournalNum = ETISSalesOrderCancelService::paymentJournal(salesTable);
+        str             message = _isDuplicate
+            ? strFmt("Sales order %1 was already cancelled. Nothing was changed.", _salesId)
+            : strFmt("Sales order %1 is cancelled.", _salesId);
+
+        if (paymentJournalNum)
+        {
+            message += ' ' + strFmt("Its payment in journal %1 is not refunded or reversed.", paymentJournalNum);
+        }
+
+        response.parmSuccess(true);
+        response.parmStatus(_isDuplicate ? StatusExisting : StatusCancelled);
+        response.parmIsDuplicate(_isDuplicate);
+        response.parmMessage(message);
+        response.parmCompany(salesTable.DataAreaId);
+        response.parmMagentoOrderNumber(salesTable.ETISMagentoOrderNumber);
+        response.parmSalesId(salesTable.SalesId);
+        response.parmSalesStatus(enum2Symbol(enumNum(SalesStatus), enum2int(salesTable.SalesStatus)));
+        response.parmCancellationReason(salesTable.ETISCancellationReason);
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>errorResponse</Name>
+				<Source><![CDATA[
+    private static ETISSalesOrderCancelResponse errorResponse(ETISSalesOrderCancelRequest _contract, DataAreaId _company, str _message)
+    {
+        ETISSalesOrderCancelResponse response = new ETISSalesOrderCancelResponse();
+
+        response.parmSuccess(false);
+        response.parmStatus(StatusError);
+        response.parmCompany(_company);
+        response.parmMessage(_message ? _message : "The request failed.");
+
+        if (_contract)
+        {
+            response.parmMagentoOrderNumber(_contract.parmMagentoOrderNumber());
+        }
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -982,15 +982,30 @@
       <Name>ETISShipmentStatusService</Name>
       <Link>Classes\ETISShipmentStatusService</Link>
     </Content>
+    <Content Include="AxClass\ETISSalesOrderCancelService">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderCancelService</Name>
+      <Link>Classes\ETISSalesOrderCancelService</Link>
+    </Content>
     <Content Include="AxClass\ETISShipmentStatusRequest">
       <SubType>Content</SubType>
       <Name>ETISShipmentStatusRequest</Name>
       <Link>Classes\ETISShipmentStatusRequest</Link>
     </Content>
+    <Content Include="AxClass\ETISSalesOrderCancelRequest">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderCancelRequest</Name>
+      <Link>Classes\ETISSalesOrderCancelRequest</Link>
+    </Content>
     <Content Include="AxClass\ETISShipmentStatusResponse">
       <SubType>Content</SubType>
       <Name>ETISShipmentStatusResponse</Name>
       <Link>Classes\ETISShipmentStatusResponse</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderCancelResponse">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderCancelResponse</Name>
+      <Link>Classes\ETISSalesOrderCancelResponse</Link>
     </Content>
     <Content Include="AxEnum\ETISDeliveryStatus">
       <SubType>Content</SubType>
@@ -1006,6 +1021,11 @@
       <SubType>Content</SubType>
       <Name>ETISNonDeliveryReasonText</Name>
       <Link>Extended Data Types\ETISNonDeliveryReasonText</Link>
+    </Content>
+    <Content Include="AxEdt\ETISCancellationReason">
+      <SubType>Content</SubType>
+      <Name>ETISCancellationReason</Name>
+      <Link>Extended Data Types\ETISCancellationReason</Link>
     </Content>
     <Content Include="AxTable\ETISNonDeliveryReason">
       <SubType>Content</SubType>
@@ -1042,10 +1062,20 @@
       <Name>ETISShipmentStatusService</Name>
       <Link>Security Privileges\ETISShipmentStatusService</Link>
     </Content>
+    <Content Include="AxSecurityPrivilege\ETISSalesOrderCancelService">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderCancelService</Name>
+      <Link>Security Privileges\ETISSalesOrderCancelService</Link>
+    </Content>
     <Content Include="AxService\ETISShipmentStatusService">
       <SubType>Content</SubType>
       <Name>ETISShipmentStatusService</Name>
       <Link>Services\ETISShipmentStatusService</Link>
+    </Content>
+    <Content Include="AxService\ETISSalesOrderCancelService">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderCancelService</Name>
+      <Link>Services\ETISSalesOrderCancelService</Link>
     </Content>
     <Content Include="AxLabelFile\ETISDelivery_en-US">
       <SubType>Content</SubType>

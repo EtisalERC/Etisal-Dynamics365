@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxService xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderCancelService</Name>
+	<Class>ETISSalesOrderCancelService</Class>
+	<Description>Cancel an open Magento order that is not picked or invoiced.</Description>
+	<ExternalName>ETISSalesOrderCancelService</ExternalName>
+	<ServiceOperations>
+		<AxServiceOperation>
+			<Name>cancelSalesOrder</Name>
+			<Method>cancelSalesOrder</Method>
+		</AxServiceOperation>
+	</ServiceOperations>
+</AxService>

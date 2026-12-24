@@ -94,6 +94,22 @@
 			<AssetClassification>Customer Content</AssetClassification>
 			<EnumType>ETISCourierReturnStatus</EnumType>
 		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ETISCancellationReason</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISCancellationReason</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>ETISCancelledDateTime</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<HelpText>@ETISOrderSource:ETISCancelledDateTimeHelp</HelpText>
+			<Label>@ETISOrderSource:ETISCancelledDateTime</Label>
+		</AxTableField>
 	</Fields>
 	<FullTextIndexes />
 	<Indexes>

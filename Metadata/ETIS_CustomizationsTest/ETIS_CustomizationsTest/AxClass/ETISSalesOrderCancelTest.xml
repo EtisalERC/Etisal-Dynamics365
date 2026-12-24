@@ -1,0 +1,354 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderCancelTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// End-to-end test of the order cancellation API in company erc: creates Magento orders in different states and cancels them.
+/// Commits: leaves the orders, one payment journal, one picking list, packing slips and one invoice.
+/// Results go to C:\Temp\ETISSalesOrderCancelTest.
+/// </summary>
+[SysTestTarget(classStr(ETISSalesOrderCancelService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISSalesOrderCancelTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISSalesOrderCancelTest';
+    public const str Customer     = 'B2C-86136';
+    public const str Store        = 'E-Comm';
+    public const str Item         = '5301AQDK';
+
+    str report;
+    str stamp;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>number</Name>
+				<Source><![CDATA[
+    private str number(str _suffix)
+    {
+        return 'MAG-CAN-' + stamp + '-' + _suffix;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>order</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCreateResponse order(str _suffix, Qty _qty = 1, str _serial = '', real _payment = 0)
+    {
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+        request.parmCompany('erc');
+        request.parmCustomerAccount(Customer);
+        request.parmStoreCode(Store);
+        request.parmMagentoOrderNumber(this.number(_suffix));
+        request.parmLines(new List(Types::Class));
+
+        ETISSalesOrderLineContract line = new ETISSalesOrderLineContract();
+        line.parmItemId(Item);
+        line.parmQuantity(_qty);
+        line.parmSalesPrice(1000);
+
+        if (_serial)
+        {
+            List serials = new List(Types::String);
+            serials.addEnd(_serial);
+            line.parmSerialNumbers(serials);
+        }
+
+        request.parmLines().addEnd(line);
+
+        if (_payment)
+        {
+            ETISSalesOrderPaymentContract payment = new ETISSalesOrderPaymentContract();
+            payment.parmPaymentMethod('CASH');
+            payment.parmAmount(_payment);
+            request.parmPayment(payment);
+        }
+
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cancel</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCancelResponse cancel(str _suffix, str _reason = '', str _salesId = '')
+    {
+        ETISSalesOrderCancelRequest request = new ETISSalesOrderCancelRequest();
+        request.parmCompany('erc');
+        request.parmMagentoOrderNumber(_suffix ? this.number(_suffix) : '');
+        request.parmSalesId(_salesId);
+        request.parmCancellationReason(_reason);
+
+        ETISSalesOrderCancelResponse response = new ETISSalesOrderCancelService().cancelSalesOrder(request);
+
+        report += strFmt('%1\r\n  %2\r\n  %3\r\n', _suffix, FormJsonSerializer::serializeClass(request), FormJsonSerializer::serializeClass(response));
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllText(System.IO.Path::Combine(OutputFolder, 'result.txt'), report);
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refused</Name>
+				<Source><![CDATA[
+    /// The call fails and the order keeps its status, without a reason.
+    private void refused(str _suffix, SalesId _salesId, str _expectedText)
+    {
+        SalesStatus before = SalesTable::find(_salesId).SalesStatus;
+        ETISSalesOrderCancelResponse response = this.cancel(_suffix, 'Should not be saved');
+
+        this.assertFalse(response.parmSuccess(), _suffix + ' is refused');
+        this.assertEquals('Error', response.parmStatus());
+        this.assertTrue(strScan(response.parmMessage(), _expectedText, 1, strLen(response.parmMessage())) > 0, _suffix + ': ' + response.parmMessage());
+
+        SalesTable salesTable = SalesTable::find(_salesId);
+        this.assertEquals(before, salesTable.SalesStatus, _suffix + ' keeps its status');
+        this.assertEquals('', salesTable.ETISCancellationReason);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>reserve</Name>
+				<Source><![CDATA[
+    private void reserve(SalesId _salesId, Qty _qty)
+    {
+        SalesLine salesLine;
+
+        ttsbegin;
+        select forupdate firstonly salesLine where salesLine.SalesId == _salesId;
+        salesLine.SalesDeliverNow  = _qty;
+        salesLine.InventDeliverNow = _qty;
+        salesLine.update();
+        InventUpd_Reservation::newMovement(InventMovement::construct(salesLine), -_qty, true).updateNow();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>post</Name>
+				<Source><![CDATA[
+    private void post(SalesId _salesId, DocumentStatus _document, SalesUpdate _update)
+    {
+        SalesFormLetter::construct(_document).update(SalesTable::find(_salesId), systemDateGet(), _update, AccountOrder::None, NoYes::No, NoYes::No);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>onHand</Name>
+				<Source><![CDATA[
+    private static Qty onHand()
+    {
+        InventSum   inventSum;
+        InventDim   inventDim;
+
+        select sum(AvailPhysical) from inventSum
+            where inventSum.ItemId == Item
+               && inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.InventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == 'E-Commerce';
+
+        return inventSum.AvailPhysical;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>freeSerial</Name>
+				<Source><![CDATA[
+    private static InventSerialId freeSerial()
+    {
+        InventSum   inventSum;
+        InventDim   inventDim;
+
+        select firstonly inventDim
+            where inventDim.InventLocationId == 'E-Commerce'
+               && inventDim.inventSerialId   != ''
+            exists join inventSum
+                where inventSum.InventDimId   == inventDim.InventDimId
+                   && inventSum.ItemId        == Item
+                   && inventSum.Closed        == NoYes::No
+                   && inventSum.AvailPhysical >= 1;
+
+        return inventDim.inventSerialId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCancel</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testCancel()
+    {
+        ETISSalesOrderCancelResponse response;
+        SalesTable  salesTable;
+        SalesId     salesId;
+
+        stamp = strRem(strRem(strRem(DateTimeUtil::toStr(DateTimeUtil::utcNow()), '-'), ':'), 'T');
+
+        Qty before = ETISSalesOrderCancelTest::onHand();
+
+        // A. Open and paid, no reason sent; repeated; created again.
+        ETISSalesOrderCreateResponse created = this.order('A', 1, '', 1000);
+        salesId = created.parmSalesId();
+        response = this.cancel('A');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals('Cancelled', response.parmStatus());
+        this.assertEquals('Canceled', response.parmSalesStatus());
+        this.assertEquals(salesId, response.parmSalesId());
+        this.assertEquals('', response.parmCancellationReason());
+        salesTable = SalesTable::find(salesId);
+        this.assertEquals(SalesStatus::Canceled, salesTable.SalesStatus);
+        this.assertTrue(salesTable.ETISCancelledDateTime != utcDateTimeNull(), 'Cancelled at is filled');
+        LedgerJournalTrans payment;
+        select firstonly payment where payment.JournalNum == created.parmPayment().parmJournalNum();
+        this.assertEquals(1000, payment.AmountCurCredit, 'The payment is not touched');
+        this.assertTrue(strScan(response.parmMessage(), payment.JournalNum, 1, 1000) > 0, 'The message names the payment');
+        response = this.cancel('A', 'Too late');
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals('Existing', response.parmStatus());
+        this.assertTrue(response.parmIsDuplicate());
+        this.assertEquals('', SalesTable::find(salesId).ETISCancellationReason, 'A repeat changes nothing');
+        this.assertEquals(salesId, this.order('A').parmSalesId(), 'The same number does not create a new order');
+
+        // B. Reserved stock and a reason longer than the field.
+        salesId = this.order('B').parmSalesId();
+        this.reserve(salesId, 1);
+        this.assertEquals(before - 1, ETISSalesOrderCancelTest::onHand(), 'B is reserved');
+        response = this.cancel('B', strRep('x', 300));
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals(SalesStatus::Canceled, SalesTable::find(salesId).SalesStatus);
+        this.assertEquals(strRep('x', 255), SalesTable::find(salesId).ETISCancellationReason);
+        this.assertEquals(before, ETISSalesOrderCancelTest::onHand(), 'B is available again');
+
+        // C. Serial number already picked.
+        salesId = this.order('C', 1, ETISSalesOrderCancelTest::freeSerial()).parmSalesId();
+        this.refused('C', salesId, 'already picked');
+
+        // D. Packing slip posted, then invoiced.
+        salesId = this.order('D').parmSalesId();
+        this.reserve(salesId, 1);
+        this.post(salesId, DocumentStatus::PackingSlip, SalesUpdate::DeliverNow);
+        this.refused('D', salesId, 'already picked with packing slip');
+        this.post(salesId, DocumentStatus::Invoice, SalesUpdate::PackingSlip);
+        this.refused('D', salesId, 'already invoiced');
+
+        // E. One of two units shipped.
+        salesId = this.order('E', 2).parmSalesId();
+        this.reserve(salesId, 1);
+        this.post(salesId, DocumentStatus::PackingSlip, SalesUpdate::DeliverNow);
+        this.assertEquals(SalesStatus::Backorder, SalesTable::find(salesId).SalesStatus);
+        this.refused('E', salesId, 'already picked with packing slip');
+
+        // F. Picking list posted.
+        salesId = this.order('F').parmSalesId();
+        this.reserve(salesId, 1);
+        this.post(salesId, DocumentStatus::PickingList, SalesUpdate::All);
+        WMSPickingRoute route;
+        select firstonly route where route.TransRefId == salesId;
+        this.assertTrue(route.PickingRouteID != '', 'Picking list created');
+        info(strFmt('Picking list status: %1', route.ExpeditionStatus));
+        this.refused('F', salesId, 'pick');
+
+        // G. Two orders with one Magento number.
+        salesId = this.order('G1').parmSalesId();
+        SalesId second = this.order('G2').parmSalesId();
+        ttsbegin;
+        salesTable = SalesTable::find(second, true);
+        salesTable.ETISMagentoOrderNumber = this.number('G1');
+        salesTable.update();
+        ttscommit;
+        this.refused('G1', salesId, 'More than one');
+        response = this.cancel('G1', 'Customer changed their mind', second);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals('Customer changed their mind', response.parmCancellationReason());
+        this.assertEquals(SalesStatus::Canceled, SalesTable::find(second).SalesStatus);
+        this.assertEquals(SalesStatus::Backorder, SalesTable::find(salesId).SalesStatus, 'The other order stays open');
+
+        // H. Errors, and the log.
+        this.assertFalse(this.cancel('Z').parmSuccess(), 'Unknown order');
+        this.assertFalse(this.cancel('').parmSuccess(), 'Number required');
+        ETISApiRequestLog log;
+        str reference = this.number('A');
+        select count(RecId) from log
+            where log.ApiOperation == ETISApiOperation::SalesOrderCancel
+               && log.ExternalReference == reference;
+        this.assertEquals(2, any2Int(log.RecId), 'Both calls for A are logged');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openForm</Name>
+				<Source><![CDATA[
+    private void openForm(FormName _formName, str _controlName)
+    {
+        FormRun formRun = classFactory.formRunClass(new Args(_formName));
+
+        formRun.init();
+        formRun.run();
+        this.assertNotNull(formRun.design().controlName(_controlName), _formName + ' shows ' + _controlName);
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testScreens</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testScreens()
+    {
+        this.openForm(formStr(SalesTable), 'SalesTable_ETISCancellationReason');
+        this.assertEquals('All courier returns', new MenuFunction(menuItemDisplayStr(ETISCourierReturnsAll), MenuItemType::Display).label());
+        this.assertEquals('Courier returns to confirm', new MenuFunction(menuItemDisplayStr(ETISCourierReturnsToConfirm), MenuItemType::Display).label());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>tearDown</Name>
+				<Source><![CDATA[
+    /// The test orders must never reach the real Magento: stop their waiting notifications.
+    public void tearDown()
+    {
+        ETISMagentoOutboundQueue    queue;
+        List                        recIds = new List(Types::Int64);
+        str                         pattern = 'MAG-CAN-' + stamp + '*';
+
+        if (stamp)
+        {
+            while select RecId from queue where queue.MagentoOrderNumber like pattern
+            {
+                recIds.addEnd(queue.RecId);
+            }
+
+            ListEnumerator enumerator = recIds.getEnumerator();
+
+            while (enumerator.moveNext())
+            {
+                ETISMagentoOutboundQueue::cancel(enumerator.current());
+            }
+        }
+
+        super();
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
