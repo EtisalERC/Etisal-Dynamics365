@@ -1212,15 +1212,60 @@
       <Name>ETISPriceUploadRun</Name>
       <Link>Security Privileges\ETISPriceUploadRun</Link>
     </Content>
-    <Content Include="AxSecurityDutyExtension\PriceDiscProductPriceDiscMasterMaintain.ETIS_Customizations">
-      <SubType>Content</SubType>
-      <Name>PriceDiscProductPriceDiscMasterMaintain.ETIS_Customizations</Name>
-      <Link>Security Duty Extensions\PriceDiscProductPriceDiscMasterMaintain.ETIS_Customizations</Link>
-    </Content>
     <Content Include="AxLabelFile\ETISPriceUpload_en-US">
       <SubType>Content</SubType>
       <Name>ETISPriceUpload_en-US</Name>
       <Link>Label Files\ETISPriceUpload_en-US</Link>
+    </Content>
+    <Content Include="AxClass\ETISUploadedPriceCalc">
+      <SubType>Content</SubType>
+      <Name>ETISUploadedPriceCalc</Name>
+      <Link>Classes\ETISUploadedPriceCalc</Link>
+    </Content>
+    <Content Include="AxTable\ETISUploadedPriceTmp">
+      <SubType>Content</SubType>
+      <Name>ETISUploadedPriceTmp</Name>
+      <Link>Tables\ETISUploadedPriceTmp</Link>
+    </Content>
+    <Content Include="AxForm\ETISUploadedPrice">
+      <SubType>Content</SubType>
+      <Name>ETISUploadedPrice</Name>
+      <Link>Forms\ETISUploadedPrice</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISUploadedPrice">
+      <SubType>Content</SubType>
+      <Name>ETISUploadedPrice</Name>
+      <Link>Display Menu Items\ETISUploadedPrice</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISPriceUploadLogView">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadLogView</Name>
+      <Link>Security Privileges\ETISPriceUploadLogView</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISUploadedPriceView">
+      <SubType>Content</SubType>
+      <Name>ETISUploadedPriceView</Name>
+      <Link>Security Privileges\ETISUploadedPriceView</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISPriceUploadMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadMaintain</Name>
+      <Link>Security Duties\ETISPriceUploadMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISPriceUploadLogView">
+      <SubType>Content</SubType>
+      <Name>ETISPriceUploadLogView</Name>
+      <Link>Security Duties\ETISPriceUploadLogView</Link>
+    </Content>
+    <Content Include="AxSecurityRole\ETISSalesPriceUploader">
+      <SubType>Content</SubType>
+      <Name>ETISSalesPriceUploader</Name>
+      <Link>Security Roles\ETISSalesPriceUploader</Link>
+    </Content>
+    <Content Include="AxSecurityRole\ETISSalesPriceLogViewer">
+      <SubType>Content</SubType>
+      <Name>ETISSalesPriceLogViewer</Name>
+      <Link>Security Roles\ETISSalesPriceLogViewer</Link>
     </Content>
 </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />

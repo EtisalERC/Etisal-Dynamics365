@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISUploadedPriceCalc</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Calculates the current and the last sales price of every item whose price was uploaded from Excel, and who uploaded it.
+/// </summary>
+/// <remarks>
+/// The current price is read from the active trade agreements, so a change made in the trade agreement journal also shows.
+/// In that case there is no upload that set the price, and the user stays empty.
+/// </remarks>
+public final class ETISUploadedPriceCalc
+{
+    TransDate            priceDate;
+    ETISUploadedPriceTmp result;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    /// <param name = "_priceDate">The date to find the prices for, today by default.</param>
+    public static ETISUploadedPriceCalc construct(TransDate _priceDate = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone()))
+    {
+        ETISUploadedPriceCalc ret = new ETISUploadedPriceCalc();
+
+        ret.priceDate = _priceDate;
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Calculates one row per item of the current company.
+    /// </summary>
+    public ETISUploadedPriceTmp run()
+    {
+        ETISPriceUploadLogLine line;
+
+        while select ItemId from line
+            group by ItemId
+            where line.Result == ETISPriceUploadResult::NewPrice
+               || line.Result == ETISPriceUploadResult::Changed
+        {
+            this.addItem(line.ItemId);
+        }
+
+        return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addItem</Name>
+				<Source><![CDATA[
+    private void addItem(ItemId _itemId)
+    {
+        ETISPriceUploadLogLine latestLine = this.uploadedLine(_itemId, false);
+        ETISPriceUploadLogLine sourceLine = this.uploadedLine(_itemId, true);
+        ETISPriceUploadLog     log;
+        PriceDiscTable         current    = this.currentPrice(latestLine);
+        SalesPrice             lastPrice;
+
+        if (!current.RecId)
+        {
+            // Not valid today: the price starts later or has ended. Show who uploaded the latest one.
+            sourceLine = latestLine;
+        }
+        else if (sourceLine.NewPrice != current.price())
+        {
+            // Changed outside the upload.
+            sourceLine = null;
+        }
+
+        // The log also knows a price that was replaced completely, for example when it was corrected on the same day.
+        if (current.RecId && sourceLine.RecId && sourceLine.FromDate == current.FromDate && sourceLine.OldPrice != current.price())
+        {
+            lastPrice = sourceLine.OldPrice;
+        }
+        if (!lastPrice)
+        {
+            lastPrice = this.earlierPrice(latestLine, current);
+        }
+
+        log = ETISUploadedPriceCalc::findLog(sourceLine.PriceUploadLog);
+
+        result.clear();
+        result.ItemId           = _itemId;
+        result.ItemName         = InventTable::find(_itemId).defaultProductName();
+        result.CurrentPrice     = current.RecId ? current.price() : 0;
+        result.LastPrice        = lastPrice;
+        result.FromDate         = current.FromDate;
+        result.ToDate           = current.ToDate;
+        result.UploadedBy       = log.CreatedBy;
+        result.UploadedDateTime = log.CreatedDateTime;
+        result.insert();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>uploadedLine</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The latest uploaded row of an item. A later upload replaces an earlier one on the same dates.
+    /// </summary>
+    /// <param name = "_onPriceDate">Only rows that are valid on the price date.</param>
+    private ETISPriceUploadLogLine uploadedLine(ItemId _itemId, boolean _onPriceDate)
+    {
+        ETISPriceUploadLogLine line;
+
+        select firstonly line
+            order by RecId desc
+            where line.ItemId == _itemId
+               && (line.Result == ETISPriceUploadResult::NewPrice || line.Result == ETISPriceUploadResult::Changed)
+               && (!_onPriceDate
+                || (line.FromDate <= priceDate && (line.ToDate >= priceDate || line.ToDate == dateNull())));
+
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>currentPrice</Name>
+				<Source><![CDATA[
+    private PriceDiscTable currentPrice(ETISPriceUploadLogLine _line)
+    {
+        PriceDiscTable priceDiscTable;
+        InventDimId    blankDimId = InventDim::inventDimIdBlank();
+
+        select firstonly priceDiscTable
+            order by FromDate desc
+            where priceDiscTable.Relation           == PriceType::PriceSales
+               && priceDiscTable.ItemCode           == PriceDiscProductCodeType::Table
+               && priceDiscTable.ItemRelation       == _line.ItemId
+               && priceDiscTable.AccountCode        == PriceDiscPartyCodeType::All
+               && priceDiscTable.UnitId             == _line.UnitId
+               && priceDiscTable.Currency           == _line.Currency
+               && priceDiscTable.InventDimId        == blankDimId
+               && priceDiscTable.QuantityAmountFrom <= 1
+               && priceDiscTable.QuantityAmountTo   == 0
+               && priceDiscTable.FromDate           <= priceDate
+               && (priceDiscTable.ToDate            >= priceDate || priceDiscTable.ToDate == dateNull());
+
+        return priceDiscTable;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>earlierPrice</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The latest different price that ended before the current one started, or before the price date when there is no current price.
+    /// </summary>
+    private SalesPrice earlierPrice(ETISPriceUploadLogLine _line, PriceDiscTable _current)
+    {
+        PriceDiscTable priceDiscTable;
+        InventDimId    blankDimId = InventDim::inventDimIdBlank();
+        TransDate      before     = _current.RecId ? _current.FromDate : priceDate;
+
+        while select priceDiscTable
+            order by ToDate desc
+            where priceDiscTable.Relation           == PriceType::PriceSales
+               && priceDiscTable.ItemCode           == PriceDiscProductCodeType::Table
+               && priceDiscTable.ItemRelation       == _line.ItemId
+               && priceDiscTable.AccountCode        == PriceDiscPartyCodeType::All
+               && priceDiscTable.UnitId             == _line.UnitId
+               && priceDiscTable.Currency           == _line.Currency
+               && priceDiscTable.InventDimId        == blankDimId
+               && priceDiscTable.QuantityAmountFrom <= 1
+               && priceDiscTable.QuantityAmountTo   == 0
+               && priceDiscTable.ToDate             <  before
+               && priceDiscTable.ToDate             != dateNull()
+        {
+            if (!_current.RecId || priceDiscTable.price() != _current.price())
+            {
+                return priceDiscTable.price();
+            }
+        }
+
+        return 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findLog</Name>
+				<Source><![CDATA[
+    private static ETISPriceUploadLog findLog(RefRecId _recId)
+    {
+        ETISPriceUploadLog log;
+
+        if (_recId)
+        {
+            select firstonly log
+                where log.RecId == _recId;
+        }
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

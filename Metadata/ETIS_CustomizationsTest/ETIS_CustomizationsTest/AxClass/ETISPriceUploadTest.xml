@@ -499,6 +499,15 @@ public class ETISPriceUploadTest extends SysTestCase
         this.assertPrices([[item1, 14\1\2027, '', 120], [item1, 15\1\2027, '', 90], [item1, 20\1\2027, '', 90], [item1, 21\1\2027, '', 120], [item1, 31\1\2027, '', 120]], 'Offer');
         this.assertNoOverlaps();
 
+        // The report on several days
+        this.assertReport(24\12\2026, item1, 0, 0, 'before the first price');
+        this.assertReport(5\1\2027, item1, 100, 0, 'first price');
+        this.assertReport(12\1\2027, item1, 120, 100, 'increase');
+        this.assertReport(16\1\2027, item1, 90, 120, 'offer');
+        this.assertReport(22\1\2027, item1, 120, 90, 'after the offer');
+        this.assertReport(12\1\2027, item2, 180, 200, 'other item');
+        this.assertReport(5\2\2027, item1, 0, 120, 'after the last price');
+
         // 5. Two periods in one file over everything, the last one without an end date
         log = this.upload([
             [item1, 130, 5\1\2027, 25\1\2027],
@@ -519,6 +528,10 @@ public class ETISPriceUploadTest extends SysTestCase
 
         // The price date of erc is the day the order line is entered
         this.upload([[item1, 77, DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone()), DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone())]], 'Today');
+
+        // A correction on the same day: the first price is gone from the trade agreements, but the report still knows it
+        this.upload([[item1, 88, DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone()), DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone())]], 'Corrected');
+        this.assertReport(DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone()), item1, 88, 77, 'corrected today');
 
         // 8. Refused files
         log = this.assertRefused(this.fill([
@@ -544,6 +557,7 @@ public class ETISPriceUploadTest extends SysTestCase
 
         this.checkSalesOrder();
         this.checkForm();
+        this.checkReportForm();
     }
 
 ]]></Source>
@@ -581,7 +595,7 @@ public class ETISPriceUploadTest extends SysTestCase
         ttsabort;
 
         info(strFmt('sales order line of customer %1 today: price %2', customer, found));
-        this.assertRealEquals(77, found, 0.001, 'sales order price');
+        this.assertRealEquals(88, found, 0.001, 'sales order price');
     }
 
 ]]></Source>
@@ -604,6 +618,48 @@ public class ETISPriceUploadTest extends SysTestCase
 
         ETISPriceUploadLog log = formRun.dataSource(1).cursor();
         this.assertEquals('TEST-Text.xlsx', log.FileName, 'newest upload first');
+
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertReport</Name>
+				<Source><![CDATA[
+    private void assertReport(TransDate _date, ItemId _itemId, SalesPrice _current, SalesPrice _last, str _what)
+    {
+        ETISUploadedPriceTmp report = ETISUploadedPriceCalc::construct(_date).run();
+        ETISUploadedPriceTmp row;
+
+        row.linkPhysicalTableInstance(report);
+        select count(RecId) from row where row.ItemId == _itemId;
+        this.assertEquals(1, any2Int(row.RecId), _what + ': one row per item');
+
+        select firstonly row where row.ItemId == _itemId;
+        info(strFmt('  REPORT %1 on %2: current %3, last %4, ', row.ItemId, _date, row.CurrentPrice, row.LastPrice)
+            + strFmt('from %1 to %2, by %3 at %4', row.FromDate, row.ToDate, row.UploadedBy, row.UploadedDateTime));
+        this.assertRealEquals(_current, row.CurrentPrice, 0.001, _what + ': current price');
+        this.assertRealEquals(_last, row.LastPrice, 0.001, _what + ': last price');
+        this.assertEquals(curUserId(), row.UploadedBy, _what + ': user');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkReportForm</Name>
+				<Source><![CDATA[
+    private void checkReportForm()
+    {
+        Args    args    = new Args(formStr(ETISUploadedPrice));
+        FormRun formRun = classFactory.formRunClass(args);
+
+        formRun.init();
+        formRun.run();
+
+        ETISUploadedPriceTmp row = formRun.dataSource(1).cursor();
+        this.assertTrue(row.RecId != 0, 'the report form shows rows');
+        info(strFmt('REPORT FORM first row %1 %2', row.ItemId, row.CurrentPrice));
 
         formRun.close();
     }

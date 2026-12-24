@@ -42,7 +42,7 @@ public class ETISPriceUploadLog extends FormRun
         {
             int ret = super();
 
-            OpenJournalButton.enabled(ETISPriceUploadLog.JournalNum != '');
+            OpenJournalButton.enabled(ETISPriceUploadLog.JournalNum != '' && hasMenuItemAccess(menuItemDisplayStr(PriceDiscAdm), MenuItemType::Display));
 
             return ret;
         }

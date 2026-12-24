@@ -22,6 +22,18 @@
 		</AxMenuElement>
 		<AxMenuElement xmlns=""
 			i:type="AxMenuElementSubMenu">
+			<Name>SalesPrices</Name>
+			<Label>@ETISPriceUpload:MenuPrices</Label>
+			<Elements>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISPriceUploadLog</Name>
+					<MenuItemName>ETISPriceUploadLog</MenuItemName>
+				</AxMenuElement>
+			</Elements>
+		</AxMenuElement>
+		<AxMenuElement xmlns=""
+			i:type="AxMenuElementSubMenu">
 			<Name>PeriodicTasks</Name>
 			<Label>@ETIS_Customizations:ETISIntegrationsPeriodic</Label>
 			<Elements>

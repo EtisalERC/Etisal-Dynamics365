@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceUploadLogView</Name>
+	<Description>@ETISPriceUpload:RoleViewerDesc</Description>
+	<Label>@ETISPriceUpload:DutyLog</Label>
+	<Privileges>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISPriceUploadLogView</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISUploadedPriceView</Name>
+		</AxSecurityPrivilegeReference>
+	</Privileges>
+</AxSecurityDuty>
