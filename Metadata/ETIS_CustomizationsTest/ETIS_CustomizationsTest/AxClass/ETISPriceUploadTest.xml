@@ -111,7 +111,7 @@ public class ETISPriceUploadTest extends SysTestCase
 				<Name>fill</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Fills the real template with rows of [item, price, from, to, customer, price group].
+    /// Fills the real template with rows of [item, price, from, to]. A fifth and sixth value go in the customer and price group columns of the first template.
     /// </summary>
     private System.IO.MemoryStream fill(container _rows, str _fileName)
     {
@@ -130,6 +130,15 @@ public class ETISPriceUploadTest extends SysTestCase
             for (row = 1; row <= conLen(_rows); row++)
             {
                 container values = conPeek(_rows, row);
+
+                if (conLen(values) > 4)
+                {
+                    // get_Item reuses one range object, so each heading is written before the next one is fetched.
+                    var heading = cells.get_Item(1, 5);
+                    heading.set_Value(ETISPriceUploadColumns::CustomerAccount);
+                    heading = cells.get_Item(1, 6);
+                    heading.set_Value(ETISPriceUploadColumns::PriceGroup);
+                }
 
                 for (i = 1; i <= conLen(values); i++)
                 {
@@ -250,8 +259,6 @@ public class ETISPriceUploadTest extends SysTestCase
 
         select firstonly forupdate priceParameters;
         priceParameters.SalesPriceAllItem     = NoYes::Yes;
-        priceParameters.SalesPriceAccountItem = NoYes::Yes;
-        priceParameters.SalesPriceGroupItem   = NoYes::Yes;
         priceParameters.update();
     }
 
@@ -499,11 +506,11 @@ public class ETISPriceUploadTest extends SysTestCase
         this.assertPrices([[item1, 4\1\2027, '', 100], [item1, 5\1\2027, '', 130], [item1, 25\1\2027, '', 130], [item1, 26\1\2027, '', 140], [item1, 1\6\2028, '', 140]], 'Two periods');
         this.assertNoOverlaps();
 
-        // 6. A customer price is separate and wins, also when it is higher
-        log = this.upload([[item1, 150, 1\1\2027, '', customer]], 'Customer');
-        this.assertEquals(1, log.NewRows);
-        this.assertPrices([[item1, 15\1\2027, customer, 150], [item1, 15\1\2027, '', 130]], 'Customer');
-        this.assertNoOverlaps();
+        // 6. The price is for all customers. A file of the first template with a customer in it is refused.
+        this.assertPrices([[item1, 15\1\2027, customer, 130], [item1, 15\1\2027, '', 130]], 'All customers');
+        log = this.assertRefused(this.fill([[item1, 150, 1\1\2027, '', customer]], 'TEST-Customer.xlsx'), 'Customer.xlsx');
+        this.assertEquals(1, log.ErrorRows);
+        this.assertPrices([[item1, 15\1\2027, customer, 130]], 'Customer refused');
 
         // 7. Nothing to change
         log = this.upload([[item1, 130, 5\1\2027, 25\1\2027]], 'Same');

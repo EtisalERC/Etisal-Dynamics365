@@ -8,7 +8,7 @@
 /// </summary>
 /// <remarks>
 /// The whole file is checked first. Then all prices are posted in one trade agreement journal: either every row is used, or none.
-/// Every upload is logged with its rows, also when the file is refused. Items that are not in the file keep their prices.
+/// Prices are for all customers. Every upload is logged with its rows, also when the file is refused. Items that are not in the file keep their prices.
 /// </remarks>
 public class ETISPriceUpload
 {
@@ -288,7 +288,12 @@ public class ETISPriceUpload
         line.FromDate = fromDate;
         line.ToDate   = toDate;
 
-        errors += this.readCustomer(_row, line);
+        // A price of one customer must not become a price for all customers without anybody noticing.
+        if (sheet.getStr(_row, ETISPriceUploadColumns::CustomerAccount) || sheet.getStr(_row, ETISPriceUploadColumns::PriceGroup))
+        {
+            errors += strFmt("@ETISPriceUpload:ErrorAllCustomers", ETISPriceUploadColumns::CustomerAccount, ETISPriceUploadColumns::PriceGroup);
+        }
+        line.Currency = Ledger::accountingCurrency();
 
         if (!errors)
         {
@@ -317,64 +322,11 @@ public class ETISPriceUpload
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>readCustomer</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// Reads who the price is for: a customer, a price group, or all customers when both columns are empty.
-    /// </summary>
-    /// <returns>The problems found.</returns>
-    private container readCustomer(int _row, ETISPriceUploadLogLine _line)
-    {
-        str       customer  = sheet.getStr(_row, ETISPriceUploadColumns::CustomerAccount);
-        str       custGroup = sheet.getStr(_row, ETISPriceUploadColumns::PriceGroup);
-        CustTable custTable;
-        container errors;
-
-        _line.AccountCode = PriceDiscPartyCodeType::All;
-        _line.Currency    = Ledger::accountingCurrency();
-
-        if (customer && custGroup)
-        {
-            errors += "@ETISPriceUpload:ErrorCustomerAndGroup";
-        }
-        else if (customer)
-        {
-            custTable             = CustTable::find(customer);
-            _line.AccountCode     = PriceDiscPartyCodeType::Table;
-            _line.AccountRelation = custTable.RecId ? custTable.AccountNum : customer;
-
-            if (!custTable.RecId)
-            {
-                errors += strFmt("@ETISPriceUpload:ErrorCustomer", customer, curExt());
-            }
-            else if (custTable.Currency)
-            {
-                _line.Currency = custTable.Currency;
-            }
-        }
-        else if (custGroup)
-        {
-            _line.AccountCode     = PriceDiscPartyCodeType::GroupId;
-            _line.AccountRelation = custGroup;
-
-            if (!PriceDiscGroup::exist(ModuleInventCustVend::Cust, PriceGroupType::PriceGroup, custGroup))
-            {
-                errors += strFmt("@ETISPriceUpload:ErrorPriceGroup", custGroup, curExt());
-            }
-        }
-
-        return errors;
-    }
-
-]]></Source>
-			</Method>
-			<Method>
 				<Name>scopeKey</Name>
 				<Source><![CDATA[
     private static str scopeKey(ETISPriceUploadLogLine _line)
     {
-        return strUpr(strFmt('%1|%2|%3|%4|%5', _line.ItemId, enum2Str(_line.AccountCode),
-            _line.AccountRelation, _line.UnitId, _line.Currency));
+        return strUpr(strFmt('%1|%2|%3', _line.ItemId, _line.UnitId, _line.Currency));
     }
 
 ]]></Source>
@@ -388,7 +340,7 @@ public class ETISPriceUpload
 
         if (!scopePeriods.exists(scope))
         {
-            scopePeriods.insert(scope, ETISPriceUploadPeriods::newForScope(_line.ItemId, _line.AccountCode, _line.AccountRelation, _line.UnitId, _line.Currency));
+            scopePeriods.insert(scope, ETISPriceUploadPeriods::newForItem(_line.ItemId, _line.UnitId, _line.Currency));
         }
 
         return scopePeriods.lookup(scope);
@@ -549,8 +501,7 @@ public class ETISPriceUpload
         journalLine.Relation        = PriceType::PriceSales;
         journalLine.ItemCode        = PriceDiscProductCodeType::Table;
         journalLine.ItemRelation    = _line.ItemId;
-        journalLine.AccountCode     = _line.AccountCode;
-        journalLine.AccountRelation = _line.AccountRelation;
+        journalLine.AccountCode     = PriceDiscPartyCodeType::All;
         journalLine.Currency        = _line.Currency;
         journalLine.UnitId          = _line.UnitId;
         journalLine.InventDimId     = InventDim::inventDimIdBlank();
@@ -558,7 +509,7 @@ public class ETISPriceUpload
         journalLine.PriceUnit       = 1;
         journalLine.FromDate        = _line.FromDate;
         journalLine.ToDate          = _line.ToDate;
-        // Stop at this price: a customer price wins over a price group, and a price group over all customers, also when it is higher.
+        // Stop at this price, so that D365 does not look for a lower one.
         journalLine.SearchAgain     = NoYes::No;
 
         return journalLine;
@@ -619,23 +570,9 @@ public class ETISPriceUpload
     /// </summary>
     private void warnNotActivated()
     {
-        ListEnumerator         rowEnum = rows.getEnumerator();
-        ETISPriceUploadLogLine line;
-        Set                    checkedCodes = new Set(Types::Enum);
-
-        while (rowEnum.moveNext())
+        if (!PriceDiscTable::isPartyCodeProductCodeActivated(PriceType::PriceSales, PriceDiscPartyCodeType::All, PriceDiscProductCodeType::Table))
         {
-            line = rowEnum.current();
-
-            if (!checkedCodes.in(line.AccountCode))
-            {
-                checkedCodes.add(line.AccountCode);
-
-                if (!PriceDiscTable::isPartyCodeProductCodeActivated(PriceType::PriceSales, line.AccountCode, PriceDiscProductCodeType::Table))
-                {
-                    warning(strFmt("@ETISPriceUpload:WarnNotActivated", line.AccountCode));
-                }
-            }
+            warning("@ETISPriceUpload:WarnNotActivated");
         }
     }
 

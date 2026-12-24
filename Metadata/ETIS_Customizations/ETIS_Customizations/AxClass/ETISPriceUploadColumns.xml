@@ -18,6 +18,8 @@ public static class ETISPriceUploadColumns
     public const str SalesPrice      = 'Sales price';
     public const str FromDate        = 'From date';
     public const str ToDate          = 'To date';
+
+    // Not in the template: prices are for all customers. Rows that fill in these columns of the first template are refused.
     public const str CustomerAccount = 'Customer account';
     public const str PriceGroup      = 'Price group';
 }
@@ -36,9 +38,7 @@ public static class ETISPriceUploadColumns
             [ETISPriceUploadColumns::ItemNumber,      true,  'S', "@ETISPriceUpload:ColItemNumber",      'TCLSPT766UG'],
             [ETISPriceUploadColumns::SalesPrice,      true,  'N', "@ETISPriceUpload:ColSalesPrice",      '4500'],
             [ETISPriceUploadColumns::FromDate,        true,  'D', "@ETISPriceUpload:ColFromDate",        '2027-01-01'],
-            [ETISPriceUploadColumns::ToDate,          false, 'D', "@ETISPriceUpload:ColToDate",          '2027-01-31'],
-            [ETISPriceUploadColumns::CustomerAccount, false, 'S', "@ETISPriceUpload:ColCustomerAccount", ''],
-            [ETISPriceUploadColumns::PriceGroup,      false, 'S', "@ETISPriceUpload:ColPriceGroup",      '']
+            [ETISPriceUploadColumns::ToDate,          false, 'D', "@ETISPriceUpload:ColToDate",          '2027-01-31']
         ];
     }
 

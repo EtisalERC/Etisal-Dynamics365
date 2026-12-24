@@ -91,23 +91,6 @@ public class ETISPriceUploadLogLine extends common
 			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
 		</AxTableField>
 		<AxTableField xmlns=""
-			i:type="AxTableFieldEnum">
-			<Name>AccountCode</Name>
-			<AllowEdit>No</AllowEdit>
-			<AssetClassification>Customer Content</AssetClassification>
-			<Label>@ETISPriceUpload:AccountCode</Label>
-			<EnumType>PriceDiscPartyCodeType</EnumType>
-		</AxTableField>
-		<AxTableField xmlns=""
-			i:type="AxTableFieldString">
-			<Name>AccountRelation</Name>
-			<AllowEdit>No</AllowEdit>
-			<AssetClassification>Customer Content</AssetClassification>
-			<ExtendedDataType>CustVendRel</ExtendedDataType>
-			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
-			<Label>@ETISPriceUpload:AccountRelation</Label>
-		</AxTableField>
-		<AxTableField xmlns=""
 			i:type="AxTableFieldReal">
 			<Name>OldPrice</Name>
 			<AllowEdit>No</AllowEdit>

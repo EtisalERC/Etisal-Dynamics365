@@ -4,18 +4,16 @@
 	<SourceCode>
 		<Declaration><![CDATA[
 /// <summary>
-/// The sales prices that D365 already has for one item and one price scope (all customers, a customer or a price group),
+/// The sales prices that D365 already has for one item and all customers,
 /// and what remains of them after new prices take over their dates.
 /// </summary>
 /// <remarks>
-/// D365 can pick the lowest or the oldest of several valid prices, so two prices of one scope must never be valid on the same day.
+/// D365 can pick the lowest or the oldest of several valid prices, so two prices of an item must never be valid on the same day.
 /// The rule for what happens to the old price is in <c>applyNewPrice</c>.
 /// </remarks>
 public final class ETISPriceUploadPeriods
 {
     ItemId                  itemId;
-    PriceDiscPartyCodeType  accountCode;
-    CustVendRel             accountRelation;
     UnitOfMeasureSymbol     unitId;
     CurrencyCode            currency;
 
@@ -26,21 +24,19 @@ public final class ETISPriceUploadPeriods
 ]]></Declaration>
 		<Methods>
 			<Method>
-				<Name>newForScope</Name>
+				<Name>newForItem</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Reads the existing prices of a scope.
+    /// Reads the existing prices of an item for all customers.
     /// </summary>
-    public static ETISPriceUploadPeriods newForScope(
+    public static ETISPriceUploadPeriods newForItem(
         ItemId                  _itemId,
-        PriceDiscPartyCodeType  _accountCode,
-        CustVendRel             _accountRelation,
         UnitOfMeasureSymbol     _unitId,
         CurrencyCode            _currency)
     {
         ETISPriceUploadPeriods ret = new ETISPriceUploadPeriods();
 
-        ret.init(_itemId, _accountCode, _accountRelation, _unitId, _currency);
+        ret.init(_itemId, _unitId, _currency);
 
         return ret;
     }
@@ -52,8 +48,6 @@ public final class ETISPriceUploadPeriods
 				<Source><![CDATA[
     private void init(
         ItemId                  _itemId,
-        PriceDiscPartyCodeType  _accountCode,
-        CustVendRel             _accountRelation,
         UnitOfMeasureSymbol     _unitId,
         CurrencyCode            _currency)
     {
@@ -61,8 +55,6 @@ public final class ETISPriceUploadPeriods
         InventDimId    blankDimId = InventDim::inventDimIdBlank();
 
         itemId          = _itemId;
-        accountCode     = _accountCode;
-        accountRelation = _accountRelation;
         unitId          = _unitId;
         currency        = _currency;
         touched         = new Set(Types::Int64);
@@ -72,8 +64,7 @@ public final class ETISPriceUploadPeriods
             where priceDiscTable.Relation        == PriceType::PriceSales
                && priceDiscTable.ItemCode        == PriceDiscProductCodeType::Table
                && priceDiscTable.ItemRelation    == itemId
-               && priceDiscTable.AccountCode     == accountCode
-               && priceDiscTable.AccountRelation == accountRelation
+               && priceDiscTable.AccountCode     == PriceDiscPartyCodeType::All
                && priceDiscTable.UnitId          == unitId
                && priceDiscTable.Currency        == currency
                && priceDiscTable.InventDimId     == blankDimId
