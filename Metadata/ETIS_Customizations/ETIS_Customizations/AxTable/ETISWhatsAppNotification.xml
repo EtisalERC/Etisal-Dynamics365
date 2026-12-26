@@ -87,6 +87,7 @@ public class ETISWhatsAppNotification extends common
             notification.ErrorCode           = 0;
             notification.ErrorMessage        = '';
             notification.HttpStatus          = 0;
+            notification.clearConnectionLost();
             notification.update();
             queued = true;
         }
@@ -94,6 +95,20 @@ public class ETISWhatsAppNotification extends common
         ttscommit;
 
         return queued;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>clearConnectionLost</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Forgets the failed connections: Meta was reached, or the message starts again. The caller updates the row.
+    /// </summary>
+    public void clearConnectionLost()
+    {
+        this.ConnectionFailures     = 0;
+        this.ConnectionLostDateTime = DateTimeUtil::minValue();
     }
 
 ]]></Source>
@@ -290,6 +305,12 @@ public class ETISWhatsAppNotification extends common
 					<DataField>NextAttemptDateTime</DataField>
 				</AxTableFieldGroupField>
 				<AxTableFieldGroupField>
+					<DataField>ConnectionFailures</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ConnectionLostDateTime</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
 					<DataField>AcceptedDateTime</DataField>
 				</AxTableFieldGroupField>
 			</Fields>
@@ -480,6 +501,24 @@ public class ETISWhatsAppNotification extends common
 			<ExtendedDataType>TransDateTime</ExtendedDataType>
 			<HelpText>@ETISWhatsApp:AcceptedDateTimeHelp</HelpText>
 			<Label>@ETISWhatsApp:AcceptedDateTime</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>ConnectionFailures</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<HelpText>@ETISWhatsApp:ConnectionFailuresHelp</HelpText>
+			<Label>@ETISWhatsApp:ConnectionFailures</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>ConnectionLostDateTime</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<HelpText>@ETISWhatsApp:ConnectionLostDateTimeHelp</HelpText>
+			<Label>@ETISWhatsApp:ConnectionLostDateTime</Label>
 		</AxTableField>
 	</Fields>
 	<FullTextIndexes />

@@ -163,6 +163,12 @@ public class ETISWhatsAppNotification extends FormRun
 <DataField>AcceptedDateTime</DataField>
 </AxFormDataSourceField>
 <AxFormDataSourceField>
+<DataField>ConnectionFailures</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>ConnectionLostDateTime</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
 <DataField>CreatedDateTime</DataField>
 </AxFormDataSourceField>
 </Fields>

@@ -8,12 +8,15 @@
 /// </summary>
 /// <remarks>
 /// The calls never throw: every failure comes back in the result, with HTTP status 0 when there was no answer.
+/// After a failure, parmNotSent and parmNoAnswer tell whether the request can have reached Meta.
 /// The access token only goes into the Authorization header and is removed from every text that is kept.
 /// </remarks>
 public final class ETISWhatsAppClient
 {
     ETISWhatsAppParameters  parameters;
     str                     accessToken;
+    boolean                 notSent;
+    boolean                 noAnswer;
 }
 ]]></Declaration>
 		<Methods>
@@ -94,7 +97,11 @@ public final class ETISWhatsAppClient
         System.Net.Http.HttpClient          httpClient;
         System.Net.Http.HttpRequestMessage  request;
         System.Net.Http.HttpResponseMessage response;
+        System.Exception                    ex;
         int                                 infologStart = infologLine();
+
+        notSent  = false;
+        noAnswer = false;
 
         result.parmRequestDateTime(DateTimeUtil::utcNow());
 
@@ -114,8 +121,10 @@ public final class ETISWhatsAppClient
         }
         catch (Exception::CLRError)
         {
+            ex = CLRInterop::getLastException();
+            this.classify(ex);
             result.parmHttpStatus(0);
-            result.parmErrorMessage(this.redact(ETISWhatsAppClient::clrErrorMessage()));
+            result.parmErrorMessage(this.redact(ETISWhatsAppClient::clrErrorMessage(ex)));
         }
         catch
         {
@@ -139,14 +148,100 @@ public final class ETISWhatsAppClient
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>parmNotSent</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// true when the last call failed before a connection to Meta existed, so that Meta cannot have received the request.
+    /// </summary>
+    public boolean parmNotSent(boolean _value = notSent)
+    {
+        notSent = _value;
+        return notSent;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmNoAnswer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// true when the last call failed on the network, in any way: no connection, a broken connection or a timeout.
+    /// </summary>
+    public boolean parmNoAnswer(boolean _value = noAnswer)
+    {
+        noAnswer = _value;
+        return noAnswer;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>classify</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Decides from a .NET exception whether the request can have reached Meta. In doubt it can: only a name that was not
+    /// found, a refused or impossible connection, and a TLS handshake that failed count as not sent.
+    /// </summary>
+    /// <remarks>
+    /// A failed handshake is reported as SendFailure, with an AuthenticationException or a bare IOException inside. A
+    /// connection that breaks while the request is being written has a SocketException inside, and stays in doubt.
+    /// </remarks>
+    private void classify(System.Exception _exception)
+    {
+        System.Exception        ex = _exception;
+        System.Exception        innermost;
+        System.Net.WebException webException;
+        int                     depth;
+
+        while (ex && depth < 8)
+        {
+            if (ex is System.Threading.Tasks.TaskCanceledException || ex is System.Net.Http.HttpRequestException)
+            {
+                noAnswer = true;
+            }
+
+            if (ex is System.Net.WebException)
+            {
+                noAnswer     = true;
+                webException = ex as System.Net.WebException;
+            }
+
+            innermost = ex;
+            ex        = ex.InnerException;
+            depth++;
+        }
+
+        if (!webException)
+        {
+            return;
+        }
+
+        if (webException.Status == System.Net.WebExceptionStatus::NameResolutionFailure
+            || webException.Status == System.Net.WebExceptionStatus::ProxyNameResolutionFailure
+            || webException.Status == System.Net.WebExceptionStatus::ConnectFailure
+            || webException.Status == System.Net.WebExceptionStatus::SecureChannelFailure
+            || webException.Status == System.Net.WebExceptionStatus::TrustFailure)
+        {
+            notSent = true;
+        }
+        else if (webException.Status == System.Net.WebExceptionStatus::SendFailure)
+        {
+            notSent = innermost is System.Security.Authentication.AuthenticationException
+                || innermost is System.IO.IOException;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>clrErrorMessage</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// The messages of the last .NET exception and its inner exceptions. A timeout has no message of its own worth showing.
+    /// The messages of a .NET exception and its inner exceptions. A timeout has no message of its own worth showing.
     /// </summary>
-    private static str clrErrorMessage()
+    private static str clrErrorMessage(System.Exception _exception)
     {
-        System.Exception    ex = CLRInterop::getLastException();
+        System.Exception    ex = _exception;
         str                 text;
         int                 depth;
 

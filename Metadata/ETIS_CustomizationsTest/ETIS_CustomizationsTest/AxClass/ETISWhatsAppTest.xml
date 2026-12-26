@@ -8,8 +8,8 @@
 /// (http://localhost:8768); nothing leaves this machine. The data of the customer is made up.
 /// </summary>
 /// <remarks>
-/// testOrderReceived commits, because a timeout inside a transaction cannot be caught: it deletes its orders and log rows and
-/// restores the settings; the customer "WhatsApp Test Customer" and rows of the API request log stay. testReceipt is rolled
+/// testOrderReceived and testConnectionLost commit, because a timeout inside a transaction cannot be caught: they delete their orders and log rows and
+/// restore the settings; the customer "WhatsApp Test Customer" and rows of the API request log stay. testReceipt is rolled
 /// back and writes the sample PDFs to C:\Etisal Work\WhatsApp.
 /// </remarks>
 [SysTestTarget(classStr(ETISWhatsAppSendService), UtilElementType::Class),
@@ -18,6 +18,7 @@
 public class ETISWhatsAppTest extends SysTestCase
 {
     public const str MockUrl      = 'http://localhost:8768';
+    public const str UnknownHost  = 'https://whatsapp-test.invalid';
     public const str FakeToken    = 'TEST-TOKEN-NOT-REAL-0000';
     public const str OutputFolder = @'C:\Etisal Work\WhatsApp';
     public const str Phone        = '01000009999';
@@ -81,19 +82,20 @@ public class ETISWhatsAppTest extends SysTestCase
 				<Name>configure</Name>
 				<Source><![CDATA[
     /// The scenario of the stand-in is the version part of the URL.
-    private void configure(str _scenario, boolean _enabled = true)
+    private void configure(str _scenario, boolean _enabled = true, str _baseUrl = MockUrl, int _timeout = 2)
     {
         ETISWhatsAppParameters parameters;
 
         ttsbegin;
         parameters = ETISWhatsAppParameters::find(true);
-        parameters.BaseUrl              = MockUrl;
+        parameters.BaseUrl              = _baseUrl;
         parameters.GraphVersion         = _scenario;
         parameters.PhoneNumberId        = '000000000000000';
         parameters.OrderReceivedEnabled = _enabled;
         parameters.ReceiptEnabled       = _enabled;
-        parameters.TimeoutSeconds       = 2;
+        parameters.TimeoutSeconds       = _timeout;
         parameters.MaxAttempts          = 3;
+        parameters.RetryDelayMinutes    = 5;
         parameters.TestMode             = NoYes::No;
         parameters.editAccessToken(true, 'Bearer ' + FakeToken);
         this.assertTrue(parameters.validateWrite(), 'Settings');
@@ -464,6 +466,8 @@ public class ETISWhatsAppTest extends SysTestCase
         this.assertEquals(ETISWhatsAppStatus::Queued, notification.Status, 'Timeout');
         this.assertEquals(0, notification.HttpStatus);
         this.assertTrue(strScan(notification.ErrorMessage, 'may have been sent', 1, 1000) > 0, notification.ErrorMessage);
+        this.assertEquals(2, notification.Attempts, 'A timeout after sending counts as an attempt');
+        this.assertEquals(0, notification.ConnectionFailures, 'A timeout after sending is not a lost connection');
 
         this.configure('ok');
         this.due(first.SalesId);
@@ -509,6 +513,167 @@ public class ETISWhatsAppTest extends SysTestCase
         other = SalesTable::find(other.SalesId, true);
         other.SalesStatus = SalesStatus::Backorder;
         other.doUpdate();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testConnectionLost</Name>
+				<Source><![CDATA[
+    /// No connection to Meta: tried again without using up the attempts, sent once when the connection is back, failed after 24 hours.
+    [SysTestMethod]
+    public void testConnectionLost()
+    {
+        ETISWhatsAppParameters  parameters = ETISWhatsAppParameters::find();
+        Set                     orders = new Set(Types::String);
+
+        buf2Buf(parameters, savedParameters);
+
+        try
+        {
+            this.connectionLost(orders);
+        }
+        finally
+        {
+            this.cleanUp(orders);
+        }
+
+        parameters = ETISWhatsAppParameters::find();
+        this.assertEquals(savedParameters.BaseUrl, parameters.BaseUrl, 'Settings restored');
+        this.assertEquals(savedParameters.TestMode, parameters.TestMode, 'Settings restored');
+        this.assertEquals(savedParameters.OrderReceivedEnabled, parameters.OrderReceivedEnabled, 'Settings restored');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>connectionLost</Name>
+				<Source><![CDATA[
+    private void connectionLost(Set _orders)
+    {
+        CustAccount                 custAccount = this.customer();
+        SalesTable                  first, second;
+        ETISWhatsAppNotification    notification;
+        container                   gaps = [5, 10, 20, 40, 60, 60];
+        int64                       seconds;
+        int                         i;
+
+        // The host does not exist: more tries than the 3 attempts, with growing gaps, and none is counted.
+        this.configure('ok', true, UnknownHost, 10);
+        first = this.openOrder(custAccount, 'true', 'ar');
+        _orders.add(first.SalesId);
+
+        for (i = 1; i <= conLen(gaps); i++)
+        {
+            this.due(first.SalesId);
+            this.sendRun();
+            notification = this.row(first.SalesId);
+            seconds      = DateTimeUtil::getDifference(notification.NextAttemptDateTime, notification.LastAttemptDateTime);
+            this.assertEquals(ETISWhatsAppStatus::Queued, notification.Status, notification.ErrorMessage);
+            this.assertEquals(0, notification.Attempts, 'Not counted');
+            this.assertEquals(i, notification.ConnectionFailures);
+            this.assertEquals(0, notification.HttpStatus);
+            this.assertTrue(seconds >= conPeek(gaps, i) * 60 && seconds <= conPeek(gaps, i) * 60 + 90, strFmt('Gap %1: %2 seconds', i, seconds));
+            this.assertEquals(0, strScan(notification.ErrorMessage, 'may have been sent', 1, 1000), notification.ErrorMessage);
+        }
+
+        // Not due yet: not tried.
+        this.sendRun();
+        this.assertEquals(conLen(gaps), this.row(first.SalesId).ConnectionFailures, 'Waits for the gap');
+
+        // The connection is back: one upload, one message, and nothing in the next run.
+        this.configure('ok');
+        this.due(first.SalesId);
+        this.sendRun();
+        notification = this.row(first.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Accepted, notification.Status, notification.ErrorMessage);
+        this.assertEquals(1, notification.Attempts);
+        this.assertEquals(0, notification.ConnectionFailures, 'Cleared');
+        this.sendRun();
+        this.assertEquals(1, this.calls('media'), 'One upload');
+        this.assertEquals(1, this.calls('messages'), 'One message');
+
+        // The upload gets no answer: safe to repeat, not counted.
+        second = this.openOrder(custAccount, 'true', 'en');
+        _orders.add(second.SalesId);
+        this.configure('slowmedia');
+        this.sendRun();
+        notification = this.row(second.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Queued, notification.Status, notification.ErrorMessage);
+        this.assertEquals(0, notification.Attempts, 'Upload without an answer');
+        this.assertEquals(1, notification.ConnectionFailures);
+        this.assertEquals(0, this.calls('messages'));
+
+        // The PDF is uploaded and the message itself does not get out: refused, no TLS, unknown host.
+        this.lostSince(second.SalesId, 1);
+        this.configure('ok', true, 'http://127.0.0.1:9', 10);
+        this.messageNotSent(second.SalesId, 2);
+        this.configure('ok', true, 'https://localhost:8768', 10);
+        this.messageNotSent(second.SalesId, 3);
+        this.configure('ok', true, UnknownHost, 10);
+        this.messageNotSent(second.SalesId, 4);
+
+        // 23 hours: still tried, the last time when the 24 hours are over. After that: failed, with the reason.
+        this.lostSince(second.SalesId, 23);
+        this.messageNotSent(second.SalesId, 5);
+        notification = this.row(second.SalesId);
+        this.assertTrue(notification.NextAttemptDateTime <= DateTimeUtil::addHours(notification.ConnectionLostDateTime, 24), 'Not after the limit');
+        this.lostSince(second.SalesId, 25);
+        this.due(second.SalesId);
+        this.sendRun();
+        notification = this.row(second.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Failed, notification.Status, 'After 24 hours');
+        this.assertTrue(strScan(notification.ErrorMessage, '24 hours', 1, 1000) > 0, notification.ErrorMessage);
+        this.assertTrue(notification.canResend(), 'Resend allowed');
+
+        // A failed row stays as it is until someone uses Resend; then it goes out once.
+        this.configure('ok');
+        this.sendRun();
+        this.assertEquals(0, this.calls('messages'), 'Failed rows are not sent');
+        this.assertTrue(ETISWhatsAppNotification::resend(notification.RecId), 'Resend');
+        this.assertEquals(0, this.row(second.SalesId).ConnectionFailures, 'Starts again');
+        this.sendRun();
+        this.sendRun();
+        this.assertEquals(ETISWhatsAppStatus::Accepted, this.row(second.SalesId).Status, this.row(second.SalesId).ErrorMessage);
+        this.assertEquals(1, this.calls('messages'), 'One message');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>messageNotSent</Name>
+				<Source><![CDATA[
+    /// One run in which the message, not the upload, cannot reach Meta.
+    private void messageNotSent(SalesId _salesId, int _failures)
+    {
+        ETISWhatsAppNotification notification;
+
+        this.due(_salesId);
+        this.sendRun();
+        notification = this.row(_salesId);
+        this.assertEquals(ETISWhatsAppStatus::Queued, notification.Status, notification.ErrorMessage);
+        this.assertEquals(0, notification.Attempts, notification.ErrorMessage);
+        this.assertEquals(_failures, notification.ConnectionFailures, notification.ErrorMessage);
+        this.assertEquals(0, strScan(notification.ErrorMessage, 'may have been sent', 1, 1000), notification.ErrorMessage);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lostSince</Name>
+				<Source><![CDATA[
+    /// As if the PDF was uploaded and the connection was lost some hours ago.
+    private void lostSince(SalesId _salesId, int _hours)
+    {
+        ETISWhatsAppNotification notification;
+
+        ttsbegin;
+        notification = ETISWhatsAppNotification::find(this.row(_salesId).RecId, true);
+        notification.MediaId                = 'MEDIA-TEST';
+        notification.MediaUploadedDateTime  = DateTimeUtil::utcNow();
+        notification.ConnectionLostDateTime = DateTimeUtil::addHours(DateTimeUtil::utcNow(), -_hours);
+        notification.update();
         ttscommit;
     }
 
