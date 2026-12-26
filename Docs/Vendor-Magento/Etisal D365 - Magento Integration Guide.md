@@ -1,6 +1,6 @@
 # Etisal D365 and Magento integration guide
 
-Version 1.5 · Dec 24, 2026 · For the Magento development team
+Version 1.6 · Dec 26, 2026 · For the Magento development team
 
 ## 1. Overview
 
@@ -276,6 +276,7 @@ Creates one sales order with its lines and, optionally, the customer's payment. 
 | Payment | No | Send it when the customer has already paid |
 | PostingOption | No | Depends on the order type, see below. Default is an open order; `Invoice` invoices the order immediately and cannot be undone |
 | RequestId, CorrelationId | No | Alternative duplicate key, and trace reference |
+| WhatsAppConsent, WhatsAppLanguage | No | Whether the customer agreed to WhatsApp messages, and their language. See below. |
 | Site, Warehouse, SalesPoolId | No | Do not send; they come from the store codes or `StoreCode` |
 
 ### Channel, order type and stores
@@ -324,6 +325,41 @@ Pickup from another store, after the customer collected:
   { "ItemId": "5301AMUX", "Quantity": 1, "SalesPrice": 150, "SerialNumbers": ["SN0001"] }
 ]
 ```
+
+### WhatsApp consent and language
+
+D365 can send the customer two WhatsApp messages, each with a PDF: one when it receives the open order, and one with the receipt after the order is invoiced and the tax authority has accepted the invoice. It sends them only when Magento says that the customer agreed.
+
+These fields are not in UAT yet. Do not send them until Etisal confirms it, because D365 can reject unknown fields.
+
+| Field | Required | Allowed values |
+| --- | --- | --- |
+| WhatsAppConsent | No | `"true"` when the customer agreed to WhatsApp messages about this order, otherwise `"false"`. Send it as text. |
+| WhatsAppLanguage | No | `"ar"` for Arabic or `"en"` for English. If it is not sent or has another value, D365 uses Etisal's default, which is Arabic. |
+
+Put both fields directly inside `_contract`, next to `MagentoOrderNumber`, not inside `ShippingAddress` or `Payment`:
+
+```json
+{
+  "_contract": {
+    "CustomerAccount": "B2C-86136",
+    "MagentoOrderNumber": "100001234",
+    "WhatsAppConsent": "true",
+    "WhatsAppLanguage": "ar",
+    "Lines": [
+      { "ItemId": "5301AMUX", "Quantity": 1, "SalesPrice": 150 }
+    ]
+  }
+}
+```
+
+- **No consent means no WhatsApp message.** If `WhatsAppConsent` is missing, empty or anything other than `"true"`, D365 still creates the order but sends the customer nothing.
+- Send `"true"` only when the customer really agreed, for example with a checkbox at checkout.
+- The consent and language of the first successful call count. Sending the same `MagentoOrderNumber` again changes nothing and sends no second message.
+- The messages go to the customer's mobile number in D365, from API 1, not to `RecipientPhone`. It must be an Egyptian mobile number (010, 011, 012 or 015).
+- Pickup orders get only the receipt, because they are invoiced immediately.
+
+**Stop sending `order_placed`:** when these messages go live, Magento must stop sending its own `order_placed` WhatsApp message. Otherwise the customer gets two messages for the same order. Keep sending it until Etisal confirms the go-live.
 
 ### Shipping address
 
@@ -736,6 +772,7 @@ Never share an exported environment that contains secrets.
 | 2.8 Home delivery with channel and stores | Created, with the same values | Next deployment |
 | 2.9 POS pickup from another store | Created and invoiced | Next deployment |
 | 2.10 Order type missing | Error | Next deployment |
+| 2.11 Home delivery with WhatsApp consent | Created | Not yet, Etisal will confirm |
 | 3.1 Order picked | 2xx from your endpoint | When your endpoint is ready |
 | 3.2 Repeat 3.1 | 2xx, not processed twice | When your endpoint is ready |
 | 3.3 Order picked, partial shipment | 2xx | When your endpoint is ready |
@@ -749,7 +786,7 @@ Never share an exported environment that contains secrets.
 | 5.4 Unknown order | Error | Next deployment |
 | 5.5 Order already picked or invoiced | Error | Next deployment |
 
-Requests 1.1, 1.3, 2.1, 2.3, 2.8, 2.9 and 5.1 create real UAT records, so do not run them in a loop.
+Requests 1.1, 1.3, 2.1, 2.3, 2.8, 2.9, 2.11 and 5.1 create real UAT records, so do not run them in a loop.
 
 Request 2.9 posts an invoice, which cannot be undone. Fill `pickup_store_code` and `serial_number_1` with values from Etisal first.
 
@@ -774,6 +811,8 @@ Folder 5 creates its own order, so it needs no preparation. Only 5.5 uses `magen
 - [ ] List of non-delivery reasons the courier reports
 - [ ] Confirmation that Magento SKUs equal the D365 item numbers, or a mapping list
 - [ ] Confirmation that prices are sent per unit and include 14% VAT
+- [ ] Confirmation of how Magento asks the customer for WhatsApp consent, and where it keeps the customer's language
+- [ ] Confirmation that Magento can stop the `order_placed` WhatsApp message when Etisal asks
 - [ ] List of the Magento and POS stores, to agree a store code for each
 
 Etisal provides the UAT credentials, the store codes, the posted packing slips for testing, and the production URL and credentials before go-live.

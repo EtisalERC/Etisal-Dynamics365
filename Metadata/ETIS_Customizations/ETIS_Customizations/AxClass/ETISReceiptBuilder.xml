@@ -12,12 +12,14 @@
 /// the tax JSON; those of the work order from the sales order and its totals. Prices and discounts of the lines are shown
 /// including VAT, as the customer sees them in Magento. A field without a value is left out. The UUID and the QR code are
 /// shown only when the tax provider returned them. The images ETISReceiptLogo and ETISReceiptAppQr are resources of this
-/// model; while they are the 1-pixel placeholders, the logo and the app block are left out.
+/// model; ETISReceiptAppQr encodes https://etisaleg.com/app. An image of 1 pixel leaves its block out.
 /// </remarks>
 public final class ETISReceiptBuilder
 {
     private const real PageWidth  = 226.77;     // 80 mm
     private const real Margin     = 11.34;      // 4 mm
+    private const real LogoWidth  = 127.56;     // 45 mm
+    private const real AppQrWidth = 70.87;      // 25 mm
     private const real SizeNormal = 7.5;
     private const real SizeSmall  = 6.5;
     private const str  Website    = 'etisalstore.com';
@@ -183,7 +185,7 @@ public final class ETISReceiptBuilder
         ETISTaxParameters   taxParameters = ETISTaxParameters::find();
         str                 taxNumber = parameters.TaxRegistrationNumber;
         str                 contact = parameters.Hotline ? strFmt('Hotline %1', parameters.Hotline) + this.middleDot() + Website : Website;
-        real                height = canvas.drawImage(ETISReceiptCanvas::resourceStream(resourceStr(ETISReceiptLogo)), PageWidth / 2, y, 110, 45);
+        real                height = canvas.drawImage(ETISReceiptCanvas::resourceStream(resourceStr(ETISReceiptLogo)), PageWidth / 2, y, LogoWidth, 45);
 
         if (!taxNumber)
         {
@@ -557,7 +559,7 @@ public final class ETISReceiptBuilder
         this.centeredWrapped("@ETISWhatsApp:ReceiptReturnsArabic", SizeSmall);
         this.centeredWrapped("@ETISWhatsApp:ReceiptConsumerArabic", SizeNormal);
 
-        height = canvas.drawImage(ETISReceiptCanvas::resourceStream(resourceStr(ETISReceiptAppQr)), PageWidth / 2, y + 4, 62, 62);
+        height = canvas.drawImage(ETISReceiptCanvas::resourceStream(resourceStr(ETISReceiptAppQr)), PageWidth / 2, y + 4, AppQrWidth, AppQrWidth);
         if (height)
         {
             y += height + 8;

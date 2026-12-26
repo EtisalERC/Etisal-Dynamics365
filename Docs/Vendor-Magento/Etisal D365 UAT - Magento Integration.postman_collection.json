@@ -3,7 +3,7 @@
     "_postman_id": "7a44acc7-5d6f-4619-bfb5-dc4dc8c7b6d4",
     "name": "Etisal D365 UAT - Magento Integration",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Etisal Dynamics 365 Finance & Operations <-> Magento integration (UAT).\n\n1. Customers: find or create by phone (available in UAT).\n2. Sales orders: create with MagentoOrderNumber, courier, shipping address, payment; duplicates return Status Existing (next UAT deployment).\n3. Order picked: sample of the notification D365 sends to Magento's endpoint (Magento builds it).\n4. Shipment status: send the courier result; delivered is invoiced, not delivered waits until the store confirms the return (next UAT deployment).\n5. Cancel sales order: an open order that is not picked or invoiced; the reason is optional (next UAT deployment).\n\nSetup: import with the environment 'Etisal D365 UAT - Magento Integration', fill tenant_id, client_id, client_secret (from Etisal, secure channel) and, for folder 3, magento_picked_url and magento_auth_token. Send requests one at a time; 1.1, 1.3, 2.1, 2.3, 2.8, 2.9 and 5.1 create real UAT records.\n\nSee 'Etisal D365 - Magento Integration Guide' for the full contract."
+    "description": "Etisal Dynamics 365 Finance & Operations <-> Magento integration (UAT).\n\n1. Customers: find or create by phone (available in UAT).\n2. Sales orders: create with MagentoOrderNumber, courier, shipping address, payment; duplicates return Status Existing (next UAT deployment). WhatsApp consent and language in 2.11 (not in UAT yet).\n3. Order picked: sample of the notification D365 sends to Magento's endpoint (Magento builds it).\n4. Shipment status: send the courier result; delivered is invoiced, not delivered waits until the store confirms the return (next UAT deployment).\n5. Cancel sales order: an open order that is not picked or invoiced; the reason is optional (next UAT deployment).\n\nSetup: import with the environment 'Etisal D365 UAT - Magento Integration', fill tenant_id, client_id, client_secret (from Etisal, secure channel) and, for folder 3, magento_picked_url and magento_auth_token. Send requests one at a time; 1.1, 1.3, 2.1, 2.3, 2.8, 2.9, 2.11 and 5.1 create real UAT records.\n\nSee 'Etisal D365 - Magento Integration Guide' for the full contract."
   },
   "auth": {
     "type": "bearer",
@@ -758,6 +758,52 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"OrderChannel\": \"Online\",\n    \"SourceStoreCode\": \"{{store_code}}\",\n    \"FulfillmentStoreCode\": \"{{fulfillment_store_code}}\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.11 Create order - home delivery with WhatsApp consent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "console.log(r);",
+                  "pm.test('Order created with its channel and stores', () => { pm.expect(r.Success, r.Message).to.eql(true); pm.expect(r.Status).to.eql('Created'); pm.expect(r.OrderChannel).to.eql('Online'); pm.expect(r.OrderType).to.eql('HomeDelivery'); pm.expect(r.FulfillmentStoreCode).to.eql(pm.variables.get('fulfillment_store_code')); });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('magento_order_number_other', 'TEST-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
+            "description": "The customer agreed to WhatsApp messages, in Arabic. WhatsAppConsent is \"true\" or \"false\" and WhatsAppLanguage is \"ar\" or \"en\", both as text and both optional. Without consent the order is created and no WhatsApp message is sent. Expect Status = Created. Creates a real order. Not in UAT yet: do not send these fields until Etisal confirms it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"OrderChannel\": \"Online\",\n    \"OrderType\": \"HomeDelivery\",\n    \"SourceStoreCode\": \"{{store_code}}\",\n    \"FulfillmentStoreCode\": \"{{fulfillment_store_code}}\",\n    \"CreatedByUser\": \"web.user\",\n    \"PostingOption\": \"Open\",\n    \"CourierCode\": \"{{courier_code}}\",\n    \"WhatsAppConsent\": \"true\",\n    \"WhatsAppLanguage\": \"ar\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
