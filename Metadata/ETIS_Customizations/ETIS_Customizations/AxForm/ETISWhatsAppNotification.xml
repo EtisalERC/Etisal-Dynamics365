@@ -127,6 +127,9 @@ public class ETISWhatsAppNotification extends FormRun
 <DataField>PhoneMasked</DataField>
 </AxFormDataSourceField>
 <AxFormDataSourceField>
+<DataField>TestMessage</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
 <DataField>Status</DataField>
 </AxFormDataSourceField>
 <AxFormDataSourceField>
@@ -309,6 +312,16 @@ public class ETISWhatsAppNotification extends FormRun
 	<FormControlExtension
 		i:nil="true" />
 <DataField>Status</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Grid_TestMessage</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>TestMessage</DataField>
 <DataSource>ETISWhatsAppNotification</DataSource>
 <Items />
 </AxFormControl>

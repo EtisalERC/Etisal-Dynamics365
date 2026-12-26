@@ -36,7 +36,57 @@ public class ETISWhatsAppParameters extends FormRun
 <Fields />
 </DataSource>
 </DataSources>
-<DataControls xmlns="" />
+<DataControls xmlns="">
+<Control>
+<Name>SendTestButton</Name>
+<Type>Button</Type>
+<Methods>
+<Method>
+<Name>clicked</Name>
+<Source><![CDATA[
+        public void clicked()
+        {
+            ETISWhatsAppNotification    notification;
+            Dialog                      dialog;
+            DialogField                 typeField, languageField;
+
+            super();
+
+            // What was typed on the screen counts.
+            if (!ETISWhatsAppParameters_ds.validateWrite())
+            {
+                return;
+            }
+            ETISWhatsAppParameters_ds.write();
+
+            dialog        = new Dialog("@ETISWhatsApp:SendTest");
+            dialog.addText("@ETISWhatsApp:SendTestText");
+            typeField     = dialog.addField(enumStr(ETISWhatsAppNotificationType));
+            languageField = dialog.addField(enumStr(ETISWhatsAppLanguage));
+            languageField.value(ETISWhatsAppParameters.DefaultLanguage);
+
+            if (!dialog.run())
+            {
+                return;
+            }
+
+            notification = new ETISWhatsAppSendService().sendTest(typeField.value(), languageField.value());
+
+            if (notification.Status == ETISWhatsAppStatus::Accepted)
+            {
+                info(strFmt("@ETISWhatsApp:SendTestAccepted", notification.PhoneMasked));
+            }
+            else if (notification.RecId)
+            {
+                error(strFmt("@ETISWhatsApp:SendTestFailed", notification.ErrorMessage));
+            }
+        }
+
+]]></Source>
+</Method>
+</Methods>
+</Control>
+</DataControls>
 <Members xmlns="" />
 	</SourceCode>
 	<DataSources>
@@ -55,6 +105,12 @@ public class ETISWhatsAppParameters extends FormRun
 </AxFormDataSourceField>
 <AxFormDataSourceField>
 <DataField>ReceiptEnabledFrom</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>TestMode</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>TestPhoneNumber</DataField>
 </AxFormDataSourceField>
 <AxFormDataSourceField>
 <DataField>BaseUrl</DataField>
@@ -93,6 +149,9 @@ public class ETISWhatsAppParameters extends FormRun
 <DataField>CommercialRegister</DataField>
 </AxFormDataSourceField>
 <AxFormDataSourceField>
+<DataField>TaxRegistrationNumber</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
 <DataField>Hotline</DataField>
 </AxFormDataSourceField>
 <AxFormDataSourceField>
@@ -121,7 +180,39 @@ public class ETISWhatsAppParameters extends FormRun
 	<Type>ActionPane</Type>
 	<FormControlExtension
 		i:nil="true" />
-<Controls />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormActionPaneTabControl">
+	<Name>ActionPaneTabMain</Name>
+	<Type>ActionPaneTab</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormButtonGroupControl">
+	<Name>ButtonGroupMain</Name>
+	<Type>ButtonGroup</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormButtonControl">
+	<Name>SendTestButton</Name>
+<AutoDeclaration>Yes</AutoDeclaration>
+<HelpText>@ETISWhatsApp:SendTestHelp</HelpText>
+<NeedsRecord>Yes</NeedsRecord>
+	<Type>Button</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Text>@ETISWhatsApp:SendTest</Text>
+</AxFormControl>
+</Controls>
+<DataSource>ETISWhatsAppParameters</DataSource>
+</AxFormControl>
+</Controls>
+<Caption>@ETISWhatsApp:ETISWhatsAppParameters</Caption>
+</AxFormControl>
+</Controls>
 <DataSource>ETISWhatsAppParameters</DataSource>
 </AxFormControl>
 <AxFormControl xmlns=""

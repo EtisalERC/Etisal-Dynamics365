@@ -10,6 +10,7 @@
 /// <remarks>
 /// The phone number is only kept masked; the batch job takes it from the customer each time it sends. The answer of Meta is
 /// not kept, because it holds the phone number: only the message ID, or the error, is.
+/// A test message sent from the settings screen has no order: its SourceRecId is negative.
 /// </remarks>
 public class ETISWhatsAppNotification extends common
 {
@@ -44,7 +45,20 @@ public class ETISWhatsAppNotification extends common
     /// </summary>
     public boolean canResend()
     {
-        return this.RecId != 0 && this.Status == ETISWhatsAppStatus::Failed;
+        return this.RecId != 0 && !this.isSampleMessage() && this.Status == ETISWhatsAppStatus::Failed;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isSampleMessage</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether this is a test message sent from the settings screen, with made-up data.
+    /// </summary>
+    public boolean isSampleMessage()
+    {
+        return this.SourceRecId < 0;
     }
 
 ]]></Source>
@@ -137,6 +151,11 @@ public class ETISWhatsAppNotification extends common
     /// </summary>
     public System.IO.MemoryStream pdf()
     {
+        if (this.isSampleMessage())
+        {
+            return ETISReceiptBuilder::samplePdf(this.NotificationType, this.Language, this.MagentoOrderNumber);
+        }
+
         return this.NotificationType == ETISWhatsAppNotificationType::Receipt
             ? ETISReceiptBuilder::pdf(CustInvoiceJour::findRecId(this.SourceRecId))
             : ETISReceiptBuilder::workOrderPdf(SalesTable::find(this.SalesId));
@@ -242,6 +261,9 @@ public class ETISWhatsAppNotification extends common
 				</AxTableFieldGroupField>
 				<AxTableFieldGroupField>
 					<DataField>PhoneMasked</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>TestMessage</DataField>
 				</AxTableFieldGroupField>
 				<AxTableFieldGroupField>
 					<DataField>Language</DataField>
@@ -354,6 +376,15 @@ public class ETISWhatsAppNotification extends common
 			<ExtendedDataType>ETISWhatsAppText</ExtendedDataType>
 			<HelpText>@ETISWhatsApp:PhoneMaskedHelp</HelpText>
 			<Label>@ETISWhatsApp:PhoneMasked</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>TestMessage</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>NoYes</EnumType>
+			<HelpText>@ETISWhatsApp:TestMessageHelp</HelpText>
+			<Label>@ETISWhatsApp:TestMessage</Label>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">

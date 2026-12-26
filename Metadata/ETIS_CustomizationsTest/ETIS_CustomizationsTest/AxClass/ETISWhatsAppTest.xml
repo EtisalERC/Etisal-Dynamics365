@@ -22,6 +22,8 @@ public class ETISWhatsAppTest extends SysTestCase
     public const str OutputFolder = @'C:\Etisal Work\WhatsApp';
     public const str Phone        = '01000009999';
     public const str PhoneWa      = '201000009999';
+    public const str TestPhone    = '01000008888';
+    public const str TestPhoneWa  = '201000008888';
 
     ETISWhatsAppParameters  savedParameters;
     int                     orderCounter;
@@ -92,6 +94,7 @@ public class ETISWhatsAppTest extends SysTestCase
         parameters.ReceiptEnabled       = _enabled;
         parameters.TimeoutSeconds       = 2;
         parameters.MaxAttempts          = 3;
+        parameters.TestMode             = NoYes::No;
         parameters.editAccessToken(true, 'Bearer ' + FakeToken);
         this.assertTrue(parameters.validateWrite(), 'Settings');
         parameters.update();
@@ -865,6 +868,7 @@ public class ETISWhatsAppTest extends SysTestCase
         this.assertEquals('sales_invoice_receipt', parameters.ReceiptTemplateName);
         this.assertEquals(NoYes::No, parameters.OrderReceivedEnabled);
         this.assertEquals(NoYes::No, parameters.ReceiptEnabled);
+        this.assertEquals(NoYes::Yes, parameters.TestMode, 'Test mode starts on');
         this.assertFalse(parameters.hasAccessToken());
         this.assertEquals('', parameters.editAccessToken(false, ''));
 
@@ -879,6 +883,10 @@ public class ETISWhatsAppTest extends SysTestCase
         this.assertFalse(parameters.validateWrite(), 'http');
         parameters.BaseUrl = 'https://graph.facebook.com/';
         this.assertTrue(parameters.validateWrite(), 'https');
+        parameters.TestPhoneNumber = '12345';
+        this.assertFalse(parameters.validateWrite(), 'Test phone number');
+        parameters.TestPhoneNumber = TestPhone;
+        this.assertTrue(parameters.validateWrite(), 'Test phone number');
         parameters.PhoneNumberId = '1';
         this.assertEquals('https://graph.facebook.com/v27.0/1/messages', parameters.endpointUrl('messages'));
         parameters.PhoneNumberId = '';
@@ -945,6 +953,218 @@ public class ETISWhatsAppTest extends SysTestCase
         this.assertEquals(_method, method, 'Payment method');
         this.assertEquals(_amount, amount, 'Paid amount');
         this.assertEquals(_cashOnDelivery, cashOnDelivery, 'Cash on delivery');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testMode</Name>
+				<Source><![CDATA[
+    private void testMode(NoYes _on, str _phone)
+    {
+        ETISWhatsAppParameters parameters;
+
+        ttsbegin;
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.TestMode        = _on;
+        parameters.TestPhoneNumber = _phone;
+        parameters.update();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkOnlyTestPhone</Name>
+				<Source><![CDATA[
+    /// Every message since the last reset went to the test number; the number of the customer is nowhere in the calls.
+    private void checkOnlyTestPhone(int _messages)
+    {
+        str log = this.http('/log');
+        int i, found;
+
+        this.assertEquals(_messages, this.calls('messages'), 'Messages');
+        this.assertEquals(0, strScan(log, subStr(PhoneWa, 3, 10), 1, strLen(log)), 'The number of the customer was used');
+
+        for (i = 0; i < this.calls('media') + _messages; i++)
+        {
+            if (this.value(strFmt('log[%1].what', i)) == 'messages')
+            {
+                this.assertEquals(TestPhoneWa, this.value(strFmt('log[%1].json.to', i)), 'to');
+                found++;
+            }
+        }
+        this.assertEquals(_messages, found);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testTestMode</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testTestMode()
+    {
+        CustAccount                 custAccount;
+        SalesTable                  first, second, invoiced;
+        CustInvoiceJour             jour;
+        ETISWhatsAppNotification    notification;
+        ETISWhatsAppParameters      parameters;
+
+        ETISWhatsAppParameters::find();
+        custAccount = this.customer();
+
+        ttsbegin;
+
+        this.configure('ok');
+        this.testMode(NoYes::Yes, '');
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.ReceiptEnabledFrom = DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), -5);
+        parameters.doUpdate();
+
+        first    = this.openOrder(custAccount, 'true', 'ar');
+        invoiced = this.create(this.invoiceRequest(custAccount, 'en'));
+        jour     = CustInvoiceJour::findFromSalesId(invoiced.SalesId);
+        this.taxRow(jour, ETISTaxDocumentStatus::Submitted, 'SAMPLE-UUID-000000000000000000000003');
+
+        // Test mode without a test number: nothing leaves, nothing is counted.
+        this.assertEquals('', ETISWhatsAppParameters::find().recipient(custAccount), 'No fallback to the customer');
+        this.sendRun();
+        this.assertEquals(0, this.calls('media') + this.calls('messages'), 'No test number');
+        this.assertEquals(ETISWhatsAppStatus::Queued, this.row(first.SalesId).Status);
+        this.assertEquals(0, this.row(first.SalesId).Attempts);
+
+        // With a test number: both go there, marked as a test.
+        this.testMode(NoYes::Yes, TestPhone);
+        this.sendRun();
+        this.checkOnlyTestPhone(2);
+        notification = this.row(first.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Accepted, notification.Status, notification.ErrorMessage);
+        this.assertEquals(NoYes::Yes, notification.TestMessage);
+        this.assertEquals('2010*****888', notification.PhoneMasked);
+        this.assertEquals(NoYes::Yes, this.row(invoiced.SalesId, ETISWhatsAppNotificationType::Receipt).TestMessage);
+
+        // A failed message sent again in test mode: still the test number.
+        second = this.openOrder(custAccount, 'true', 'en');
+        this.configure('e131026');
+        this.testMode(NoYes::Yes, TestPhone);
+        this.sendRun();
+        this.checkOnlyTestPhone(1);
+        this.assertEquals(ETISWhatsAppStatus::Failed, this.row(second.SalesId).Status);
+        ETISWhatsAppNotification::resend(this.row(second.SalesId).RecId);
+        this.http('/reset');
+        this.sendRun();
+        this.checkOnlyTestPhone(1);
+
+        // Test mode off: to the customer, not marked.
+        ETISWhatsAppNotification::resend(this.row(second.SalesId).RecId);
+        this.configure('ok');
+        this.sendRun();
+        this.assertEquals(PhoneWa, this.value('log[1].json.to'), 'Live');
+        this.assertEquals(NoYes::No, this.row(second.SalesId).TestMessage);
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sampleMessage</Name>
+				<Source><![CDATA[
+    private void sampleMessage(ETISWhatsAppNotificationType _type, ETISWhatsAppLanguage _language, str _template, str _code, str _filePrefix)
+    {
+        ETISWhatsAppNotification    notification;
+        str                         t = 'log[1].json.template.';
+
+        this.http('/reset');
+        notification = new ETISWhatsAppSendService().sendTest(_type, _language);
+        this.assertEquals(ETISWhatsAppStatus::Accepted, notification.Status, notification.ErrorMessage);
+        this.assertEquals(NoYes::Yes, notification.TestMessage);
+        this.assertEquals('', notification.SalesId);
+        this.assertEquals('', notification.CustAccount);
+        this.assertFalse(notification.canResend());
+        this.checkOnlyTestPhone(1);
+        this.assertEquals('True', this.value('log[0].pdf'), 'PDF uploaded');
+        this.assertEquals(_template, this.value(t + 'name'));
+        this.assertEquals(_code, this.value(t + 'language.code'));
+        this.assertEquals('document', this.value(t + 'components[0].parameters[0].type'));
+        this.assertEquals(_filePrefix + 'TEST-0001.pdf', this.value(t + 'components[0].parameters[0].document.filename'));
+        this.assertEquals(_language == ETISWhatsAppLanguage::English ? 'Test Customer' : 'عميل تجريبي', this.value(t + 'components[1].parameters[0].text'));
+        this.assertEquals('TEST-0001', this.value(t + 'components[1].parameters[1].text'));
+        this.assertEquals('12,000.00', this.value(t + 'components[1].parameters[2].text'));
+        this.save(notification.pdf(), strFmt('Test message - %1%2.pdf', _filePrefix, _code));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSendTest</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSendTest()
+    {
+        ETISWhatsAppParameters      parameters;
+        ETISWhatsAppNotification    notification;
+        int                         start = infologLine();
+
+        ETISWhatsAppParameters::find();
+
+        ttsbegin;
+
+        // Both notifications off; also without test mode it only goes to the test number.
+        this.configure('ok', false);
+        this.testMode(NoYes::Yes, TestPhone);
+        this.sampleMessage(ETISWhatsAppNotificationType::OrderReceived, ETISWhatsAppLanguage::Arabic, 'sales_order_received_pdf', 'ar_EG', 'Work order ');
+        this.sampleMessage(ETISWhatsAppNotificationType::OrderReceived, ETISWhatsAppLanguage::English, 'sales_order_received_pdf', 'en', 'Work order ');
+        this.testMode(NoYes::No, TestPhone);
+        this.sampleMessage(ETISWhatsAppNotificationType::Receipt, ETISWhatsAppLanguage::Arabic, 'sales_invoice_receipt', 'ar_EG', 'Invoice order ');
+        this.sampleMessage(ETISWhatsAppNotificationType::Receipt, ETISWhatsAppLanguage::English, 'sales_invoice_receipt', 'en', 'Invoice order ');
+
+        // Meta refuses the token: failed, logged without the token.
+        this.configure('e190', false);
+        this.testMode(NoYes::Yes, TestPhone);
+        notification = new ETISWhatsAppSendService().sendTest(ETISWhatsAppNotificationType::Receipt, ETISWhatsAppLanguage::NotSet);
+        this.assertEquals(ETISWhatsAppStatus::Failed, notification.Status);
+        this.assertEquals(190, notification.ErrorCode);
+        this.assertEquals(0, strScan(notification.ErrorMessage, FakeToken, 1, 1000), 'Token in the log');
+
+        // Meta is busy: failed, the batch job does not repeat a test message.
+        this.configure('e130429');
+        this.testMode(NoYes::Yes, TestPhone);
+        notification = new ETISWhatsAppSendService().sendTest(ETISWhatsAppNotificationType::OrderReceived, ETISWhatsAppLanguage::English);
+        this.assertEquals(ETISWhatsAppStatus::Failed, notification.Status);
+        this.assertEquals(130429, notification.ErrorCode);
+
+        // Refused: no test number, no token, no phone number ID.
+        this.configure('ok', false);
+        this.testMode(NoYes::Yes, '');
+        this.refused('No test number');
+        this.testMode(NoYes::Yes, TestPhone);
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.PhoneNumberId = '';
+        parameters.doUpdate();
+        this.refused('No phone number ID');
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.PhoneNumberId = '000000000000000';
+        parameters.editAccessToken(true, '');
+        parameters.doUpdate();
+        this.refused('No token');
+
+        ttsabort;
+        infolog.clear(start);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refused</Name>
+				<Source><![CDATA[
+    private void refused(str _what)
+    {
+        ETISWhatsAppNotification notification = new ETISWhatsAppSendService().sendTest(ETISWhatsAppNotificationType::OrderReceived, ETISWhatsAppLanguage::Arabic);
+
+        this.assertEquals(0, notification.RecId, _what);
+        this.assertEquals(0, this.calls('media') + this.calls('messages'), _what);
     }
 
 ]]></Source>

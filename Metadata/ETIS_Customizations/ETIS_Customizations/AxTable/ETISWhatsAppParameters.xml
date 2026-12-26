@@ -9,7 +9,8 @@
 /// </summary>
 /// <remarks>
 /// One record per company (Key = 0). The access token is stored encrypted in AccessToken, only written through
-/// editAccessToken and never shown again. Both notifications start switched off.
+/// editAccessToken and never shown again. Both notifications start switched off and test mode starts switched on: while it
+/// is on, every message goes to the test phone number and never to a customer (see recipient).
 /// </remarks>
 public class ETISWhatsAppParameters extends common
 {
@@ -33,6 +34,7 @@ public class ETISWhatsAppParameters extends common
         this.MaxAttempts         = 3;
         this.RetryDelayMinutes   = 5;
         this.TimeoutSeconds      = 30;
+        this.TestMode            = NoYes::Yes;
     }
 
 ]]></Source>
@@ -163,6 +165,38 @@ public class ETISWhatsAppParameters extends common
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>testPhone</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The test phone number as 201XXXXXXXXX; empty when it is missing or not an Egyptian mobile number.
+    /// </summary>
+    public str testPhone()
+    {
+        return ETISWhatsAppNotify::normalizePhone(this.TestPhoneNumber);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>recipient</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The number a message about a customer goes to. In test mode only the test phone number, even when that is empty: the
+    /// number of the customer is not read at all.
+    /// </summary>
+    public str recipient(CustAccount _custAccount)
+    {
+        if (this.TestMode)
+        {
+            return this.testPhone();
+        }
+
+        return ETISWhatsAppNotify::customerPhone(_custAccount);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>endpointUrl</Name>
 				<Source><![CDATA[
     /// <summary>
@@ -232,6 +266,11 @@ public class ETISWhatsAppParameters extends common
             || !this.ArabicLanguageCode || !this.EnglishLanguageCode)
         {
             ret = checkFailed("@ETISWhatsApp:TemplateRequired");
+        }
+
+        if (this.TestPhoneNumber && !this.testPhone())
+        {
+            ret = checkFailed("@ETISWhatsApp:TestPhoneInvalid");
         }
 
         if (this.MaxAttempts < 0 || this.RetryDelayMinutes < 0 || this.TimeoutSeconds < 0)
@@ -304,6 +343,12 @@ public class ETISWhatsAppParameters extends common
 				<AxTableFieldGroupField>
 					<DataField>ReceiptEnabledFrom</DataField>
 				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>TestMode</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>TestPhoneNumber</DataField>
+				</AxTableFieldGroupField>
 			</Fields>
 		</AxTableFieldGroup>
 		<AxTableFieldGroup>
@@ -349,6 +394,9 @@ public class ETISWhatsAppParameters extends common
 			<Name>PdfData</Name>
 			<Label>@ETISWhatsApp:GroupPdfData</Label>
 			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>TaxRegistrationNumber</DataField>
+				</AxTableFieldGroupField>
 				<AxTableFieldGroupField>
 					<DataField>CommercialRegister</DataField>
 				</AxTableFieldGroupField>
@@ -407,6 +455,22 @@ public class ETISWhatsAppParameters extends common
 			<ExtendedDataType>TransDateTime</ExtendedDataType>
 			<HelpText>@ETISWhatsApp:ReceiptEnabledFromHelp</HelpText>
 			<Label>@ETISWhatsApp:ReceiptEnabledFrom</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>TestMode</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<EnumType>NoYes</EnumType>
+			<HelpText>@ETISWhatsApp:TestModeHelp</HelpText>
+			<Label>@ETISWhatsApp:TestMode</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>TestPhoneNumber</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISWhatsAppText</ExtendedDataType>
+			<HelpText>@ETISWhatsApp:TestPhoneNumberHelp</HelpText>
+			<Label>@ETISWhatsApp:TestPhoneNumber</Label>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldString">
@@ -511,6 +575,14 @@ public class ETISWhatsAppParameters extends common
 			<ExtendedDataType>ETISWhatsAppText</ExtendedDataType>
 			<HelpText>@ETISWhatsApp:CommercialRegisterHelp</HelpText>
 			<Label>@ETISWhatsApp:CommercialRegister</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>TaxRegistrationNumber</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISWhatsAppText</ExtendedDataType>
+			<HelpText>@ETISWhatsApp:TaxRegistrationNumberHelp</HelpText>
+			<Label>@ETISWhatsApp:TaxRegistrationNumber</Label>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldString">

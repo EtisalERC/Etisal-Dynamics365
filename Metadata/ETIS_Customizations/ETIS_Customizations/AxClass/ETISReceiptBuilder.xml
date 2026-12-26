@@ -22,6 +22,9 @@ public final class ETISReceiptBuilder
     private const real SizeSmall  = 6.5;
     private const str  Website    = 'etisalstore.com';
 
+    public const str   SampleOrderNumber = 'TEST-0001';
+    public const real  SampleTotal       = 12000;
+
     CustInvoiceJour         custInvoiceJour;    // empty for a work order
     SalesTable              salesTable;
     ETISTaxDocumentLog      taxLog;
@@ -31,6 +34,9 @@ public final class ETISReceiptBuilder
     real                    totalDiscount;
     real                    vatRate;
     boolean                 mixedRates;
+    boolean                 isSample;           // made-up data, for the test message
+    boolean                 isSampleInvoice;
+    ETISWhatsAppLanguage    sampleLanguage;
 }
 ]]></Declaration>
 		<Methods>
@@ -55,6 +61,69 @@ public final class ETISReceiptBuilder
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>samplePdf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A PDF with made-up customer, item and amounts, for the test message of the settings screen. Only the header (company,
+    /// tax number, C.R., hotline) is real.
+    /// </summary>
+    public static System.IO.MemoryStream samplePdf(ETISWhatsAppNotificationType _type, ETISWhatsAppLanguage _language, str _orderNumber = SampleOrderNumber)
+    {
+        ETISReceiptBuilder  builder = new ETISReceiptBuilder();
+        SalesTable          sampleOrder;
+        CustInvoiceJour     noInvoice;
+
+        // Only in memory.
+        sampleOrder.ETISMagentoOrderNumber = _orderNumber;
+        sampleOrder.CurrencyCode           = 'EGP';
+
+        builder.initSample(_type == ETISWhatsAppNotificationType::Receipt, _language);
+
+        return builder.build(sampleOrder, noInvoice);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initSample</Name>
+				<Source><![CDATA[
+    private void initSample(boolean _isInvoice, ETISWhatsAppLanguage _language)
+    {
+        isSample        = true;
+        isSampleInvoice = _isInvoice;
+        sampleLanguage  = _language;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawSampleData</Name>
+				<Source><![CDATA[
+    private void drawSampleData()
+    {
+        utcdatetime now = DateTimeUtil::utcNow();
+
+        if (this.isInvoice())
+        {
+            this.pair('Invoice No.', 'SAMPLE-INVOICE');
+            this.pair('Date', ETISReceiptBuilder::dateTimeText(now));
+            this.pair('Order No.', salesTable.ETISMagentoOrderNumber);
+            this.pair('POS S/N', 'SAMPLE-POS');
+        }
+        else
+        {
+            this.pair('Order No.', salesTable.ETISMagentoOrderNumber);
+            this.pair('Order date', ETISReceiptBuilder::dateTimeText(now));
+        }
+
+        this.pair('Buyer', sampleLanguage == ETISWhatsAppLanguage::English ? 'Test Customer' : "@ETISWhatsApp:SampleCustomerArabic");
+        this.pair('Mobile', '01000000000');
+        this.pair('Buyer type', 'Individual');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>build</Name>
 				<Source><![CDATA[
     private System.IO.MemoryStream build(SalesTable _salesTable, CustInvoiceJour _custInvoiceJour)
@@ -67,7 +136,12 @@ public final class ETISReceiptBuilder
         canvas          = ETISReceiptCanvas::construct(PageWidth);
         y               = Margin;
 
-        if (this.isInvoice())
+        if (isSample)
+        {
+            taxLog.Status       = ETISTaxDocumentStatus::Submitted;
+            taxLog.DocumentUuid = this.isInvoice() ? 'SAMPLE-UUID-NOT-A-REAL-DOCUMENT' : '';
+        }
+        else if (this.isInvoice())
         {
             taxLog = ETISTaxDocumentLog::findByInvoice(custInvoiceJour.RecId);
         }
@@ -107,9 +181,14 @@ public final class ETISReceiptBuilder
         CompanyInfo         companyInfo = CompanyInfo::find();
         ETISStoreMapping    store = this.store();
         ETISTaxParameters   taxParameters = ETISTaxParameters::find();
-        str                 taxNumber = taxParameters.IssuerRin ? taxParameters.IssuerRin : companyInfo.VATNum;
+        str                 taxNumber = parameters.TaxRegistrationNumber;
         str                 contact = parameters.Hotline ? strFmt('Hotline %1', parameters.Hotline) + this.middleDot() + Website : Website;
         real                height = canvas.drawImage(ETISReceiptCanvas::resourceStream(resourceStr(ETISReceiptLogo)), PageWidth / 2, y, 110, 45);
+
+        if (!taxNumber)
+        {
+            taxNumber = taxParameters.IssuerRin ? taxParameters.IssuerRin : companyInfo.VATNum;
+        }
 
         if (height)
         {
@@ -117,6 +196,11 @@ public final class ETISReceiptBuilder
         }
 
         this.centered(this.title(), 12, true);
+
+        if (isSample)
+        {
+            this.centered('TEST - sample data, not a real order', SizeSmall, true);
+        }
 
         if (!this.isInvoice())
         {
@@ -203,6 +287,12 @@ public final class ETISReceiptBuilder
         CustInvoiceTrans    trans;
         SalesLine           salesLine;
         boolean             first = true;
+
+        if (isSample)
+        {
+            this.drawItem('Sample phone 128GB Black', 'SAMPLE-001', this.isInvoice() ? 'SAMPLE000000001' : '', 1, 12500, SampleTotal, 14, 'T1/V009', 1473.68);
+            return;
+        }
 
         if (this.isInvoice())
         {
@@ -304,8 +394,14 @@ public final class ETISReceiptBuilder
         real        total, vat, charges, rounding, endDiscount, discount, paid;
         str         payment;
         boolean     cashOnDelivery;
+        str         currencyCode = this.isInvoice() && !isSample ? custInvoiceJour.CurrencyCode : salesTable.CurrencyCode;
 
-        if (this.isInvoice())
+        if (isSample)
+        {
+            total       = SampleTotal;
+            vat         = 1473.68;
+        }
+        else if (this.isInvoice())
         {
             total       = custInvoiceJour.InvoiceAmount;
             vat         = custInvoiceJour.SumTax;
@@ -363,7 +459,7 @@ public final class ETISReceiptBuilder
         }
 
         y += 2;
-        this.columns('TOTAL (' + (this.isInvoice() ? custInvoiceJour.CurrencyCode : salesTable.CurrencyCode) + ')', ETISReceiptBuilder::amount(total), 10.5, true);
+        this.columns('TOTAL (' + currencyCode + ')', ETISReceiptBuilder::amount(total), 10.5, true);
     }
 
 ]]></Source>
@@ -373,7 +469,7 @@ public final class ETISReceiptBuilder
 				<Source><![CDATA[
     private container payment()
     {
-        return ETISReceiptBuilder::paymentOf(salesTable);
+        return isSample ? ['Cash on delivery', 0, true] : ETISReceiptBuilder::paymentOf(salesTable);
     }
 
 ]]></Source>
@@ -637,7 +733,7 @@ public final class ETISReceiptBuilder
 				<Source><![CDATA[
     private boolean isInvoice()
     {
-        return custInvoiceJour.RecId != 0;
+        return isSample ? isSampleInvoice : custInvoiceJour.RecId != 0;
     }
 
 ]]></Source>
@@ -657,6 +753,12 @@ public final class ETISReceiptBuilder
 				<Source><![CDATA[
     private void drawDocumentData()
     {
+        if (isSample)
+        {
+            this.drawSampleData();
+            return;
+        }
+
         utcdatetime created = this.isInvoice() ? custInvoiceJour.CreatedDateTime : salesTable.CreatedDateTime;
         CustAccount custAccount = salesTable.CustAccount;
         str         phone = ETISWhatsAppNotify::customerPhone(custAccount);

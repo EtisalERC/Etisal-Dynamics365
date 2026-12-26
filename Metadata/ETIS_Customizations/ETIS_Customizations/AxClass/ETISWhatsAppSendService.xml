@@ -14,6 +14,8 @@
 /// without counting the attempt. Each row is taken in its own transaction and moved forward in time before the call,
 /// so that two runs never send the same row. Meta has no way to recognise a repeated message: after a timeout the
 /// message may have been accepted, so a retry can, rarely, deliver it twice. The row says so.
+/// In test mode every message goes to the test phone number; without one nothing is sent. sendTest sends one message with
+/// made-up data to the test phone number, also while the notifications are switched off.
 /// </remarks>
 public class ETISWhatsAppSendService extends SysOperationServiceBase
 {
@@ -61,6 +63,12 @@ public class ETISWhatsAppSendService extends SysOperationServiceBase
             return;
         }
 
+        if (parameters.TestMode && !parameters.testPhone())
+        {
+            warning(strFmt("@ETISWhatsApp:TestPhoneMissing", curExt()));
+            return;
+        }
+
         this.failInterrupted(parameters);
 
         now = DateTimeUtil::utcNow();
@@ -100,6 +108,11 @@ public class ETISWhatsAppSendService extends SysOperationServiceBase
         }
 
         info(strFmt("@ETISWhatsApp:SendDone", accepted, failed, queued, curExt()));
+
+        if (parameters.TestMode)
+        {
+            info("@ETISWhatsApp:TestModeOn");
+        }
     }
 
 ]]></Source>
@@ -213,7 +226,7 @@ public class ETISWhatsAppSendService extends SysOperationServiceBase
             return ETISWhatsAppNotification::find(_recId).Status;
         }
 
-        phone  = ETISWhatsAppNotify::customerPhone(notification.CustAccount);
+        phone  = _parameters.recipient(notification.CustAccount);
         reason = this.skipReason(notification, phone);
 
         if (reason)
@@ -235,6 +248,7 @@ public class ETISWhatsAppSendService extends SysOperationServiceBase
 
         notification.Attempts++;
         notification.PhoneMasked         = ETISWhatsAppNotify::maskPhone(phone);
+        notification.TestMessage         = _parameters.TestMode;
         notification.LastAttemptDateTime = DateTimeUtil::utcNow();
         notification.NextAttemptDateTime = this.nextAttempt(_parameters, notification.Attempts);
         if (notification.MediaId && notification.MediaUploadedDateTime < DateTimeUtil::addDays(DateTimeUtil::utcNow(), -MediaValidDays))
@@ -284,14 +298,26 @@ public class ETISWhatsAppSendService extends SysOperationServiceBase
             return this.writeFailure(_recId, _parameters, _client, result, true);
         }
 
+        return this.writeAccepted(_recId, messageId, result.parmHttpStatus());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeAccepted</Name>
+				<Source><![CDATA[
+    private ETISWhatsAppStatus writeAccepted(RefRecId _recId, str _messageId, int _httpStatus)
+    {
+        ETISWhatsAppNotification notification;
+
         ttsbegin;
         notification = ETISWhatsAppNotification::find(_recId, true);
         if (notification.RecId)
         {
             notification.Status           = ETISWhatsAppStatus::Accepted;
-            notification.MessageId        = messageId;
+            notification.MessageId        = _messageId;
             notification.AcceptedDateTime = DateTimeUtil::utcNow();
-            notification.HttpStatus       = result.parmHttpStatus();
+            notification.HttpStatus       = _httpStatus;
             notification.ErrorCode        = 0;
             notification.ErrorMessage     = '';
             notification.update();
@@ -536,6 +562,130 @@ public class ETISWhatsAppSendService extends SysOperationServiceBase
         minutes = min(max(minutes, _parameters.effectiveTimeoutSeconds() * 2 / 60 + 1), MaxDelayMinutes);
 
         return DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), real2int(roundUp(minutes, 1)));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendTest</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends one message with made-up data and a sample PDF to the test phone number. Works while the notifications are
+    /// switched off, and never reads or writes a customer or an order.
+    /// </summary>
+    /// <returns>The row in the log; empty when a setting is missing and nothing was sent.</returns>
+    public ETISWhatsAppNotification sendTest(ETISWhatsAppNotificationType _type, ETISWhatsAppLanguage _language)
+    {
+        ETISWhatsAppParameters      parameters = ETISWhatsAppParameters::find();
+        ETISWhatsAppNotification    notification, last;
+        ETISWhatsAppClient          whatsAppClient;
+        ETISMagentoHttpResult       result;
+        ETISWhatsAppLanguage        language = _language;
+        str                         phone = parameters.testPhone();
+        str                         mediaId, messageId, customerName, templateName;
+        int                         infologStart = infologLine();
+
+        if (!this.checkTestSettings(parameters))
+        {
+            return notification;
+        }
+
+        if (language == ETISWhatsAppLanguage::NotSet)
+        {
+            language = parameters.DefaultLanguage == ETISWhatsAppLanguage::English ? ETISWhatsAppLanguage::English : ETISWhatsAppLanguage::Arabic;
+        }
+
+        stopRun = false;
+
+        // The row is never Queued, so the batch job does not touch it. Failed until Meta accepts the message.
+        ttsbegin;
+        select minof(SourceRecId) from last
+            where last.NotificationType == _type;
+        notification.NotificationType    = _type;
+        notification.SourceRecId         = min(last.SourceRecId, 0) - 1;
+        notification.MagentoOrderNumber  = ETISReceiptBuilder::SampleOrderNumber;
+        notification.Language            = language;
+        notification.TestMessage         = NoYes::Yes;
+        notification.PhoneMasked         = ETISWhatsAppNotify::maskPhone(phone);
+        notification.Status              = ETISWhatsAppStatus::Failed;
+        notification.ErrorMessage        = "@ETISWhatsApp:ErrorInterrupted";
+        notification.Attempts            = 1;
+        notification.LastAttemptDateTime = DateTimeUtil::utcNow();
+        notification.NextAttemptDateTime = notification.LastAttemptDateTime;
+        notification.insert();
+        ttscommit;
+
+        whatsAppClient = ETISWhatsAppClient::construct(parameters);
+
+        try
+        {
+            result  = whatsAppClient.uploadPdf(notification.pdf(), notification.pdfFileName());
+            mediaId = result.isSuccess() ? ETISTaxResponseParser::tokenText(result.parmBody(), 'id') : '';
+        }
+        catch (Exception::CLRError)
+        {
+            this.writeBuildError(notification.RecId, whatsAppClient, infologStart, CLRInterop::getLastException());
+            return ETISWhatsAppNotification::find(notification.RecId);
+        }
+        catch
+        {
+            this.writeBuildError(notification.RecId, whatsAppClient, infologStart, null);
+            return ETISWhatsAppNotification::find(notification.RecId);
+        }
+
+        if (!mediaId)
+        {
+            this.writeFailure(notification.RecId, parameters, whatsAppClient, result, false);
+            return ETISWhatsAppNotification::find(notification.RecId);
+        }
+
+        this.saveMediaId(notification.RecId, mediaId);
+
+        customerName = language == ETISWhatsAppLanguage::English ? 'Test Customer' : "@ETISWhatsApp:SampleCustomerArabic";
+        templateName = _type == ETISWhatsAppNotificationType::Receipt ? parameters.ReceiptTemplateName : parameters.OrderTemplateName;
+
+        result    = whatsAppClient.sendMessage(ETISWhatsAppMessageBuilder::build(phone, templateName, parameters.languageCode(language),
+            [customerName, notification.MagentoOrderNumber, ETISWhatsAppMessageBuilder::amountText(ETISReceiptBuilder::SampleTotal, 'EGP')],
+            mediaId, notification.pdfFileName()));
+        messageId = result.isSuccess() ? ETISTaxResponseParser::tokenText(result.parmBody(), 'messages[0].id') : '';
+
+        if (messageId)
+        {
+            this.writeAccepted(notification.RecId, messageId, result.parmHttpStatus());
+        }
+        else
+        {
+            this.writeFailure(notification.RecId, parameters, whatsAppClient, result, true);
+        }
+
+        return ETISWhatsAppNotification::find(notification.RecId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkTestSettings</Name>
+				<Source><![CDATA[
+    private boolean checkTestSettings(ETISWhatsAppParameters _parameters)
+    {
+        boolean ret = true;
+
+        if (!_parameters.testPhone())
+        {
+            ret = checkFailed("@ETISWhatsApp:TestNeedsPhone");
+        }
+
+        if (!_parameters.hasAccessToken())
+        {
+            ret = checkFailed("@ETISWhatsApp:TestNeedsToken");
+        }
+
+        if (!_parameters.PhoneNumberId || !_parameters.GraphVersion)
+        {
+            ret = checkFailed("@ETISWhatsApp:TestNeedsPhoneNumberId");
+        }
+
+        return ret;
     }
 
 ]]></Source>
