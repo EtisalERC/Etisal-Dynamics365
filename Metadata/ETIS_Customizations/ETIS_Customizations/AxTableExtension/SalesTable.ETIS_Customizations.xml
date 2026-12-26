@@ -110,6 +110,22 @@
 			<HelpText>@ETISOrderSource:ETISCancelledDateTimeHelp</HelpText>
 			<Label>@ETISOrderSource:ETISCancelledDateTime</Label>
 		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ETISWhatsAppConsent</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>NoYes</EnumType>
+			<HelpText>@ETISWhatsApp:ConsentHelp</HelpText>
+			<Label>@ETISWhatsApp:Consent</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ETISWhatsAppLanguage</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISWhatsAppLanguage</EnumType>
+		</AxTableField>
 	</Fields>
 	<FullTextIndexes />
 	<Indexes>

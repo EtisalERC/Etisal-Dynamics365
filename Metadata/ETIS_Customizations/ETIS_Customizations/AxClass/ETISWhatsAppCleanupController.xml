@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppCleanupController</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Runs the WhatsApp notification log cleanup, at once or in batch.
+/// </summary>
+public class ETISWhatsAppCleanupController extends SysOperationServiceController
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISWhatsAppCleanupController construct()
+    {
+        ETISWhatsAppCleanupController controller = new ETISWhatsAppCleanupController(
+            classStr(ETISWhatsAppCleanupService),
+            methodStr(ETISWhatsAppCleanupService, cleanup),
+            SysOperationExecutionMode::Synchronous);
+
+        controller.parmDialogCaption("@ETISWhatsApp:Cleanup");
+
+        return controller;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISWhatsAppCleanupController::construct().startOperation();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultCaption</Name>
+				<Source><![CDATA[
+    public ClassDescription defaultCaption()
+    {
+        return "@ETISWhatsApp:Cleanup";
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>canGoBatch</Name>
+				<Source><![CDATA[
+    public boolean canGoBatch()
+    {
+        return true;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

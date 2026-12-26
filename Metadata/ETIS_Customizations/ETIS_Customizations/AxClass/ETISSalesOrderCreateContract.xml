@@ -32,6 +32,8 @@ public final class ETISSalesOrderCreateContract
     str sourceStoreCode;
     str fulfillmentStoreCode;
     str createdByUser;
+    str whatsAppConsent;
+    str whatsAppLanguage;
 
 }
 ]]></Declaration>
@@ -321,6 +323,32 @@ public final class ETISSalesOrderCreateContract
     {
         createdByUser = _value;
         return createdByUser;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmWhatsAppConsent</Name>
+				<Source><![CDATA[
+    /// <summary>Whether the customer agreed to receive WhatsApp messages about the order: true or false. Optional: without it no message is sent.</summary>
+    [DataMemberAttribute('WhatsAppConsent')]
+    public str parmWhatsAppConsent(str _value = whatsAppConsent)
+    {
+        whatsAppConsent = _value;
+        return whatsAppConsent;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmWhatsAppLanguage</Name>
+				<Source><![CDATA[
+    /// <summary>The language of the WhatsApp messages: ar or en. Optional: without it the default of the WhatsApp parameters is used.</summary>
+    [DataMemberAttribute('WhatsAppLanguage')]
+    public str parmWhatsAppLanguage(str _value = whatsAppLanguage)
+    {
+        whatsAppLanguage = _value;
+        return whatsAppLanguage;
     }
 
 ]]></Source>

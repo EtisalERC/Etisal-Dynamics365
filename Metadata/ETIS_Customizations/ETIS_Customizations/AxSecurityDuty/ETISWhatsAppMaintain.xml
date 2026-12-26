@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppMaintain</Name>
+	<Description>@ETISWhatsApp:ETISWhatsAppMaintainDesc</Description>
+	<Label>@ETISWhatsApp:ETISWhatsAppMaintain</Label>
+	<Privileges>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISWhatsAppParametersMaintain</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISWhatsAppNotificationMaintain</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISWhatsAppSendRun</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISWhatsAppCleanupRun</Name>
+		</AxSecurityPrivilegeReference>
+	</Privileges>
+</AxSecurityDuty>

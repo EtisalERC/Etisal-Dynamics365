@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppClient</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Calls the WhatsApp Cloud API of Meta: uploads a PDF and sends a template message.
+/// </summary>
+/// <remarks>
+/// The calls never throw: every failure comes back in the result, with HTTP status 0 when there was no answer.
+/// The access token only goes into the Authorization header and is removed from every text that is kept.
+/// </remarks>
+public final class ETISWhatsAppClient
+{
+    ETISWhatsAppParameters  parameters;
+    str                     accessToken;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISWhatsAppClient construct(ETISWhatsAppParameters _parameters)
+    {
+        ETISWhatsAppClient whatsAppClient = new ETISWhatsAppClient();
+        whatsAppClient.init(_parameters);
+        return whatsAppClient;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(ETISWhatsAppParameters _parameters)
+    {
+        parameters  = _parameters;
+        accessToken = _parameters.accessToken();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendMessage</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts a message to {base}/{version}/{phone number ID}/messages.
+    /// </summary>
+    public ETISMagentoHttpResult sendMessage(str _json)
+    {
+        return this.post(parameters.endpointUrl('messages'),
+            new System.Net.Http.StringContent(_json, System.Text.Encoding::UTF8, 'application/json'));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>uploadPdf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Uploads a PDF to {base}/{version}/{phone number ID}/media. The answer holds the media ID, valid for 30 days.
+    /// </summary>
+    public ETISMagentoHttpResult uploadPdf(System.IO.MemoryStream _pdf, str _fileName)
+    {
+        System.Net.Http.MultipartFormDataContent    form;
+        System.Net.Http.ByteArrayContent            fileContent;
+        System.Byte[]                               bytes = _pdf.ToArray();
+        str                                         boundary = 'etisal' + strRem(guid2Str(newGuid()), '{}-');
+
+        form = new System.Net.Http.MultipartFormDataContent(boundary);
+
+        // The boundary without the quotes .NET adds, and quoted field names: the form every server reads.
+        form.get_Headers().Remove('Content-Type');
+        form.get_Headers().TryAddWithoutValidation('Content-Type', 'multipart/form-data; boundary=' + boundary);
+
+        form.Add(new System.Net.Http.StringContent('whatsapp'), '"messaging_product"');
+        form.Add(new System.Net.Http.StringContent('application/pdf'), '"type"');
+
+        fileContent = new System.Net.Http.ByteArrayContent(bytes);
+        fileContent.get_Headers().TryAddWithoutValidation('Content-Type', 'application/pdf');
+        form.Add(fileContent, '"file"', '"' + _fileName + '"');
+
+        return this.post(parameters.endpointUrl('media'), form);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>post</Name>
+				<Source><![CDATA[
+    private ETISMagentoHttpResult post(str _url, System.Net.Http.HttpContent _content)
+    {
+        ETISMagentoHttpResult               result = new ETISMagentoHttpResult();
+        System.Net.Http.HttpClient          httpClient;
+        System.Net.Http.HttpRequestMessage  request;
+        System.Net.Http.HttpResponseMessage response;
+        int                                 infologStart = infologLine();
+
+        result.parmRequestDateTime(DateTimeUtil::utcNow());
+
+        try
+        {
+            httpClient = new System.Net.Http.HttpClient();
+            httpClient.set_Timeout(System.TimeSpan::FromSeconds(parameters.effectiveTimeoutSeconds()));
+
+            request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod::Post, _url);
+            request.set_Content(_content);
+            request.get_Headers().set_Authorization(new System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', accessToken));
+
+            response = httpClient.SendAsync(request).Result;
+
+            result.parmBody(response.Content.ReadAsStringAsync().Result);
+            result.parmHttpStatus(System.Convert::ToInt32(response.StatusCode));
+        }
+        catch (Exception::CLRError)
+        {
+            result.parmHttpStatus(0);
+            result.parmErrorMessage(this.redact(ETISWhatsAppClient::clrErrorMessage()));
+        }
+        catch
+        {
+            result.parmHttpStatus(0);
+            result.parmErrorMessage(this.redact(ETISMagentoHttpSender::infologText(infologStart)));
+        }
+
+        if (infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        if (httpClient)
+        {
+            httpClient.Dispose();
+        }
+
+        return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>clrErrorMessage</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The messages of the last .NET exception and its inner exceptions. A timeout has no message of its own worth showing.
+    /// </summary>
+    private static str clrErrorMessage()
+    {
+        System.Exception    ex = CLRInterop::getLastException();
+        str                 text;
+        int                 depth;
+
+        while (ex && depth < 8)
+        {
+            if (ex is System.Threading.Tasks.TaskCanceledException)
+            {
+                return "@ETISWhatsApp:ErrorTimeout";
+            }
+
+            if (!(ex is System.Reflection.TargetInvocationException) && !(ex is System.AggregateException))
+            {
+                text += (text ? ' -> ' : '') + ex.Message;
+            }
+            ex = ex.InnerException;
+            depth++;
+        }
+
+        return text ? text : "@ETISWhatsApp:ErrorUnknown";
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>redact</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Removes the access token from a text: Meta repeats a malformed token in its error message.
+    /// </summary>
+    public str redact(str _text)
+    {
+        str text = _text;
+
+        if (accessToken)
+        {
+            text = strReplace(text, accessToken, '***');
+        }
+
+        return System.Text.RegularExpressions.Regex::Replace(text, 'EAA[A-Za-z0-9]{10,}', '***');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

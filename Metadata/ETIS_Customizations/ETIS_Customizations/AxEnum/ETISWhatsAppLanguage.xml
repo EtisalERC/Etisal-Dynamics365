@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppLanguage</Name>
+	<Help>@ETISWhatsApp:ETISWhatsAppLanguageHelp</Help>
+	<Label>@ETISWhatsApp:ETISWhatsAppLanguage</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>NotSet</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppLanguageNotSet</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Arabic</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppLanguageArabic</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>English</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppLanguageEnglish</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+	</EnumValues>
+</AxEnum>

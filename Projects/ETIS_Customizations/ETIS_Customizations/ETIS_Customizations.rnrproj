@@ -1422,6 +1422,186 @@
       <Name>ETISCourierReturnKeeper</Name>
       <Link>Security Roles\ETISCourierReturnKeeper</Link>
     </Content>
+    <Content Include="AxClass\ETISReceiptBuilder">
+      <SubType>Content</SubType>
+      <Name>ETISReceiptBuilder</Name>
+      <Link>Classes\ETISReceiptBuilder</Link>
+    </Content>
+    <Content Include="AxClass\ETISReceiptCanvas">
+      <SubType>Content</SubType>
+      <Name>ETISReceiptCanvas</Name>
+      <Link>Classes\ETISReceiptCanvas</Link>
+    </Content>
+    <Content Include="AxClass\ETISWhatsAppCleanupContract">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppCleanupContract</Name>
+      <Link>Classes\ETISWhatsAppCleanupContract</Link>
+    </Content>
+    <Content Include="AxClass\ETISWhatsAppCleanupController">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppCleanupController</Name>
+      <Link>Classes\ETISWhatsAppCleanupController</Link>
+    </Content>
+    <Content Include="AxClass\ETISWhatsAppCleanupService">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppCleanupService</Name>
+      <Link>Classes\ETISWhatsAppCleanupService</Link>
+    </Content>
+    <Content Include="AxClass\ETISWhatsAppClient">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppClient</Name>
+      <Link>Classes\ETISWhatsAppClient</Link>
+    </Content>
+    <Content Include="AxClass\ETISWhatsAppMessageBuilder">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppMessageBuilder</Name>
+      <Link>Classes\ETISWhatsAppMessageBuilder</Link>
+    </Content>
+    <Content Include="AxClass\ETISWhatsAppNotify">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppNotify</Name>
+      <Link>Classes\ETISWhatsAppNotify</Link>
+    </Content>
+    <Content Include="AxClass\ETISWhatsAppSendController">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppSendController</Name>
+      <Link>Classes\ETISWhatsAppSendController</Link>
+    </Content>
+    <Content Include="AxClass\ETISWhatsAppSendService">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppSendService</Name>
+      <Link>Classes\ETISWhatsAppSendService</Link>
+    </Content>
+    <Content Include="AxEdt\ETISWhatsAppText">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppText</Name>
+      <Link>Extended Data Types\ETISWhatsAppText</Link>
+    </Content>
+    <Content Include="AxEdt\ETISWhatsAppMessageId">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppMessageId</Name>
+      <Link>Extended Data Types\ETISWhatsAppMessageId</Link>
+    </Content>
+    <Content Include="AxEdt\ETISWhatsAppErrorText">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppErrorText</Name>
+      <Link>Extended Data Types\ETISWhatsAppErrorText</Link>
+    </Content>
+    <Content Include="AxEnum\ETISWhatsAppNotificationType">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppNotificationType</Name>
+      <Link>Base Enums\ETISWhatsAppNotificationType</Link>
+    </Content>
+    <Content Include="AxEnum\ETISWhatsAppStatus">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppStatus</Name>
+      <Link>Base Enums\ETISWhatsAppStatus</Link>
+    </Content>
+    <Content Include="AxEnum\ETISWhatsAppLanguage">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppLanguage</Name>
+      <Link>Base Enums\ETISWhatsAppLanguage</Link>
+    </Content>
+    <Content Include="AxTable\ETISWhatsAppParameters">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppParameters</Name>
+      <Link>Tables\ETISWhatsAppParameters</Link>
+    </Content>
+    <Content Include="AxTable\ETISWhatsAppNotification">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppNotification</Name>
+      <Link>Tables\ETISWhatsAppNotification</Link>
+    </Content>
+    <Content Include="AxForm\ETISWhatsAppParameters">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppParameters</Name>
+      <Link>Forms\ETISWhatsAppParameters</Link>
+    </Content>
+    <Content Include="AxForm\ETISWhatsAppNotification">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppNotification</Name>
+      <Link>Forms\ETISWhatsAppNotification</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISWhatsAppParameters">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppParameters</Name>
+      <Link>Display Menu Items\ETISWhatsAppParameters</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISWhatsAppNotification">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppNotification</Name>
+      <Link>Display Menu Items\ETISWhatsAppNotification</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISWhatsAppSend">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppSend</Name>
+      <Link>Action Menu Items\ETISWhatsAppSend</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISWhatsAppCleanup">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppCleanup</Name>
+      <Link>Action Menu Items\ETISWhatsAppCleanup</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISWhatsAppParametersMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppParametersMaintain</Name>
+      <Link>Security Privileges\ETISWhatsAppParametersMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISWhatsAppNotificationMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppNotificationMaintain</Name>
+      <Link>Security Privileges\ETISWhatsAppNotificationMaintain</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISWhatsAppSendRun">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppSendRun</Name>
+      <Link>Security Privileges\ETISWhatsAppSendRun</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISWhatsAppCleanupRun">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppCleanupRun</Name>
+      <Link>Security Privileges\ETISWhatsAppCleanupRun</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISWhatsAppMaintain">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppMaintain</Name>
+      <Link>Security Duties\ETISWhatsAppMaintain</Link>
+    </Content>
+    <Content Include="AxResource\ETISReceiptFontRegular">
+      <SubType>Content</SubType>
+      <Name>ETISReceiptFontRegular</Name>
+      <Link>Resources\ETISReceiptFontRegular</Link>
+    </Content>
+    <Content Include="AxResource\ETISReceiptFontBold">
+      <SubType>Content</SubType>
+      <Name>ETISReceiptFontBold</Name>
+      <Link>Resources\ETISReceiptFontBold</Link>
+    </Content>
+    <Content Include="AxResource\ETISReceiptFontArabicRegular">
+      <SubType>Content</SubType>
+      <Name>ETISReceiptFontArabicRegular</Name>
+      <Link>Resources\ETISReceiptFontArabicRegular</Link>
+    </Content>
+    <Content Include="AxResource\ETISReceiptFontArabicBold">
+      <SubType>Content</SubType>
+      <Name>ETISReceiptFontArabicBold</Name>
+      <Link>Resources\ETISReceiptFontArabicBold</Link>
+    </Content>
+    <Content Include="AxResource\ETISReceiptLogo">
+      <SubType>Content</SubType>
+      <Name>ETISReceiptLogo</Name>
+      <Link>Resources\ETISReceiptLogo</Link>
+    </Content>
+    <Content Include="AxResource\ETISReceiptAppQr">
+      <SubType>Content</SubType>
+      <Name>ETISReceiptAppQr</Name>
+      <Link>Resources\ETISReceiptAppQr</Link>
+    </Content>
+    <Content Include="AxLabelFile\ETISWhatsApp_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsApp_en-US</Name>
+      <Link>Label Files\ETISWhatsApp_en-US</Link>
+    </Content>
 </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />
   <Import Project="$(BuildTasksDirectory)\Microsoft.Dynamics.Framework.Tools.BuildTasks.17.0.targets" />

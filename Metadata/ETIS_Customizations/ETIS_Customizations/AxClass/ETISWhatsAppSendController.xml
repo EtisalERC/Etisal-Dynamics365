@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppSendController</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Sends the queued WhatsApp notifications ("Send WhatsApp notifications"), at once or in batch.
+/// Recommended: a batch job recurring every 5 minutes in each company that sends them.
+/// </summary>
+public class ETISWhatsAppSendController extends SysOperationServiceController
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISWhatsAppSendController construct()
+    {
+        ETISWhatsAppSendController controller = new ETISWhatsAppSendController(
+            classStr(ETISWhatsAppSendService),
+            methodStr(ETISWhatsAppSendService, send),
+            SysOperationExecutionMode::Synchronous);
+
+        controller.parmDialogCaption("@ETISWhatsApp:Send");
+
+        return controller;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISWhatsAppSendController::construct().startOperation();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultCaption</Name>
+				<Source><![CDATA[
+    public ClassDescription defaultCaption()
+    {
+        return "@ETISWhatsApp:Send";
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>canGoBatch</Name>
+				<Source><![CDATA[
+    public boolean canGoBatch()
+    {
+        return true;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>ETISWhatsAppParameters</Name>
+	<SourceCode>
+<Methods xmlns="">
+<Method>
+<Name>classDeclaration</Name>
+<Source><![CDATA[
+/// <summary>
+/// WhatsApp parameters of the current company.
+/// </summary>
+[Form]
+public class ETISWhatsAppParameters extends FormRun
+{
+}
+]]></Source>
+</Method>
+<Method>
+<Name>init</Name>
+<Source><![CDATA[
+    public void init()
+    {
+        // Creates the record of the company the first time the form opens.
+        ETISWhatsAppParameters::find();
+
+        super();
+    }
+
+]]></Source>
+</Method>
+</Methods>
+<DataSources xmlns="">
+<DataSource>
+<Name>ETISWhatsAppParameters</Name>
+<Methods />
+<Fields />
+</DataSource>
+</DataSources>
+<DataControls xmlns="" />
+<Members xmlns="" />
+	</SourceCode>
+	<DataSources>
+<AxFormDataSource xmlns="">
+<Name>ETISWhatsAppParameters</Name>
+<Table>ETISWhatsAppParameters</Table>
+<Fields>
+<AxFormDataSourceField>
+<DataField>Key</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>OrderReceivedEnabled</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>ReceiptEnabled</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>ReceiptEnabledFrom</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>BaseUrl</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>GraphVersion</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>PhoneNumberId</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>TimeoutSeconds</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>OrderTemplateName</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>ReceiptTemplateName</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>DefaultLanguage</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>ArabicLanguageCode</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>EnglishLanguageCode</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>MaxAttempts</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>RetryDelayMinutes</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>CommercialRegister</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>Hotline</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>PosSerialNumber</DataField>
+</AxFormDataSourceField>
+</Fields>
+<ReferencedDataSources />
+<AllowCreate>No</AllowCreate>
+<AllowDelete>No</AllowDelete>
+<InsertIfEmpty>No</InsertIfEmpty>
+<DataSourceLinks />
+<DerivedDataSources />
+</AxFormDataSource>
+	</DataSources>
+	<Design>
+<Caption xmlns="">@ETISWhatsApp:ETISWhatsAppParameters</Caption>
+<DataSource xmlns="">ETISWhatsAppParameters</DataSource>
+<Pattern xmlns="">SimpleDetails-FastTabsContainer</Pattern>
+<PatternVersion xmlns="">1.4</PatternVersion>
+<ShowDeleteButton xmlns="">No</ShowDeleteButton>
+<ShowNewButton xmlns="">No</ShowNewButton>
+<Controls xmlns="">
+<AxFormControl xmlns=""
+	i:type="AxFormActionPaneControl">
+	<Name>ActionPane</Name>
+	<Type>ActionPane</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<DataSource>ETISWhatsAppParameters</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>HeaderGroup</Name>
+<Pattern>FieldsFieldGroups</Pattern>
+<PatternVersion>1.1</PatternVersion>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>General</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<DataGroup>General</DataGroup>
+<DataSource>ETISWhatsAppParameters</DataSource>
+<FrameType>None</FrameType>
+</AxFormControl>
+</Controls>
+<ColumnsMode>Fill</ColumnsMode>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormTabControl">
+	<Name>Tab</Name>
+	<Type>Tab</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormTabPageControl">
+	<Name>TabConnection</Name>
+<Pattern>FieldsFieldGroups</Pattern>
+<PatternVersion>1.1</PatternVersion>
+	<Type>TabPage</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>Connection</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<DataGroup>Connection</DataGroup>
+<DataSource>ETISWhatsAppParameters</DataSource>
+<FrameType>None</FrameType>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>TokenGroup</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Token_AccessToken</Name>
+<AutoDeclaration>Yes</AutoDeclaration>
+<HelpText>@ETISWhatsApp:AccessTokenHelp</HelpText>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataMethod>editAccessToken</DataMethod>
+<DataSource>ETISWhatsAppParameters</DataSource>
+<Label>@ETISWhatsApp:AccessToken</Label>
+<PasswordStyle>Yes</PasswordStyle>
+</AxFormControl>
+</Controls>
+<FrameType>None</FrameType>
+</AxFormControl>
+</Controls>
+<ColumnsMode>Fill</ColumnsMode>
+<Caption>@ETISWhatsApp:GroupConnection</Caption>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormTabPageControl">
+	<Name>TabTemplates</Name>
+<Pattern>FieldsFieldGroups</Pattern>
+<PatternVersion>1.1</PatternVersion>
+	<Type>TabPage</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>Templates</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<DataGroup>Templates</DataGroup>
+<DataSource>ETISWhatsAppParameters</DataSource>
+<FrameType>None</FrameType>
+</AxFormControl>
+</Controls>
+<ColumnsMode>Fill</ColumnsMode>
+<Caption>@ETISWhatsApp:GroupTemplates</Caption>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormTabPageControl">
+	<Name>TabPdfData</Name>
+<Pattern>FieldsFieldGroups</Pattern>
+<PatternVersion>1.1</PatternVersion>
+	<Type>TabPage</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>PdfData</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<DataGroup>PdfData</DataGroup>
+<DataSource>ETISWhatsAppParameters</DataSource>
+<FrameType>None</FrameType>
+</AxFormControl>
+</Controls>
+<ColumnsMode>Fill</ColumnsMode>
+<Caption>@ETISWhatsApp:GroupPdfData</Caption>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormTabPageControl">
+	<Name>TabRetry</Name>
+<Pattern>FieldsFieldGroups</Pattern>
+<PatternVersion>1.1</PatternVersion>
+	<Type>TabPage</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>Retry</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<DataGroup>Retry</DataGroup>
+<DataSource>ETISWhatsAppParameters</DataSource>
+<FrameType>None</FrameType>
+</AxFormControl>
+</Controls>
+<ColumnsMode>Fill</ColumnsMode>
+<Caption>@ETISWhatsApp:GroupRetry</Caption>
+</AxFormControl>
+</Controls>
+<Style>FastTabs</Style>
+</AxFormControl>
+</Controls>
+	</Design>
+	<Parts />
+</AxForm>

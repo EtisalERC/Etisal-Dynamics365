@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppNotificationType</Name>
+	<Help>@ETISWhatsApp:ETISWhatsAppNotificationTypeHelp</Help>
+	<Label>@ETISWhatsApp:ETISWhatsAppNotificationType</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>OrderReceived</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppNotificationTypeOrderReceived</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Receipt</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppNotificationTypeReceipt</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+	</EnumValues>
+</AxEnum>

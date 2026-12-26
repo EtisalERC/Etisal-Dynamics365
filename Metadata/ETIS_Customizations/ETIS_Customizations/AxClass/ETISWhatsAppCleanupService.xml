@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppCleanupService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Deletes old rows of the WhatsApp notification log of the current company.
+/// </summary>
+/// <remarks>
+/// Accepted and Skipped rows are deleted after RetentionDays, Failed rows after KeepErrorsDays, or after RetentionDays
+/// when that is longer. Queued and Waiting for tax rows are never touched.
+/// </remarks>
+public class ETISWhatsAppCleanupService extends SysOperationServiceBase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>cleanup</Name>
+				<Source><![CDATA[
+    public void cleanup(ETISWhatsAppCleanupContract _contract)
+    {
+        ETISWhatsAppNotification    notification;
+        int64                       done, doneErrors;
+
+        if (!_contract.validate())
+        {
+            throw Exception::Error;
+        }
+
+        utcdatetime now         = DateTimeUtil::utcNow();
+        utcdatetime cutoff      = DateTimeUtil::addDays(now, -_contract.parmRetentionDays());
+        utcdatetime errorCutoff = DateTimeUtil::addDays(now, -max(_contract.parmRetentionDays(), _contract.parmKeepErrorsDays()));
+
+        ttsbegin;
+
+        delete_from notification
+            where notification.CreatedDateTime < cutoff
+               && (notification.Status == ETISWhatsAppStatus::Accepted || notification.Status == ETISWhatsAppStatus::Skipped);
+        done = notification.RowCount();
+
+        delete_from notification
+            where notification.CreatedDateTime < errorCutoff
+               && notification.Status == ETISWhatsAppStatus::Failed;
+        doneErrors = notification.RowCount();
+
+        ttscommit;
+
+        info(strFmt("@ETISWhatsApp:CleanupDone", done + doneErrors, doneErrors));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

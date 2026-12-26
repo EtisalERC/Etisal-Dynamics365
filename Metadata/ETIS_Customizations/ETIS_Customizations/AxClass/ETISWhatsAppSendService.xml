@@ -1,0 +1,545 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppSendService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Batch job "Send WhatsApp notifications" of the current company: queues the receipts of new invoices, releases the
+/// receipts whose tax document was accepted, and sends what is due.
+/// </summary>
+/// <remarks>
+/// HTTP 200 with a message ID means Meta accepted the message (Accepted), not that it was delivered.
+/// Errors 130429 and 131016, HTTP 5xx and no answer are tried again, at most MaxAttempts times, RetryDelayMinutes later,
+/// doubled each time; everything else ends as Failed. Error 190 (access token) stops the run and leaves the row queued
+/// without counting the attempt. Each row is taken in its own transaction and moved forward in time before the call,
+/// so that two runs never send the same row. Meta has no way to recognise a repeated message: after a timeout the
+/// message may have been accepted, so a retry can, rarely, deliver it twice. The row says so.
+/// </remarks>
+public class ETISWhatsAppSendService extends SysOperationServiceBase
+{
+    public const int ErrorToken           = 190;
+    public const int ErrorThroughput      = 130429;
+    public const int ErrorServiceOverload = 131016;
+    public const int ErrorUndeliverable   = 131026;
+    public const int MediaValidDays       = 25;
+    public const int MaxDelayMinutes      = 1440;
+
+    boolean stopRun;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>send</Name>
+				<Source><![CDATA[
+    public void send()
+    {
+        ETISWhatsAppParameters      parameters = ETISWhatsAppParameters::find();
+        ETISWhatsAppNotification    notification;
+        ETISWhatsAppClient          whatsAppClient;
+        List                        recIds = new List(Types::Int64);
+        ListEnumerator              enumerator;
+        utcdatetime                 now;
+        int                         accepted, failed, queued;
+
+        stopRun = false;
+
+        if (!parameters.OrderReceivedEnabled && !parameters.ReceiptEnabled)
+        {
+            info(strFmt("@ETISWhatsApp:NotEnabled", curExt()));
+            return;
+        }
+
+        if (parameters.ReceiptEnabled)
+        {
+            queued = ETISWhatsAppNotify::queueReceipts();
+            this.releaseTaxAccepted();
+        }
+
+        if (!parameters.PhoneNumberId || !parameters.hasAccessToken())
+        {
+            warning(strFmt("@ETISWhatsApp:NotConfigured", curExt()));
+            return;
+        }
+
+        this.failInterrupted(parameters);
+
+        now = DateTimeUtil::utcNow();
+
+        while select RecId, NotificationType from notification
+            order by NextAttemptDateTime, RecId
+            where notification.Status              == ETISWhatsAppStatus::Queued
+               && notification.NextAttemptDateTime <= now
+               && notification.Attempts            < parameters.effectiveMaxAttempts()
+        {
+            if (parameters.isEnabled(notification.NotificationType))
+            {
+                recIds.addEnd(notification.RecId);
+            }
+        }
+
+        whatsAppClient = ETISWhatsAppClient::construct(parameters);
+
+        enumerator = recIds.getEnumerator();
+        while (enumerator.moveNext() && !stopRun)
+        {
+            switch (this.sendOne(enumerator.current(), parameters, whatsAppClient))
+            {
+                case ETISWhatsAppStatus::Accepted:
+                    accepted++;
+                    break;
+
+                case ETISWhatsAppStatus::Failed:
+                    failed++;
+                    break;
+            }
+        }
+
+        if (stopRun)
+        {
+            error(strFmt("@ETISWhatsApp:TokenStopped", curExt()));
+        }
+
+        info(strFmt("@ETISWhatsApp:SendDone", accepted, failed, queued, curExt()));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStopRun</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// true after Meta refused the access token.
+    /// </summary>
+    public boolean parmStopRun(boolean _value = stopRun)
+    {
+        stopRun = _value;
+        return stopRun;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>releaseTaxAccepted</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Queues the receipts waiting for tax whose tax document was accepted and has a UUID.
+    /// </summary>
+    public void releaseTaxAccepted()
+    {
+        ETISWhatsAppNotification    notification;
+        ETISTaxDocumentLog          taxLog;
+        utcdatetime                 now = DateTimeUtil::utcNow();
+
+        ttsbegin;
+
+        while select forupdate notification
+            where notification.NotificationType == ETISWhatsAppNotificationType::Receipt
+               && notification.Status           == ETISWhatsAppStatus::WaitingForTax
+            exists join taxLog
+                where taxLog.CustInvoiceJourRecId == notification.SourceRecId
+                   && taxLog.DocumentUuid         != ''
+                   && (taxLog.Status == ETISTaxDocumentStatus::Submitted || taxLog.Status == ETISTaxDocumentStatus::Valid)
+        {
+            notification.Status              = ETISWhatsAppStatus::Queued;
+            notification.NextAttemptDateTime = now;
+            notification.update();
+        }
+
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>failInterrupted</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Ends the rows whose last attempt was interrupted (for example by a server restart), so that they do not stay queued for ever.
+    /// </summary>
+    private void failInterrupted(ETISWhatsAppParameters _parameters)
+    {
+        ETISWhatsAppNotification    notification;
+        utcdatetime                 now = DateTimeUtil::utcNow();
+
+        ttsbegin;
+
+        while select forupdate notification
+            where notification.Status              == ETISWhatsAppStatus::Queued
+               && notification.NextAttemptDateTime <= now
+               && notification.Attempts            >= _parameters.effectiveMaxAttempts()
+        {
+            notification.Status = ETISWhatsAppStatus::Failed;
+            if (!notification.ErrorMessage)
+            {
+                notification.ErrorMessage = "@ETISWhatsApp:ErrorInterrupted";
+            }
+            notification.update();
+        }
+
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendOne</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends one queued notification.
+    /// </summary>
+    /// <returns>The status of the row afterwards.</returns>
+    public ETISWhatsAppStatus sendOne(RefRecId _recId, ETISWhatsAppParameters _parameters, ETISWhatsAppClient _client)
+    {
+        ETISWhatsAppNotification    notification;
+        ETISMagentoHttpResult       result;
+        str                         phone;
+        str                         json;
+        str                         mediaId;
+        str                         reason;
+        int                         infologStart = infologLine();
+
+        // 1. Take the row and count the attempt.
+        ttsbegin;
+
+        select forupdate firstonly notification
+            where notification.RecId               == _recId
+               && notification.Status              == ETISWhatsAppStatus::Queued
+               && notification.NextAttemptDateTime <= DateTimeUtil::utcNow()
+               && notification.Attempts            < _parameters.effectiveMaxAttempts();
+
+        if (!notification.RecId)
+        {
+            ttscommit;
+            return ETISWhatsAppNotification::find(_recId).Status;
+        }
+
+        phone  = ETISWhatsAppNotify::customerPhone(notification.CustAccount);
+        reason = this.skipReason(notification, phone);
+
+        if (reason)
+        {
+            notification.Status       = ETISWhatsAppStatus::Skipped;
+            notification.ErrorMessage = reason;
+            notification.update();
+            ttscommit;
+            return notification.Status;
+        }
+
+        if (notification.NotificationType == ETISWhatsAppNotificationType::Receipt && !notification.isTaxAccepted())
+        {
+            notification.Status = ETISWhatsAppStatus::WaitingForTax;
+            notification.update();
+            ttscommit;
+            return notification.Status;
+        }
+
+        notification.Attempts++;
+        notification.PhoneMasked         = ETISWhatsAppNotify::maskPhone(phone);
+        notification.LastAttemptDateTime = DateTimeUtil::utcNow();
+        notification.NextAttemptDateTime = this.nextAttempt(_parameters, notification.Attempts);
+        if (notification.MediaId && notification.MediaUploadedDateTime < DateTimeUtil::addDays(DateTimeUtil::utcNow(), -MediaValidDays))
+        {
+            notification.MediaId = '';
+        }
+        notification.update();
+
+        ttscommit;
+
+        // 2. Build and send, outside any transaction.
+        try
+        {
+            mediaId = notification.MediaId;
+
+            if (!mediaId)
+            {
+                result  = _client.uploadPdf(notification.pdf(), notification.pdfFileName());
+                mediaId = result.isSuccess() ? ETISTaxResponseParser::tokenText(result.parmBody(), 'id') : '';
+
+                if (!mediaId)
+                {
+                    return this.writeFailure(_recId, _parameters, _client, result, false);
+                }
+
+                this.saveMediaId(_recId, mediaId);
+            }
+
+            json = this.message(notification, _parameters, phone, mediaId);
+        }
+        catch (Exception::CLRError)
+        {
+            return this.writeBuildError(_recId, _client, infologStart, CLRInterop::getLastException());
+        }
+        catch
+        {
+            return this.writeBuildError(_recId, _client, infologStart, null);
+        }
+
+        result = _client.sendMessage(json);
+
+        // 3. Write the outcome.
+        str messageId = result.isSuccess() ? ETISTaxResponseParser::tokenText(result.parmBody(), 'messages[0].id') : '';
+
+        if (!messageId)
+        {
+            return this.writeFailure(_recId, _parameters, _client, result, true);
+        }
+
+        ttsbegin;
+        notification = ETISWhatsAppNotification::find(_recId, true);
+        if (notification.RecId)
+        {
+            notification.Status           = ETISWhatsAppStatus::Accepted;
+            notification.MessageId        = messageId;
+            notification.AcceptedDateTime = DateTimeUtil::utcNow();
+            notification.HttpStatus       = result.parmHttpStatus();
+            notification.ErrorCode        = 0;
+            notification.ErrorMessage     = '';
+            notification.update();
+        }
+        ttscommit;
+
+        return ETISWhatsAppStatus::Accepted;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>skipReason</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Why a queued notification must not be sent any more; empty when it can be sent.
+    /// </summary>
+    private str skipReason(ETISWhatsAppNotification _notification, str _phone)
+    {
+        SalesTable salesTable = SalesTable::find(_notification.SalesId);
+
+        if (!salesTable.RecId)
+        {
+            return "@ETISWhatsApp:SkipOrderNotFound";
+        }
+
+        if (!salesTable.ETISWhatsAppConsent)
+        {
+            return "@ETISWhatsApp:SkipNoConsent";
+        }
+
+        if (!_phone)
+        {
+            return "@ETISWhatsApp:SkipBadPhone";
+        }
+
+        if (_notification.NotificationType == ETISWhatsAppNotificationType::OrderReceived && salesTable.SalesStatus == SalesStatus::Canceled)
+        {
+            return "@ETISWhatsApp:SkipOrderCancelled";
+        }
+
+        return '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>message</Name>
+				<Source><![CDATA[
+    private str message(ETISWhatsAppNotification _notification, ETISWhatsAppParameters _parameters, str _phone, str _mediaId)
+    {
+        SalesTable      salesTable = SalesTable::find(_notification.SalesId);
+        CustInvoiceJour custInvoiceJour;
+        SalesTotals     salesTotals;
+        real            total;
+        CurrencyCode    currencyCode;
+        str             templateName;
+        str             customerName = salesTable.SalesName ? salesTable.SalesName : CustTable::find(salesTable.CustAccount).name();
+
+        if (_notification.NotificationType == ETISWhatsAppNotificationType::Receipt)
+        {
+            custInvoiceJour = CustInvoiceJour::findRecId(_notification.SourceRecId);
+            total           = custInvoiceJour.InvoiceAmount;
+            currencyCode    = custInvoiceJour.CurrencyCode;
+            templateName    = _parameters.ReceiptTemplateName;
+        }
+        else
+        {
+            salesTotals = SalesTotals::construct(salesTable, SalesUpdate::All);
+            salesTotals.calc();
+            total        = salesTotals.totalAmount();
+            currencyCode = salesTable.CurrencyCode;
+            templateName = _parameters.OrderTemplateName;
+        }
+
+        return ETISWhatsAppMessageBuilder::build(_phone, templateName, _parameters.languageCode(_notification.Language),
+            [customerName, salesTable.ETISMagentoOrderNumber, ETISWhatsAppMessageBuilder::amountText(total, currencyCode)],
+            _mediaId, _notification.pdfFileName());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>saveMediaId</Name>
+				<Source><![CDATA[
+    private void saveMediaId(RefRecId _recId, str _mediaId)
+    {
+        ETISWhatsAppNotification notification;
+
+        ttsbegin;
+        notification = ETISWhatsAppNotification::find(_recId, true);
+        notification.MediaId               = _mediaId;
+        notification.MediaUploadedDateTime = DateTimeUtil::utcNow();
+        notification.update();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeFailure</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Writes the outcome of a call that was not accepted: tried again later, stopped (access token), or failed.
+    /// </summary>
+    /// <param name = "_isMessage">true for the message itself, false for the upload of the PDF.</param>
+    private ETISWhatsAppStatus writeFailure(RefRecId _recId, ETISWhatsAppParameters _parameters, ETISWhatsAppClient _client,
+        ETISMagentoHttpResult _result, boolean _isMessage)
+    {
+        ETISWhatsAppNotification    notification;
+        int                         httpStatus = _result.parmHttpStatus();
+        int                         errorCode  = str2IntOk(ETISTaxResponseParser::tokenText(_result.parmBody(), 'error.code'))
+            ? str2Int(ETISTaxResponseParser::tokenText(_result.parmBody(), 'error.code')) : 0;
+        str                         errorText  = ETISTaxResponseParser::tokenText(_result.parmBody(), 'error.message');
+        str                         details    = ETISTaxResponseParser::tokenText(_result.parmBody(), 'error.error_data.details');
+
+        if (details && details != errorText)
+        {
+            errorText += (errorText ? ' - ' : '') + details;
+        }
+
+        if (!errorText)
+        {
+            errorText = _result.isSuccess() ? "@ETISWhatsApp:ErrorNoId" : _result.errorText();
+        }
+
+        if (errorCode == ErrorToken || (httpStatus == 401 && !errorCode))
+        {
+            stopRun   = true;
+            errorText = "@ETISWhatsApp:ErrorToken" + ' ' + errorText;
+        }
+        else if (errorCode == ErrorUndeliverable)
+        {
+            errorText = "@ETISWhatsApp:ErrorUndeliverable" + ' ' + errorText;
+        }
+        else if (httpStatus == 0 && _isMessage)
+        {
+            errorText = errorText + ' ' + "@ETISWhatsApp:ErrorMaybeSent";
+        }
+
+        ttsbegin;
+
+        notification = ETISWhatsAppNotification::find(_recId, true);
+        notification.HttpStatus   = httpStatus;
+        notification.ErrorCode    = errorCode;
+        notification.ErrorMessage = _client.redact(errorText);
+
+        if (stopRun)
+        {
+            // Not the fault of this message: it stays queued and goes out once the token is replaced.
+            notification.Attempts            = max(notification.Attempts - 1, 0);
+            notification.NextAttemptDateTime = DateTimeUtil::utcNow();
+        }
+        else if (!ETISWhatsAppSendService::canRetry(httpStatus, errorCode) || notification.Attempts >= _parameters.effectiveMaxAttempts())
+        {
+            notification.Status = ETISWhatsAppStatus::Failed;
+        }
+        else
+        {
+            notification.NextAttemptDateTime = this.nextAttempt(_parameters, notification.Attempts);
+        }
+
+        notification.update();
+
+        ttscommit;
+
+        return notification.Status;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeBuildError</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The PDF or the message could not be built: Failed, with the reason.
+    /// </summary>
+    private ETISWhatsAppStatus writeBuildError(RefRecId _recId, ETISWhatsAppClient _client, int _infologStart, System.Exception _exception)
+    {
+        ETISWhatsAppNotification    notification;
+        System.Exception            ex = _exception;
+        str                         text = ETISMagentoHttpSender::infologText(_infologStart);
+
+        if (infologLine() > _infologStart)
+        {
+            infolog.clear(_infologStart);
+        }
+
+        while (ex)
+        {
+            text += (text ? ' ' : '') + ex.Message;
+            ex = ex.InnerException;
+        }
+
+        ttsbegin;
+        notification = ETISWhatsAppNotification::find(_recId, true);
+        notification.Status       = ETISWhatsAppStatus::Failed;
+        notification.ErrorCode    = 0;
+        notification.HttpStatus   = 0;
+        notification.ErrorMessage = _client.redact(text ? text : "@ETISWhatsApp:ErrorUnknown");
+        notification.update();
+        ttscommit;
+
+        return ETISWhatsAppStatus::Failed;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>canRetry</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether a failed call may be repeated: throughput limit, service unavailable, HTTP 5xx or no answer.
+    /// </summary>
+    public static boolean canRetry(int _httpStatus, int _errorCode)
+    {
+        if (_errorCode == ErrorThroughput || _errorCode == ErrorServiceOverload)
+        {
+            return true;
+        }
+
+        if (_errorCode == ErrorUndeliverable || _errorCode == ErrorToken)
+        {
+            return false;
+        }
+
+        return _httpStatus == 0 || _httpStatus >= 500;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>nextAttempt</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// When to try again: the retry delay, doubled at each attempt, never sooner than both calls of an attempt can take.
+    /// </summary>
+    public utcdatetime nextAttempt(ETISWhatsAppParameters _parameters, int _attempts)
+    {
+        real minutes = max(_parameters.RetryDelayMinutes, 1) * power(2, max(_attempts - 1, 0));
+
+        minutes = min(max(minutes, _parameters.effectiveTimeoutSeconds() * 2 / 60 + 1), MaxDelayMinutes);
+
+        return DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), real2int(roundUp(minutes, 1)));
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

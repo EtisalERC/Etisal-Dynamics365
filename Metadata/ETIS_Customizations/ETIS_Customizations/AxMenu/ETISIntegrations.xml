@@ -192,5 +192,34 @@
 				</AxMenuElement>
 			</Elements>
 		</AxMenuElement>
+		<AxMenuElement xmlns=""
+			i:type="AxMenuElementSubMenu">
+			<Name>WhatsApp</Name>
+			<Label>@ETISWhatsApp:WhatsApp</Label>
+			<Elements>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISWhatsAppNotification</Name>
+					<MenuItemName>ETISWhatsAppNotification</MenuItemName>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISWhatsAppSend</Name>
+					<MenuItemName>ETISWhatsAppSend</MenuItemName>
+					<MenuItemType>Action</MenuItemType>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISWhatsAppCleanup</Name>
+					<MenuItemName>ETISWhatsAppCleanup</MenuItemName>
+					<MenuItemType>Action</MenuItemType>
+				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISWhatsAppParameters</Name>
+					<MenuItemName>ETISWhatsAppParameters</MenuItemName>
+				</AxMenuElement>
+			</Elements>
+		</AxMenuElement>
 	</Elements>
 </AxMenu>

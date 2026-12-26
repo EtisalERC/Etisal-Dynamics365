@@ -1,0 +1,491 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>ETISWhatsAppNotification</Name>
+	<SourceCode>
+<Methods xmlns="">
+<Method>
+<Name>classDeclaration</Name>
+<Source><![CDATA[
+/// <summary>
+/// The WhatsApp messages queued for and sent to customers, with Resend and View PDF.
+/// </summary>
+[Form]
+public class ETISWhatsAppNotification extends FormRun
+{
+}
+]]></Source>
+</Method>
+</Methods>
+<DataSources xmlns="">
+<DataSource>
+<Name>ETISWhatsAppNotification</Name>
+<Methods>
+<Method>
+<Name>init</Name>
+<Source><![CDATA[
+        public void init()
+        {
+            super();
+
+            // Newest first.
+            QueryBuildDataSource qbds = this.query().dataSourceTable(tableNum(ETISWhatsAppNotification));
+            qbds.clearSortIndex();
+            qbds.addSortField(fieldNum(ETISWhatsAppNotification, CreatedDateTime), SortOrder::Descending);
+        }
+
+]]></Source>
+</Method>
+<Method>
+<Name>active</Name>
+<Source><![CDATA[
+        public int active()
+        {
+            int ret = super();
+
+            ResendButton.enabled(ETISWhatsAppNotification.canResend());
+
+            return ret;
+        }
+
+]]></Source>
+</Method>
+</Methods>
+<Fields />
+</DataSource>
+</DataSources>
+<DataControls xmlns="">
+<Control>
+<Name>ResendButton</Name>
+<Type>Button</Type>
+<Methods>
+<Method>
+<Name>clicked</Name>
+<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            if (Box::yesNo("@ETISWhatsApp:ResendConfirm", DialogButton::No) == DialogButton::Yes)
+            {
+                ETISWhatsAppNotification::resend(ETISWhatsAppNotification.RecId);
+                ETISWhatsAppNotification_ds.research(true);
+            }
+        }
+
+]]></Source>
+</Method>
+</Methods>
+</Control>
+<Control>
+<Name>ViewPdfButton</Name>
+<Type>Button</Type>
+<Methods>
+<Method>
+<Name>clicked</Name>
+<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            File::SendFileToUser(ETISWhatsAppNotification.pdf(), ETISWhatsAppNotification.pdfFileName());
+        }
+
+]]></Source>
+</Method>
+</Methods>
+</Control>
+</DataControls>
+<Members xmlns="" />
+	</SourceCode>
+	<DataSources>
+<AxFormDataSource xmlns="">
+<Name>ETISWhatsAppNotification</Name>
+<Table>ETISWhatsAppNotification</Table>
+<Fields>
+<AxFormDataSourceField>
+<DataField>NotificationType</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>SourceRecId</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>SalesId</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>MagentoOrderNumber</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>InvoiceId</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>CustAccount</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>Language</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>PhoneMasked</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>Status</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>MessageId</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>MediaId</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>MediaUploadedDateTime</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>ErrorCode</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>ErrorMessage</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>HttpStatus</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>Attempts</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>NextAttemptDateTime</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>LastAttemptDateTime</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>AcceptedDateTime</DataField>
+</AxFormDataSourceField>
+<AxFormDataSourceField>
+<DataField>CreatedDateTime</DataField>
+</AxFormDataSourceField>
+</Fields>
+<ReferencedDataSources />
+<AllowCreate>No</AllowCreate>
+<AllowDelete>No</AllowDelete>
+<AllowEdit>No</AllowEdit>
+<InsertIfEmpty>No</InsertIfEmpty>
+<DataSourceLinks />
+<DerivedDataSources />
+</AxFormDataSource>
+	</DataSources>
+	<Design>
+<Caption xmlns="">@ETISWhatsApp:ETISWhatsAppNotification</Caption>
+<DataSource xmlns="">ETISWhatsAppNotification</DataSource>
+<Pattern xmlns="">SimpleListDetails-Grid</Pattern>
+<PatternVersion xmlns="">1.4</PatternVersion>
+<Style xmlns="">SimpleListDetails</Style>
+<TitleDataSource xmlns="">ETISWhatsAppNotification</TitleDataSource>
+<Controls xmlns="">
+<AxFormControl xmlns=""
+	i:type="AxFormActionPaneControl">
+	<Name>ActionPaneMain</Name>
+	<Type>ActionPane</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormActionPaneTabControl">
+	<Name>ActionPaneTabMain</Name>
+	<Type>ActionPaneTab</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormButtonGroupControl">
+	<Name>ButtonGroupMain</Name>
+	<Type>ButtonGroup</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormButtonControl">
+	<Name>ResendButton</Name>
+<AutoDeclaration>Yes</AutoDeclaration>
+<HelpText>@ETISWhatsApp:ResendHelp</HelpText>
+<NeedsRecord>Yes</NeedsRecord>
+	<Type>Button</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Text>@ETISWhatsApp:Resend</Text>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormButtonControl">
+	<Name>ViewPdfButton</Name>
+<AutoDeclaration>Yes</AutoDeclaration>
+<HelpText>@ETISWhatsApp:ViewPdfHelp</HelpText>
+<NeedsRecord>Yes</NeedsRecord>
+	<Type>Button</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Text>@ETISWhatsApp:ViewPdf</Text>
+</AxFormControl>
+</Controls>
+<DataSource>ETISWhatsAppNotification</DataSource>
+</AxFormControl>
+</Controls>
+<Caption>@ETISWhatsApp:ETISWhatsAppNotification</Caption>
+</AxFormControl>
+</Controls>
+<DataSource>ETISWhatsAppNotification</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>GridContainer</Name>
+<HeightMode>SizeToAvailable</HeightMode>
+	<Type>Group</Type>
+<Width>300</Width>
+<WidthMode>Manual</WidthMode>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl>
+<Name>QuickFilterControl</Name>
+<WidthMode>SizeToAvailable</WidthMode>
+<FormControlExtension>
+<Name>QuickFilterControl</Name>
+<ExtensionComponents />
+<ExtensionProperties>
+<AxFormControlExtensionProperty>
+<Name>targetControlName</Name>
+<Type>String</Type>
+<Value>Grid</Value>
+</AxFormControlExtensionProperty>
+<AxFormControlExtensionProperty>
+<Name>placeholderText</Name>
+<Type>String</Type>
+</AxFormControlExtensionProperty>
+<AxFormControlExtensionProperty>
+<Name>defaultColumnName</Name>
+<Type>String</Type>
+<Value>Grid_MagentoOrderNumber</Value>
+</AxFormControlExtensionProperty>
+</ExtensionProperties>
+</FormControlExtension>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGridControl">
+	<Name>Grid</Name>
+<AllowEdit>No</AllowEdit>
+	<Type>Grid</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_MagentoOrderNumber</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>MagentoOrderNumber</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_InvoiceId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>InvoiceId</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Grid_NotificationType</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>NotificationType</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Grid_Status</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>Status</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormDateTimeControl">
+	<Name>Grid_CreatedDateTime</Name>
+	<Type>DateTime</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>CreatedDateTime</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+</AxFormControl>
+</Controls>
+<DataSource>ETISWhatsAppNotification</DataSource>
+<MultiSelect>No</MultiSelect>
+<ShowRowLabels>No</ShowRowLabels>
+<Style>Tabular</Style>
+</AxFormControl>
+</Controls>
+<FrameType>None</FrameType>
+<Style>SidePanel</Style>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>ListDetailSplitter</Name>
+<AutoDeclaration>Yes</AutoDeclaration>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<HideIfEmpty>No</HideIfEmpty>
+<Style>SplitterVerticalContainer</Style>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>DetailsHeader</Name>
+<Pattern>FieldsFieldGroups</Pattern>
+<PatternVersion>1.1</PatternVersion>
+	<Type>Group</Type>
+<WidthMode>SizeToAvailable</WidthMode>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_MagentoOrderNumber</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>MagentoOrderNumber</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Header_NotificationType</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>NotificationType</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Header_Status</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>Status</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+<Items />
+</AxFormControl>
+</Controls>
+<ColumnsMode>Fill</ColumnsMode>
+<FrameType>None</FrameType>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormTabControl">
+	<Name>Tab</Name>
+	<Type>Tab</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormTabPageControl">
+	<Name>TabGeneral</Name>
+<Pattern>FieldsFieldGroups</Pattern>
+<PatternVersion>1.1</PatternVersion>
+	<Type>TabPage</Type>
+<WidthMode>SizeToAvailable</WidthMode>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>Document</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<DataGroup>Document</DataGroup>
+<DataSource>ETISWhatsAppNotification</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>Sending</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<DataGroup>Sending</DataGroup>
+<DataSource>ETISWhatsAppNotification</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>Answer</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls />
+<DataGroup>Answer</DataGroup>
+<DataSource>ETISWhatsAppNotification</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>TaxGroup</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Tax_Status</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataMethod>taxStatus</DataMethod>
+<DataSource>ETISWhatsAppNotification</DataSource>
+<Label>@ETISWhatsApp:TaxStatus</Label>
+</AxFormControl>
+</Controls>
+<Caption>@ETISWhatsApp:GroupTax</Caption>
+</AxFormControl>
+</Controls>
+<ColumnsMode>Fill</ColumnsMode>
+<Caption>@SYS2952</Caption>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormTabPageControl">
+	<Name>TabError</Name>
+<Pattern>FieldsFieldGroups</Pattern>
+<PatternVersion>1.1</PatternVersion>
+	<Type>TabPage</Type>
+<WidthMode>SizeToAvailable</WidthMode>
+	<FormControlExtension
+		i:nil="true" />
+<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Memo_ErrorMessage</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+<DataField>ErrorMessage</DataField>
+<DataSource>ETISWhatsAppNotification</DataSource>
+<DisplayHeight>6</DisplayHeight>
+<DisplayHeightMode>Fixed</DisplayHeightMode>
+<MultiLine>Yes</MultiLine>
+</AxFormControl>
+</Controls>
+<ColumnsMode>Fill</ColumnsMode>
+<Caption>@ETISWhatsApp:ETISWhatsAppErrorText</Caption>
+</AxFormControl>
+</Controls>
+<Style>FastTabs</Style>
+</AxFormControl>
+</Controls>
+	</Design>
+	<Parts />
+</AxForm>

@@ -97,6 +97,9 @@ public class ETISSalesOrderService
                 if (!response)
                 {
                     response = this.process(_contract);
+
+                    // After the commit, and never throws: a problem with WhatsApp cannot make the order fail.
+                    ETISWhatsAppNotify::enqueueOrderReceived(response.parmSalesId());
                 }
 
                 salesTableRecId = SalesTable::find(response.parmSalesId()).RecId;
@@ -344,6 +347,10 @@ public class ETISSalesOrderService
 
         salesTable.ETISMagentoOrderNumber = strLRTrim(_contract.parmMagentoOrderNumber());
         _orderSource.initSalesTable(salesTable);
+
+        // Optional: a request without them creates the order as before, and the customer gets no WhatsApp message.
+        salesTable.ETISWhatsAppConsent  = ETISWhatsAppNotify::consentFromText(_contract.parmWhatsAppConsent());
+        salesTable.ETISWhatsAppLanguage = ETISWhatsAppNotify::languageFromText(_contract.parmWhatsAppLanguage());
 
         if (strLRTrim(_contract.parmPurchaseOrder()))
         {

@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppMessageBuilder</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Builds the JSON of a WhatsApp template message.
+/// </summary>
+/// <remarks>
+/// The body has exactly three text parameters: customer name, Magento order number, total. The header is the
+/// uploaded PDF: the work order or the invoice order.
+/// </remarks>
+public final class ETISWhatsAppMessageBuilder
+{
+    public const int MaxParameterLength = 200;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>build</Name>
+				<Source><![CDATA[
+    /// <param name = "_phone">The recipient, 201XXXXXXXXX.</param>
+    /// <param name = "_bodyValues">The values of {{1}}, {{2}}, {{3}}.</param>
+    /// <param name = "_mediaId">The uploaded PDF; empty for a message without a document.</param>
+    /// <param name = "_fileName">The file name the customer sees.</param>
+    public static str build(str _phone, str _templateName, str _languageCode, container _bodyValues, str _mediaId = '', str _fileName = '')
+    {
+        ETISTaxJsonWriter   writer = new ETISTaxJsonWriter();
+        int                 i;
+
+        writer.beginObject();
+        writer.writeString('messaging_product', 'whatsapp');
+        writer.writeString('recipient_type', 'individual');
+        writer.writeString('to', _phone);
+        writer.writeString('type', 'template');
+        writer.beginObject('template');
+        writer.writeString('name', _templateName);
+        writer.beginObject('language');
+        writer.writeString('code', _languageCode);
+        writer.endObject();
+        writer.beginArray('components');
+
+        if (_mediaId)
+        {
+            writer.beginObject();
+            writer.writeString('type', 'header');
+            writer.beginArray('parameters');
+            writer.beginObject();
+            writer.writeString('type', 'document');
+            writer.beginObject('document');
+            writer.writeString('id', _mediaId);
+            writer.writeString('filename', _fileName);
+            writer.endObject();
+            writer.endObject();
+            writer.endArray();
+            writer.endObject();
+        }
+
+        writer.beginObject();
+        writer.writeString('type', 'body');
+        writer.beginArray('parameters');
+        for (i = 1; i <= conLen(_bodyValues); i++)
+        {
+            writer.beginObject();
+            writer.writeString('type', 'text');
+            writer.writeString('text', ETISWhatsAppMessageBuilder::cleanValue(conPeek(_bodyValues, i)));
+            writer.endObject();
+        }
+        writer.endArray();
+        writer.endObject();
+
+        writer.endArray();
+        writer.endObject();
+        writer.endObject();
+
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cleanValue</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A parameter value as Meta accepts it: no line breaks, tabs, control characters or repeated spaces.
+    /// </summary>
+    public static str cleanValue(str _value)
+    {
+        str value = System.Text.RegularExpressions.Regex::Replace(_value, @'[\s\p{Cc}]+', ' ');
+
+        return subStr(strLRTrim(value), 1, MaxParameterLength);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>amountText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// An amount for the message, for example 1,250.00. A currency other than EGP is added, because the template says EGP.
+    /// </summary>
+    public static str amountText(real _amount, CurrencyCode _currencyCode)
+    {
+        str text = num2Str(_amount, 0, 2, 1, 2);
+
+        return _currencyCode && _currencyCode != 'EGP' ? text + ' ' + _currencyCode : text;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

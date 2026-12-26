@@ -1,0 +1,881 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISReceiptCanvas</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Draws a one-page PDF of a fixed width and a height that follows its content: text (Latin and Arabic), dashed lines and images.
+/// </summary>
+/// <remarks>
+/// Works on the server without any installed program or font. The fonts are resources of this model (Roboto, Apache License 2.0;
+/// Noto Naskh Arabic, SIL Open Font License 1.1). Text is written as vector outlines taken from those fonts, already shaped and
+/// ordered, so Arabic looks the same in every PDF viewer; the text of the PDF can therefore not be selected or searched.
+/// Positions are in points from the top left corner; text is placed by its baseline.
+/// </remarks>
+public final class ETISReceiptCanvas
+{
+    public const int AlignLeft   = 0;
+    public const int AlignCenter = 1;
+    public const int AlignRight  = 2;
+
+    /// Drawing units per point: outlines are written as whole numbers in 1/100 point.
+    private const int Scale = 100;
+
+    /// Runs of a text: Latin (and digits), Arabic, and signs mirrored in a right-to-left text.
+    private const str RunLatin  = 'L';
+    private const str RunArabic = 'A';
+    private const str RunSign   = 'N';
+
+    real                                pageWidth;
+    System.Drawing.Bitmap               measureBitmap;
+    System.Drawing.Graphics             measureGraphics;
+    System.Drawing.StringFormat         formatLtr;
+    System.Drawing.StringFormat         formatRtl;
+    Map                                 fontCollections;
+    Map                                 fontFamilies;
+    System.Drawing.Drawing2D.GraphicsPath path;
+    System.Text.StringBuilder           operators;
+    System.Collections.ArrayList        fontMemory;
+    List                                imageBytes;
+    List                                imageSizes;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISReceiptCanvas construct(real _pageWidth)
+    {
+        ETISReceiptCanvas canvas = new ETISReceiptCanvas();
+        canvas.init(_pageWidth);
+        return canvas;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(real _pageWidth)
+    {
+        System.Drawing.StringFormatFlags flags;
+
+        pageWidth       = _pageWidth;
+        measureBitmap   = new System.Drawing.Bitmap(1, 1);
+        measureGraphics = System.Drawing.Graphics::FromImage(measureBitmap);
+        path            = new System.Drawing.Drawing2D.GraphicsPath();
+        operators       = new System.Text.StringBuilder();
+        imageBytes      = new List(Types::Class);
+        imageSizes      = new List(Types::Container);
+        fontMemory      = new System.Collections.ArrayList();
+        fontCollections = new Map(Types::String, Types::Class);
+        fontFamilies    = new Map(Types::String, Types::Class);
+
+        formatLtr = new System.Drawing.StringFormat(System.Drawing.StringFormat::get_GenericTypographic());
+        flags     = System.Drawing.StringFormatFlags::MeasureTrailingSpaces | System.Drawing.StringFormatFlags::NoWrap | System.Drawing.StringFormatFlags::NoClip;
+        formatLtr.set_FormatFlags(flags);
+
+        formatRtl = new System.Drawing.StringFormat(System.Drawing.StringFormat::get_GenericTypographic());
+        flags     = flags | System.Drawing.StringFormatFlags::DirectionRightToLeft;
+        formatRtl.set_FormatFlags(flags);
+
+        this.loadFont(RunLatin + '0', resourceStr(ETISReceiptFontRegular));
+        this.loadFont(RunLatin + '1', resourceStr(ETISReceiptFontBold));
+        this.loadFont(RunArabic + '0', resourceStr(ETISReceiptFontArabicRegular));
+        this.loadFont(RunArabic + '1', resourceStr(ETISReceiptFontArabicBold));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>loadFont</Name>
+				<Source><![CDATA[
+    private void loadFont(str _key, SysElementName _resourceName)
+    {
+        System.Drawing.Text.PrivateFontCollection   collection = new System.Drawing.Text.PrivateFontCollection();
+        System.IO.MemoryStream                      stream = ETISReceiptCanvas::resourceStream(_resourceName);
+        System.Byte[]                               bytes;
+        System.IntPtr                               memory;
+        System.Drawing.FontFamily[]                 families;
+        System.Drawing.FontFamily                   family;
+        int                                         length;
+
+        if (!stream)
+        {
+            throw error(strFmt("@ETISWhatsApp:FontMissing", _resourceName));
+        }
+
+        bytes  = stream.ToArray();
+        length = bytes.get_Length();
+        memory = System.Runtime.InteropServices.Marshal::AllocCoTaskMem(length);
+        System.Runtime.InteropServices.Marshal::Copy(bytes, 0, memory, length);
+        collection.AddMemoryFont(memory, length);
+
+        // Windows keeps using this memory as long as the font is in use: it is freed in dispose, not here.
+        fontMemory.Add(memory);
+
+        families = collection.get_Families();
+        family   = families.GetValue(0);
+
+        // The collection must stay referenced as long as its family is used.
+        fontCollections.insert(_key, collection);
+        fontFamilies.insert(_key, family);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>resourceStream</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The content of a resource of this model; null when it does not exist or is empty.
+    /// </summary>
+    public static System.IO.MemoryStream resourceStream(SysElementName _resourceName)
+    {
+        ResourceNode    node = SysResource::getResourceNode(_resourceName);
+        container       data;
+
+        if (!node)
+        {
+            return null;
+        }
+
+        data = SysResource::getResourceNodeData(node);
+
+        return conLen(data) ? Binary::constructFromContainer(data).getMemoryStream() : null;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fontFamily</Name>
+				<Source><![CDATA[
+    private System.Drawing.FontFamily fontFamily(str _run, boolean _bold)
+    {
+        return fontFamilies.lookup((_run == RunArabic ? RunArabic : RunLatin) + (_bold ? '1' : '0'));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fontStyle</Name>
+				<Source><![CDATA[
+    private System.Drawing.FontStyle fontStyle(System.Drawing.FontFamily _family)
+    {
+        return _family.IsStyleAvailable(System.Drawing.FontStyle::Regular)
+            ? System.Drawing.FontStyle::Regular
+            : System.Drawing.FontStyle::Bold;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isArabic</Name>
+				<Source><![CDATA[
+    private static boolean isArabic(int _code)
+    {
+        return (_code >= 0x0600 && _code <= 0x06FF)
+            || (_code >= 0x0750 && _code <= 0x077F)
+            || (_code >= 0x08A0 && _code <= 0x08FF)
+            || (_code >= 0xFB50 && _code <= 0xFDFF)
+            || (_code >= 0xFE70 && _code <= 0xFEFE);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isLatin</Name>
+				<Source><![CDATA[
+    /// Letters and digits of every script that is not Arabic.
+    private static boolean isLatin(str _char)
+    {
+        return !ETISReceiptCanvas::isArabic(char2Num(_char, 1))
+            && System.Char::IsLetterOrDigit(System.Convert::ToChar(_char));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isRightToLeft</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether a text reads from right to left: its first letter is Arabic.
+    /// </summary>
+    public static boolean isRightToLeft(str _text)
+    {
+        int i;
+
+        for (i = 1; i <= strLen(_text); i++)
+        {
+            if (ETISReceiptCanvas::isArabic(char2Num(_text, i)))
+            {
+                return true;
+            }
+
+            if (System.Char::IsLetter(System.Convert::ToChar(subStr(_text, i, 1))))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runs</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Splits a text into runs of one font and direction, in reading order: [[run type, text], ...].
+    /// </summary>
+    private static container runs(str _text)
+    {
+        container   result;
+        boolean     rtl = ETISReceiptCanvas::isRightToLeft(_text);
+        int         length = strLen(_text);
+        str         current, type, previousStrong, nextStrong, ch;
+        int         i, j;
+
+        for (i = 1; i <= length; i++)
+        {
+            ch = subStr(_text, i, 1);
+
+            if (ETISReceiptCanvas::isArabic(char2Num(ch, 1)))
+            {
+                type = RunArabic;
+                previousStrong = type;
+            }
+            else if (ETISReceiptCanvas::isLatin(ch))
+            {
+                type = RunLatin;
+                previousStrong = type;
+            }
+            else
+            {
+                nextStrong = '';
+                for (j = i + 1; j <= length && !nextStrong; j++)
+                {
+                    if (ETISReceiptCanvas::isArabic(char2Num(_text, j)))
+                    {
+                        nextStrong = RunArabic;
+                    }
+                    else if (ETISReceiptCanvas::isLatin(subStr(_text, j, 1)))
+                    {
+                        nextStrong = RunLatin;
+                    }
+                }
+
+                // A sign takes the direction of the text around it, else the direction of the whole text.
+                if (previousStrong == RunLatin && nextStrong == RunLatin)
+                {
+                    type = RunLatin;
+                }
+                else if (rtl || (previousStrong == RunArabic && nextStrong == RunArabic))
+                {
+                    type = strScan(' .,:', ch, 1, 4) ? RunArabic : RunSign;
+                }
+                else
+                {
+                    type = RunLatin;
+                }
+            }
+
+            if (conLen(result) && type != RunSign && conPeek(conPeek(result, conLen(result)), 1) == type)
+            {
+                current = conPeek(conPeek(result, conLen(result)), 2) + ch;
+                result  = conPoke(result, conLen(result), [type, current]);
+            }
+            else
+            {
+                result += [[type, type == RunSign ? ETISReceiptCanvas::mirror(ch) : ch]];
+            }
+        }
+
+        return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>mirror</Name>
+				<Source><![CDATA[
+    private static str mirror(str _char)
+    {
+        str source = '()[]{}<>';
+        str mirrored = ')(][}{><';
+        int pos  = strScan(source, _char, 1, strLen(source));
+
+        return pos ? subStr(mirrored, pos, 1) : _char;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runWidth</Name>
+				<Source><![CDATA[
+    private real runWidth(str _run, str _text, real _size, boolean _bold)
+    {
+        System.Drawing.FontFamily   family = this.fontFamily(_run, _bold);
+        System.Drawing.Font         font;
+        System.Drawing.SizeF        size;
+        System.Single               emSize = _size * Scale;
+        real                        width;
+
+        font  = new System.Drawing.Font(family, emSize, this.fontStyle(family), System.Drawing.GraphicsUnit::Pixel);
+        size  = measureGraphics.MeasureString(_text, font, System.Drawing.PointF::Empty, _run == RunArabic ? formatRtl : formatLtr);
+        width = System.Convert::ToDouble(size.get_Width());
+        font.Dispose();
+
+        return width / Scale;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>textWidth</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The width of a text on one line, in points.
+    /// </summary>
+    public real textWidth(str _text, real _size, boolean _bold = false)
+    {
+        container   textRuns = ETISReceiptCanvas::runs(_text);
+        real        width;
+        int         i;
+
+        for (i = 1; i <= conLen(textRuns); i++)
+        {
+            width += this.runWidth(conPeek(conPeek(textRuns, i), 1), conPeek(conPeek(textRuns, i), 2), _size, _bold);
+        }
+
+        return width;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>wrap</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Splits a text into lines that fit a width, between words; a word longer than a line is cut.
+    /// </summary>
+    public container wrap(str _text, real _size, boolean _bold, real _maxWidth)
+    {
+        container   lines;
+        List        words = strSplit(strLRTrim(_text), ' ');
+        ListEnumerator enumerator = words.getEnumerator();
+        str         line, candidate, word;
+        int         length;
+
+        while (enumerator.moveNext())
+        {
+            word = enumerator.current();
+            if (!word)
+            {
+                continue;
+            }
+
+            candidate = line ? line + ' ' + word : word;
+
+            if (this.textWidth(candidate, _size, _bold) <= _maxWidth)
+            {
+                line = candidate;
+                continue;
+            }
+
+            if (line)
+            {
+                lines += line;
+            }
+
+            while (this.textWidth(word, _size, _bold) > _maxWidth && strLen(word) > 1)
+            {
+                length = strLen(word) - 1;
+                while (length > 1 && this.textWidth(subStr(word, 1, length), _size, _bold) > _maxWidth)
+                {
+                    length--;
+                }
+                lines += subStr(word, 1, length);
+                word   = subStr(word, length + 1, strLen(word));
+            }
+
+            line = word;
+        }
+
+        if (line)
+        {
+            lines += line;
+        }
+
+        return lines;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Draws one line of text.
+    /// </summary>
+    /// <param name = "_x">The left edge, the centre or the right edge of the text, as _align says.</param>
+    /// <param name = "_baseline">The distance of the baseline from the top of the page.</param>
+    public void drawText(str _text, real _x, real _baseline, real _size, boolean _bold = false, int _align = AlignLeft)
+    {
+        container   textRuns = ETISReceiptCanvas::runs(_text);
+        boolean     rtl = ETISReceiptCanvas::isRightToLeft(_text);
+        real        width = this.textWidth(_text, _size, _bold);
+        real        x = _x;
+        real        w;
+        str         run, text;
+        int         i;
+
+        if (_align == AlignCenter)
+        {
+            x -= width / 2;
+        }
+        else if (_align == AlignRight)
+        {
+            x -= width;
+        }
+
+        if (rtl)
+        {
+            x += width;
+        }
+
+        for (i = 1; i <= conLen(textRuns); i++)
+        {
+            [run, text] = conPeek(textRuns, i);
+            w = this.runWidth(run, text, _size, _bold);
+
+            if (rtl)
+            {
+                x -= w;
+            }
+
+            this.drawRun(run, text, x, w, _baseline, _size, _bold);
+
+            if (!rtl)
+            {
+                x += w;
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawRun</Name>
+				<Source><![CDATA[
+    private void drawRun(str _run, str _text, real _x, real _width, real _baseline, real _size, boolean _bold)
+    {
+        System.Drawing.FontFamily   family = this.fontFamily(_run, _bold);
+        System.Drawing.FontStyle    style = this.fontStyle(family);
+        real                        ascent = _size * family.GetCellAscent(style) / family.GetEmHeight(style);
+        System.Single               emSize = _size * Scale;
+        // A right-to-left text starts at its right edge.
+        System.Single               left = (_run == RunArabic ? _x + _width : _x) * Scale;
+        System.Single               top  = (_baseline - ascent) * Scale;
+        System.Drawing.PointF       origin = new System.Drawing.PointF(left, top);
+        int                         styleValue = System.Convert::ToInt32(style);
+
+        path.AddString(_text, family, styleValue, emSize, origin, _run == RunArabic ? formatRtl : formatLtr);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawDashedLine</Name>
+				<Source><![CDATA[
+    public void drawDashedLine(real _x1, real _x2, real _y)
+    {
+        operators.Append(strFmt('q 60 w [250 180] 0 d %1 %2 m %3 %2 l S Q\n',
+            ETISReceiptCanvas::units(_x1), ETISReceiptCanvas::units(_y), ETISReceiptCanvas::units(_x2)));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>units</Name>
+				<Source><![CDATA[
+    private static int units(real _points)
+    {
+        return real2int(decRound(_points * Scale, 0));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawImage</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Draws an image, scaled to a width.
+    /// </summary>
+    /// <param name = "_maxHeight">The largest height; the width is reduced when the image would be higher.</param>
+    /// <returns>The height drawn, in points; 0 when the stream holds no image or only a placeholder (less than 8 pixels).</returns>
+    public real drawImage(System.IO.MemoryStream _stream, real _centerX, real _top, real _width, real _maxHeight = 0)
+    {
+        System.Drawing.Bitmap           source;
+        System.Drawing.Bitmap           target;
+        System.Drawing.Graphics         graphics;
+        System.Drawing.Imaging.BitmapData bitmapData;
+        System.Drawing.Imaging.ColorMatrix matrix;
+        System.Drawing.Imaging.ImageAttributes attributes;
+        System.Drawing.Rectangle        rectangle;
+        System.Byte[]                   bytes;
+        System.Single                   zero = 0.0, one = 1.0;
+        int                             sourceWidth, sourceHeight, width, height, canvasWidth, length;
+        real                            drawWidth = _width;
+        real                            drawHeight;
+
+        if (!_stream || _stream.get_Length() == 0)
+        {
+            return 0;
+        }
+
+        source = new System.Drawing.Bitmap(_stream);
+        sourceWidth  = source.get_Width();
+        sourceHeight = source.get_Height();
+
+        if (sourceWidth < 8 || sourceHeight < 8)
+        {
+            source.Dispose();
+            return 0;
+        }
+
+        // More than 600 pixels only makes the file larger.
+        width  = min(sourceWidth, 600);
+        height = max(real2int(sourceHeight * width / sourceWidth), 1);
+
+        // PDF wants rows without padding: a width that is a multiple of 4 has none.
+        canvasWidth = width + (4 - width mod 4) mod 4;
+
+        target   = new System.Drawing.Bitmap(canvasWidth, height, System.Drawing.Imaging.PixelFormat::Format24bppRgb);
+        graphics = System.Drawing.Graphics::FromImage(target);
+        graphics.Clear(System.Drawing.Color::get_White());
+
+        // Bitmaps keep blue first, PDF red first: swap them while copying.
+        matrix = new System.Drawing.Imaging.ColorMatrix();
+        matrix.set_Matrix00(zero);
+        matrix.set_Matrix02(one);
+        matrix.set_Matrix20(one);
+        matrix.set_Matrix22(zero);
+        attributes = new System.Drawing.Imaging.ImageAttributes();
+        attributes.SetColorMatrix(matrix);
+
+        rectangle = new System.Drawing.Rectangle(0, 0, width, height);
+        graphics.DrawImage(source, rectangle, 0, 0, sourceWidth, sourceHeight, System.Drawing.GraphicsUnit::Pixel, attributes);
+        graphics.Dispose();
+
+        rectangle  = new System.Drawing.Rectangle(0, 0, canvasWidth, height);
+        bitmapData = target.LockBits(rectangle, System.Drawing.Imaging.ImageLockMode::ReadOnly, System.Drawing.Imaging.PixelFormat::Format24bppRgb);
+        length     = canvasWidth * 3 * height;
+        bytes      = new System.Byte[length]();
+        System.Runtime.InteropServices.Marshal::Copy(bitmapData.get_Scan0(), bytes, 0, length);
+        target.UnlockBits(bitmapData);
+        target.Dispose();
+        source.Dispose();
+
+        imageBytes.addEnd(ETISReceiptCanvas::deflate(bytes));
+        imageSizes.addEnd([canvasWidth, height]);
+
+        drawHeight = drawWidth * height / width;
+        if (_maxHeight && drawHeight > _maxHeight)
+        {
+            drawWidth  = drawWidth * _maxHeight / drawHeight;
+            drawHeight = _maxHeight;
+        }
+
+        // The page is drawn from the top down, so the image is turned over.
+        operators.Append(strFmt('q %1 0 0 %2 %3 %4 cm /Im%5 Do Q\n',
+            ETISReceiptCanvas::units(drawWidth * canvasWidth / width),
+            -ETISReceiptCanvas::units(drawHeight),
+            ETISReceiptCanvas::units(_centerX - drawWidth / 2),
+            ETISReceiptCanvas::units(_top + drawHeight),
+            imageBytes.elements()));
+
+        return drawHeight;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>deflate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Compresses bytes as PDF expects them (zlib format).
+    /// </summary>
+    private static System.IO.MemoryStream deflate(System.Byte[] _bytes)
+    {
+        System.IO.MemoryStream              stream = new System.IO.MemoryStream();
+        System.IO.Compression.DeflateStream deflateStream;
+        System.Byte                         b;
+        int                                 length = _bytes.get_Length();
+        int                                 i, value;
+        int                                 s1 = 1, s2 = 0;
+
+        ETISReceiptCanvas::writeByte(stream, 0x78);
+        ETISReceiptCanvas::writeByte(stream, 0x9C);
+
+        deflateStream = new System.IO.Compression.DeflateStream(stream, System.IO.Compression.CompressionMode::Compress, true);
+        deflateStream.Write(_bytes, 0, length);
+        deflateStream.Dispose();
+
+        // Checksum (Adler-32) of the uncompressed bytes.
+        for (i = 0; i < length; i++)
+        {
+            b     = _bytes.GetValue(i);
+            value = System.Convert::ToInt32(b);
+            s1    = (s1 + value) mod 65521;
+            s2    = (s2 + s1) mod 65521;
+        }
+
+        ETISReceiptCanvas::writeByte(stream, s2 div 256);
+        ETISReceiptCanvas::writeByte(stream, s2 mod 256);
+        ETISReceiptCanvas::writeByte(stream, s1 div 256);
+        ETISReceiptCanvas::writeByte(stream, s1 mod 256);
+
+        return stream;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeByte</Name>
+				<Source><![CDATA[
+    private static void writeByte(System.IO.MemoryStream _stream, int _value)
+    {
+        System.Byte b = System.Convert::ToByte(_value);
+        _stream.WriteByte(b);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>outlines</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The outlines of all the text, as PDF path operators.
+    /// </summary>
+    private str outlines()
+    {
+        System.Text.StringBuilder   builder = new System.Text.StringBuilder();
+        System.Drawing.PointF[]     points;
+        System.Byte[]               types;
+        System.Drawing.PointF       point;
+        System.Byte                 b;
+        int                         pointCount = path.get_PointCount();
+        int                         i, type, kind, curvePoints;
+        str                         xy;
+
+        if (!pointCount)
+        {
+            return '';
+        }
+
+        points = path.get_PathPoints();
+        types  = path.get_PathTypes();
+
+        for (i = 0; i < pointCount; i++)
+        {
+            point = points.GetValue(i);
+            b     = types.GetValue(i);
+            type  = System.Convert::ToInt32(b);
+            kind  = type mod 8;
+            xy    = int2Str(System.Convert::ToInt32(point.get_X())) + ' ' + int2Str(System.Convert::ToInt32(point.get_Y()));
+
+            builder.Append(xy);
+
+            if (kind == 0)
+            {
+                builder.Append(' m\n');
+                curvePoints = 0;
+            }
+            else if (kind == 1)
+            {
+                builder.Append(' l\n');
+                curvePoints = 0;
+            }
+            else
+            {
+                curvePoints++;
+                if (curvePoints == 3)
+                {
+                    builder.Append(' c\n');
+                    curvePoints = 0;
+                }
+                else
+                {
+                    builder.Append(' ');
+                }
+            }
+
+            if (type >= 128)
+            {
+                builder.Append('h\n');
+            }
+        }
+
+        builder.Append('f\n');
+
+        return builder.ToString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>toPdf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Ends the drawing and returns the PDF.
+    /// </summary>
+    /// <param name = "_pageHeight">The height of the page, in points.</param>
+    /// <param name = "_title">The title in the document properties (plain ASCII).</param>
+    public System.IO.MemoryStream toPdf(real _pageHeight, str _title)
+    {
+        System.IO.MemoryStream  pdf = new System.IO.MemoryStream();
+        System.IO.MemoryStream  content;
+        List                    offsets = new List(Types::Integer);
+        ListEnumerator          enumerator, sizes;
+        str                     resources;
+        str                     page;
+        int                     width, height, i, xrefPosition;
+
+        page = strFmt('0.01 0 0 -0.01 0 %1 cm\n', ETISReceiptCanvas::decimal(_pageHeight)) + operators.ToString() + '0 g\n' + this.outlines();
+        content = ETISReceiptCanvas::deflate(System.Text.Encoding::get_ASCII().GetBytes(page));
+
+        for (i = 1; i <= imageBytes.elements(); i++)
+        {
+            resources += strFmt('/Im%1 %2 0 R ', i, 5 + i);
+        }
+
+        ETISReceiptCanvas::writeText(pdf, '%PDF-1.4\n');
+
+        offsets.addEnd(ETISReceiptCanvas::position(pdf));
+        ETISReceiptCanvas::writeText(pdf, '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+        offsets.addEnd(ETISReceiptCanvas::position(pdf));
+        ETISReceiptCanvas::writeText(pdf, '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+
+        offsets.addEnd(ETISReceiptCanvas::position(pdf));
+        ETISReceiptCanvas::writeText(pdf, strFmt('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %1 %2] /Contents 4 0 R /Resources << /XObject << %3>> >> >>\nendobj\n',
+            ETISReceiptCanvas::decimal(pageWidth), ETISReceiptCanvas::decimal(_pageHeight), resources));
+
+        offsets.addEnd(ETISReceiptCanvas::position(pdf));
+        ETISReceiptCanvas::writeStream(pdf, 4, '', content);
+
+        offsets.addEnd(ETISReceiptCanvas::position(pdf));
+        ETISReceiptCanvas::writeText(pdf, strFmt('5 0 obj\n<< /Title (%1) /Producer (Etisal Dynamics 365) >>\nendobj\n',
+            System.Text.RegularExpressions.Regex::Replace(_title, '[^A-Za-z0-9 _.-]', '')));
+
+        enumerator = imageBytes.getEnumerator();
+        sizes      = imageSizes.getEnumerator();
+        i = 5;
+        while (enumerator.moveNext() && sizes.moveNext())
+        {
+            i++;
+            [width, height] = sizes.current();
+            offsets.addEnd(ETISReceiptCanvas::position(pdf));
+            ETISReceiptCanvas::writeStream(pdf, i,
+                strFmt('/Type /XObject /Subtype /Image /Width %1 /Height %2 /ColorSpace /DeviceRGB /BitsPerComponent 8 ', width, height),
+                enumerator.current());
+        }
+
+        xrefPosition = ETISReceiptCanvas::position(pdf);
+        ETISReceiptCanvas::writeText(pdf, strFmt('xref\n0 %1\n0000000000 65535 f \n', i + 1));
+
+        enumerator = offsets.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            ETISReceiptCanvas::writeText(pdf, strRFix(int2Str(enumerator.current()), 10, '0') + ' 00000 n \n');
+        }
+
+        ETISReceiptCanvas::writeText(pdf, strFmt('trailer\n<< /Size %1 /Root 1 0 R /Info 5 0 R >>\nstartxref\n%2\n', i + 1, xrefPosition) + '%' + '%EOF\n');
+
+        pdf.set_Position(0);
+
+        this.dispose();
+
+        return pdf;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dispose</Name>
+				<Source><![CDATA[
+    private void dispose()
+    {
+        MapEnumerator                               enumerator = fontCollections.getEnumerator();
+        System.Drawing.Text.PrivateFontCollection   collection;
+        System.IntPtr                               memory;
+        int                                         i;
+
+        path.Dispose();
+        measureGraphics.Dispose();
+        measureBitmap.Dispose();
+
+        while (enumerator.moveNext())
+        {
+            collection = enumerator.currentValue();
+            collection.Dispose();
+        }
+
+        for (i = 0; i < fontMemory.get_Count(); i++)
+        {
+            memory = fontMemory.get_Item(i);
+            System.Runtime.InteropServices.Marshal::FreeCoTaskMem(memory);
+        }
+        fontMemory.Clear();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>decimal</Name>
+				<Source><![CDATA[
+    private static str decimal(real _value)
+    {
+        return num2Str(_value, 0, 2, 1, 0);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>position</Name>
+				<Source><![CDATA[
+    private static int position(System.IO.MemoryStream _stream)
+    {
+        return int642Int(_stream.get_Position());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeText</Name>
+				<Source><![CDATA[
+    private static void writeText(System.IO.MemoryStream _stream, str _text)
+    {
+        System.Byte[] bytes = System.Text.Encoding::get_ASCII().GetBytes(_text);
+        _stream.Write(bytes, 0, bytes.get_Length());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeStream</Name>
+				<Source><![CDATA[
+    private static void writeStream(System.IO.MemoryStream _pdf, int _objectNumber, str _dictionary, System.IO.MemoryStream _data)
+    {
+        ETISReceiptCanvas::writeText(_pdf, strFmt('%1 0 obj\n<< %2/Filter /FlateDecode /Length %3 >>\nstream\n', _objectNumber, _dictionary, _data.get_Length()));
+        _data.WriteTo(_pdf);
+        ETISReceiptCanvas::writeText(_pdf, '\nendstream\nendobj\n');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

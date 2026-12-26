@@ -1,0 +1,929 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISReceiptBuilder</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Builds the PDF, 80 mm wide, sent to the customer over WhatsApp: the "Work order" of an open sales order and the
+/// "Invoice order" (receipt) of a posted sales invoice.
+/// </summary>
+/// <remarks>
+/// The amounts of the invoice order come from the posted invoice (CustInvoiceJour, CustInvoiceTrans, TaxTrans), never from
+/// the tax JSON; those of the work order from the sales order and its totals. Prices and discounts of the lines are shown
+/// including VAT, as the customer sees them in Magento. A field without a value is left out. The UUID and the QR code are
+/// shown only when the tax provider returned them. The images ETISReceiptLogo and ETISReceiptAppQr are resources of this
+/// model; while they are the 1-pixel placeholders, the logo and the app block are left out.
+/// </remarks>
+public final class ETISReceiptBuilder
+{
+    private const real PageWidth  = 226.77;     // 80 mm
+    private const real Margin     = 11.34;      // 4 mm
+    private const real SizeNormal = 7.5;
+    private const real SizeSmall  = 6.5;
+    private const str  Website    = 'etisalstore.com';
+
+    CustInvoiceJour         custInvoiceJour;    // empty for a work order
+    SalesTable              salesTable;
+    ETISTaxDocumentLog      taxLog;
+    ETISWhatsAppParameters  parameters;
+    ETISReceiptCanvas       canvas;
+    real                    y;
+    real                    totalDiscount;
+    real                    vatRate;
+    boolean                 mixedRates;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>pdf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The "Invoice order" PDF of a posted invoice.
+    /// </summary>
+    public static System.IO.MemoryStream pdf(CustInvoiceJour _custInvoiceJour)
+    {
+        ETISReceiptBuilder builder = new ETISReceiptBuilder();
+
+        if (!_custInvoiceJour.RecId)
+        {
+            throw error("@ETISWhatsApp:InvoiceNotFound");
+        }
+
+        return builder.build(SalesTable::find(_custInvoiceJour.SalesId), _custInvoiceJour);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>build</Name>
+				<Source><![CDATA[
+    private System.IO.MemoryStream build(SalesTable _salesTable, CustInvoiceJour _custInvoiceJour)
+    {
+        custInvoiceJour = _custInvoiceJour;
+        salesTable      = _salesTable;
+        parameters      = ETISWhatsAppParameters::find();
+        canvas          = ETISReceiptCanvas::construct(PageWidth);
+        y               = Margin;
+
+        if (this.isInvoice())
+        {
+            taxLog = ETISTaxDocumentLog::findByInvoice(custInvoiceJour.RecId);
+        }
+
+        this.drawHeader();
+        this.drawSeparator();
+        this.drawDocumentData();
+        this.drawSeparator();
+        this.drawLines();
+        this.drawSeparator();
+        this.drawTotals();
+        this.drawSeparator();
+        this.drawTaxAuthority();
+        this.drawFooter();
+
+        return canvas.toPdf(y + Margin, this.title() + ' ' + (salesTable.ETISMagentoOrderNumber ? salesTable.ETISMagentoOrderNumber : salesTable.SalesId));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawHeader</Name>
+				<Source><![CDATA[
+    private void drawHeader()
+    {
+        CompanyInfo         companyInfo = CompanyInfo::find();
+        ETISStoreMapping    store = this.store();
+        ETISTaxParameters   taxParameters = ETISTaxParameters::find();
+        str                 taxNumber = taxParameters.IssuerRin ? taxParameters.IssuerRin : companyInfo.VATNum;
+        str                 contact = parameters.Hotline ? strFmt('Hotline %1', parameters.Hotline) + this.middleDot() + Website : Website;
+        real                height = canvas.drawImage(ETISReceiptCanvas::resourceStream(resourceStr(ETISReceiptLogo)), PageWidth / 2, y, 110, 45);
+
+        if (height)
+        {
+            y += height + 4;
+        }
+
+        this.centered(this.title(), 12, true);
+
+        if (!this.isInvoice())
+        {
+            this.centered('Not a tax invoice', SizeSmall);
+            this.centeredWrapped("@ETISWhatsApp:NotTaxInvoiceArabic", SizeSmall);
+        }
+
+        this.centered(companyInfo.name(), 9, true);
+
+        if (store.RecId)
+        {
+            this.centered(strFmt('Branch: %1 (%2)', store.Name ? store.Name : store.StoreCode, store.StoreCode), SizeNormal);
+        }
+
+        if (taxNumber)
+        {
+            this.centered('Tax Reg. No.: ' + taxNumber, SizeNormal);
+        }
+
+        if (parameters.CommercialRegister)
+        {
+            this.centered('C.R.: ' + parameters.CommercialRegister, SizeNormal);
+        }
+
+        this.centered(contact, SizeNormal);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>store</Name>
+				<Source><![CDATA[
+    private ETISStoreMapping store()
+    {
+        return ETISReceiptBuilder::storeOf(salesTable);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dateTimeText</Name>
+				<Source><![CDATA[
+    /// A time in the time zone of the company, as yyyy-MM-dd HH:mm.
+    private static str dateTimeText(utcdatetime _utc)
+    {
+        utcdatetime localTime = DateTimeUtil::applyTimeZoneOffset(_utc, DateTimeUtil::getCompanyTimeZone());
+
+        return subStr(strReplace(DateTimeUtil::toStr(localTime), 'T', ' '), 1, 16);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buyerType</Name>
+				<Source><![CDATA[
+    private str buyerType()
+    {
+        CustGroupId custGroupId = this.isInvoice() ? custInvoiceJour.CustGroup : salesTable.CustGroup;
+
+        if (!custGroupId)
+        {
+            custGroupId = CustTable::find(salesTable.InvoiceAccount).CustGroup;
+        }
+
+        switch (ETISTaxCustGroupMapping::documentTypeFor(custGroupId))
+        {
+            case ETISTaxDocumentType::EReceipt:
+                return 'Individual';
+
+            case ETISTaxDocumentType::EInvoice:
+                return 'Business';
+        }
+
+        return '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawLines</Name>
+				<Source><![CDATA[
+    private void drawLines()
+    {
+        CustInvoiceTrans    trans;
+        SalesLine           salesLine;
+        boolean             first = true;
+
+        if (this.isInvoice())
+        {
+            while select trans
+                order by LineNum, RecId
+                where trans.SalesId             == custInvoiceJour.SalesId
+                   && trans.InvoiceId           == custInvoiceJour.InvoiceId
+                   && trans.InvoiceDate         == custInvoiceJour.InvoiceDate
+                   && trans.numberSequenceGroup == custInvoiceJour.numberSequenceGroup
+            {
+                y += first ? 0 : 4;
+                first = false;
+                this.drawInvoiceLine(trans);
+            }
+
+            return;
+        }
+
+        while select salesLine
+            order by LineNum, RecId
+            where salesLine.SalesId     == salesTable.SalesId
+               && salesLine.SalesStatus != SalesStatus::Canceled
+        {
+            y += first ? 0 : 4;
+            first = false;
+            this.drawOrderLine(salesLine);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lineTax</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The sales tax of an invoice line: [percentage, ETA tax codes such as T1/V009, amount].
+    /// </summary>
+    private container lineTax(CustInvoiceTrans _trans)
+    {
+        TaxTrans    taxTrans;
+        real        rate, taxAmount;
+        str         codes;
+        boolean     found;
+
+        while select TaxCode, TaxValue, TaxAmountCur from taxTrans
+            where taxTrans.SourceTableId == _trans.TableId
+               && taxTrans.SourceRecId   == _trans.RecId
+        {
+            found      = true;
+            rate      += taxTrans.TaxValue;
+            taxAmount -= taxTrans.TaxAmountCur;
+
+            if (!codes)
+            {
+                codes = ETISReceiptBuilder::etaTaxCodes(taxTrans.TaxCode);
+            }
+        }
+
+        if (!found && _trans.LineAmountTax && _trans.LineAmount)
+        {
+            taxAmount = _trans.LineAmountTax;
+            rate      = decRound(taxAmount / _trans.LineAmount * 100, 0);
+        }
+
+        return [rate, codes, taxAmount];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>etaItemCode</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The registered code of an item with its kind, for example GS1 6221234567890: the code of the item, else of its item group. Empty when neither has one.
+    /// </summary>
+    private static str etaItemCode(ItemId _itemId)
+    {
+        InventTable inventTable = InventTable::find(_itemId);
+        ETISEtaCode etaCode;
+
+        if (inventTable.ETISEtaItemCode)
+        {
+            return (inventTable.ETISEtaItemType == ETISEtaItemType::GS1 ? 'GS1 ' : 'EGS ') + inventTable.ETISEtaItemCode;
+        }
+
+        etaCode = ETISEtaCode::find(InventItemGroup::find(inventTable.itemGroupId()).ETISEtaCodeId);
+
+        return etaCode.RecId ? (etaCode.CodeType == ETISEtaItemType::GS1 ? 'GS1 ' : 'EGS ') + etaCode.CodeId : '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawTotals</Name>
+				<Source><![CDATA[
+    private void drawTotals()
+    {
+        SalesTotals salesTotals;
+        real        total, vat, charges, rounding, endDiscount, discount, paid;
+        str         payment;
+        boolean     cashOnDelivery;
+
+        if (this.isInvoice())
+        {
+            total       = custInvoiceJour.InvoiceAmount;
+            vat         = custInvoiceJour.SumTax;
+            charges     = custInvoiceJour.SumMarkup;
+            rounding    = custInvoiceJour.InvoiceRoundOff;
+            endDiscount = custInvoiceJour.EndDisc;
+        }
+        else
+        {
+            salesTotals = SalesTotals::construct(salesTable, SalesUpdate::All);
+            salesTotals.calc();
+            total       = salesTotals.totalAmount();
+            vat         = salesTotals.totalTaxAmount();
+            charges     = salesTotals.totalMarkup();
+            rounding    = salesTotals.totalRoundOff();
+            endDiscount = salesTotals.totalEndDisc();
+        }
+
+        discount = totalDiscount + endDiscount;
+
+        this.columns('Net excl. VAT', ETISReceiptBuilder::amount(total - vat - charges - rounding), SizeNormal);
+
+        if (discount)
+        {
+            this.columns('Discount', ETISReceiptBuilder::amount(-discount), SizeNormal);
+        }
+
+        if (charges)
+        {
+            this.columns('Charges', ETISReceiptBuilder::amount(charges), SizeNormal);
+        }
+
+        this.columns(vatRate && !mixedRates ? 'VAT ' + ETISTaxJsonWriter::formatNumber(vatRate, 2) + '%' : 'VAT', ETISReceiptBuilder::amount(vat), SizeNormal);
+
+        if (rounding)
+        {
+            this.columns('Rounding', ETISReceiptBuilder::amount(rounding), SizeNormal);
+        }
+
+        [payment, paid, cashOnDelivery] = this.payment();
+
+        if (payment)
+        {
+            this.columns('Payment', payment, SizeNormal);
+
+            if (!cashOnDelivery)
+            {
+                this.columns('Paid', ETISReceiptBuilder::amount(paid), SizeNormal);
+            }
+            else
+            {
+                // An open order is not paid yet; the courier hands over the goods against the invoiced amount.
+                this.columns(this.isInvoice() ? 'Paid to courier' : 'To pay on delivery', ETISReceiptBuilder::amount(total), SizeNormal);
+            }
+        }
+
+        y += 2;
+        this.columns('TOTAL (' + (this.isInvoice() ? custInvoiceJour.CurrencyCode : salesTable.CurrencyCode) + ')', ETISReceiptBuilder::amount(total), 10.5, true);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>payment</Name>
+				<Source><![CDATA[
+    private container payment()
+    {
+        return ETISReceiptBuilder::paymentOf(salesTable);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawTaxAuthority</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The QR code and the UUID of the tax authority, only as the tax provider returned them.
+    /// </summary>
+    private void drawTaxAuthority()
+    {
+        str     qrText = ETISReceiptBuilder::providerQr(taxLog.ResponseJson);
+        real    height;
+
+        if (!taxLog.DocumentUuid || !(taxLog.Status == ETISTaxDocumentStatus::Submitted || taxLog.Status == ETISTaxDocumentStatus::Valid))
+        {
+            return;
+        }
+
+        if (qrText)
+        {
+            height = canvas.drawImage(ETISReceiptBuilder::qrImage(qrText), PageWidth / 2, y, 85, 85);
+            y += height ? height + 4 : 0;
+        }
+
+        this.centered('ETA UUID', SizeSmall, true);
+        this.centered(taxLog.DocumentUuid, 5.5);
+        y += 4;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>providerQr</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The QR code data in the answer of the tax provider; empty when the answer has none. Nothing is made up from other data.
+    /// </summary>
+    public static str providerQr(str _responseJson)
+    {
+        return ETISTaxResponseParser::firstText(_responseJson, ['acceptedDocuments[0].qrCode', 'qrCode', 'QRCode', 'qrcode', 'qr', 'qrCodeUrl', 'qrUrl',
+            '[0].acceptedDocuments[0].qrCode', '[0].qrCode', '[0].QRCode', '[0].qrCodeUrl']);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>qrImage</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The picture of a QR code: the text encoded, or the picture itself when the provider sends a PNG in Base64.
+    /// </summary>
+    private static System.IO.MemoryStream qrImage(str _text)
+    {
+        EFDocQRCode_BR  qrCode;
+        str             text = _text;
+        int             comma;
+
+        if (strStartsWith(text, 'data:image/'))
+        {
+            comma = strScan(text, ',', 1, strLen(text));
+            text  = subStr(text, comma + 1, strLen(text));
+        }
+
+        if (strStartsWith(text, 'iVBORw0KGgo'))
+        {
+            return new System.IO.MemoryStream(System.Convert::FromBase64String(text));
+        }
+
+        qrCode = new EFDocQRCode_BR();
+
+        return Binary::constructFromContainer(qrCode.generateQRCode(_text)).getMemoryStream();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawFooter</Name>
+				<Source><![CDATA[
+    private void drawFooter()
+    {
+        real height;
+
+        this.centeredWrapped("@ETISWhatsApp:ReceiptReturnsArabic", SizeSmall);
+        this.centeredWrapped("@ETISWhatsApp:ReceiptConsumerArabic", SizeNormal);
+
+        height = canvas.drawImage(ETISReceiptCanvas::resourceStream(resourceStr(ETISReceiptAppQr)), PageWidth / 2, y + 4, 62, 62);
+        if (height)
+        {
+            y += height + 8;
+            this.centered('Get the Etisal app', SizeNormal);
+        }
+
+        y += 4;
+        this.centered('Thank you for shopping with Etisal', 8, true);
+        this.centered("@ETISWhatsApp:ReceiptThanksArabic", 9, true);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>middleDot</Name>
+				<Source><![CDATA[
+    private str middleDot()
+    {
+        return ' ' + num2Char(0x00B7) + ' ';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>amount</Name>
+				<Source><![CDATA[
+    private static str amount(real _amount)
+    {
+        return num2Str(_amount, 0, 2, 1, 2);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawSeparator</Name>
+				<Source><![CDATA[
+    private void drawSeparator()
+    {
+        y += 4;
+        canvas.drawDashedLine(Margin, PageWidth - Margin, y);
+        y += 5;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>centered</Name>
+				<Source><![CDATA[
+    private void centered(str _text, real _size, boolean _bold = false)
+    {
+        container   lines = canvas.wrap(_text, _size, _bold, PageWidth - 2 * Margin);
+        int         i;
+
+        for (i = 1; i <= conLen(lines); i++)
+        {
+            y += _size * 1.05;
+            canvas.drawText(conPeek(lines, i), PageWidth / 2, y, _size, _bold, ETISReceiptCanvas::AlignCenter);
+            y += _size * 0.35;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>centeredWrapped</Name>
+				<Source><![CDATA[
+    /// Arabic text needs more room above and below the line.
+    private void centeredWrapped(str _text, real _size)
+    {
+        container   lines = canvas.wrap(_text, _size, false, PageWidth - 2 * Margin);
+        int         i;
+
+        for (i = 1; i <= conLen(lines); i++)
+        {
+            y += _size * 1.2;
+            canvas.drawText(conPeek(lines, i), PageWidth / 2, y, _size, false, ETISReceiptCanvas::AlignCenter);
+            y += _size * 0.55;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>wrapped</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Text over the whole width, on as many lines as needed; a right-to-left text is aligned right.
+    /// </summary>
+    private void wrapped(str _text, real _size, boolean _bold = false)
+    {
+        container   lines = canvas.wrap(_text, _size, _bold, PageWidth - 2 * Margin);
+        boolean     rtl = ETISReceiptCanvas::isRightToLeft(_text);
+        int         i;
+
+        for (i = 1; i <= conLen(lines); i++)
+        {
+            y += _size * 1.05;
+            canvas.drawText(conPeek(lines, i), rtl ? PageWidth - Margin : Margin, y, _size, _bold, rtl ? ETISReceiptCanvas::AlignRight : ETISReceiptCanvas::AlignLeft);
+            y += _size * 0.35;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pair</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A label and its value; nothing when there is no value.
+    /// </summary>
+    private void pair(str _label, str _value)
+    {
+        if (strLRTrim(_value))
+        {
+            this.columns(_label, strLRTrim(_value), SizeNormal);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>columns</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A text on the left and a value aligned right; a long value goes on more lines.
+    /// </summary>
+    private void columns(str _left, str _right, real _size, boolean _bold = false)
+    {
+        real        leftWidth = canvas.textWidth(_left, _size, _bold);
+        container   lines = canvas.wrap(_right, _size, _bold, PageWidth - 2 * Margin - leftWidth - 6);
+        int         i;
+
+        for (i = 1; i <= max(conLen(lines), 1); i++)
+        {
+            y += _size * 1.05;
+            if (i == 1)
+            {
+                canvas.drawText(_left, Margin, y, _size, _bold);
+            }
+            if (i <= conLen(lines))
+            {
+                canvas.drawText(conPeek(lines, i), PageWidth - Margin, y, _size, _bold, ETISReceiptCanvas::AlignRight);
+            }
+            y += _size * 0.4;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>workOrderPdf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The "Work order" PDF of a sales order.
+    /// </summary>
+    public static System.IO.MemoryStream workOrderPdf(SalesTable _salesTable)
+    {
+        ETISReceiptBuilder  builder = new ETISReceiptBuilder();
+        CustInvoiceJour     noInvoice;
+
+        if (!_salesTable.RecId)
+        {
+            throw error("@ETISWhatsApp:SkipOrderNotFound");
+        }
+
+        return builder.build(_salesTable, noInvoice);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isInvoice</Name>
+				<Source><![CDATA[
+    private boolean isInvoice()
+    {
+        return custInvoiceJour.RecId != 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>title</Name>
+				<Source><![CDATA[
+    private str title()
+    {
+        return this.isInvoice() ? 'Invoice order' : 'Work order';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawDocumentData</Name>
+				<Source><![CDATA[
+    private void drawDocumentData()
+    {
+        utcdatetime created = this.isInvoice() ? custInvoiceJour.CreatedDateTime : salesTable.CreatedDateTime;
+        CustAccount custAccount = salesTable.CustAccount;
+        str         phone = ETISWhatsAppNotify::customerPhone(custAccount);
+        str         buyer = this.isInvoice() ? custInvoiceJour.InvoicingName : salesTable.SalesName;
+
+        if (this.isInvoice())
+        {
+            this.pair('Invoice No.', custInvoiceJour.InvoiceId);
+            this.pair('Date', created ? ETISReceiptBuilder::dateTimeText(created) : ETISSalesOrderService::dateText(custInvoiceJour.InvoiceDate));
+            this.pair('Order No.', salesTable.ETISMagentoOrderNumber);
+            this.pair('POS S/N', parameters.PosSerialNumber ? parameters.PosSerialNumber : ETISTaxParameters::find().PosSerialNumber);
+        }
+        else
+        {
+            this.pair('Order No.', salesTable.ETISMagentoOrderNumber);
+            this.pair('Order date', created ? ETISReceiptBuilder::dateTimeText(created) : '');
+        }
+
+        this.pair('Buyer', buyer ? buyer : CustTable::find(custAccount).name());
+        this.pair('Mobile', phone ? '0' + subStr(phone, 3, 10) : CustTable::find(custAccount).phone());
+        this.pair('Buyer type', this.buyerType());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawInvoiceLine</Name>
+				<Source><![CDATA[
+    private void drawInvoiceLine(CustInvoiceTrans _trans)
+    {
+        real    rate, vat;
+        str     taxCodes;
+
+        [rate, taxCodes, vat] = this.lineTax(_trans);
+
+        // LineAmount is always without VAT; the price has it only when the prices of the order include VAT.
+        this.drawItem(
+            _trans.Name ? _trans.Name : InventTable::find(_trans.ItemId).defaultProductName(),
+            _trans.ItemId,
+            this.serials(_trans),
+            _trans.Qty,
+            _trans.SalesPrice / (_trans.PriceUnit ? _trans.PriceUnit : 1) * (custInvoiceJour.InclTax ? 1 : 1 + rate / 100),
+            _trans.LineAmount + vat,
+            rate, taxCodes, vat);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawOrderLine</Name>
+				<Source><![CDATA[
+    private void drawOrderLine(SalesLine _salesLine)
+    {
+        real    rate, vat, amount;
+        str     taxCodes;
+
+        [rate, taxCodes] = this.orderLineTax(_salesLine);
+
+        // The amount of an order line has VAT in it when the prices of the order include VAT.
+        amount = _salesLine.LineAmount;
+        if (salesTable.InclTax)
+        {
+            vat = decRound(amount * rate / (100 + rate), 2);
+        }
+        else
+        {
+            vat     = decRound(amount * rate / 100, 2);
+            amount += vat;
+        }
+
+        this.drawItem(
+            _salesLine.Name ? _salesLine.Name : InventTable::find(_salesLine.ItemId).defaultProductName(),
+            _salesLine.ItemId,
+            '',
+            _salesLine.SalesQty,
+            _salesLine.SalesPrice / (_salesLine.PriceUnit ? _salesLine.PriceUnit : 1) * (salesTable.InclTax ? 1 : 1 + rate / 100),
+            amount,
+            rate, taxCodes, vat);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>drawItem</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Draws one item.
+    /// </summary>
+    /// <param name = "_unitPrice">The price of one unit, including VAT, before discount.</param>
+    /// <param name = "_amount">The amount of the line, including VAT, after discount.</param>
+    /// <param name = "_vat">The VAT in the amount.</param>
+    private void drawItem(str _name, ItemId _itemId, str _serials, real _qty, real _unitPrice, real _amount, real _rate, str _taxCodes, real _vat)
+    {
+        real    gross    = decRound(_qty * _unitPrice, 2);
+        real    discount = decRound(gross - _amount, 2);
+        str     itemCode = ETISReceiptBuilder::etaItemCode(_itemId);
+
+        // A difference of a piastre is rounding, not a discount.
+        if (abs(discount) <= 0.02)
+        {
+            discount = 0;
+        }
+
+        this.wrapped(_name, 8, true);
+        this.wrapped('SKU ' + _itemId + (itemCode ? this.middleDot() + itemCode : ''), SizeSmall);
+
+        if (_serials)
+        {
+            this.wrapped('S/N ' + _serials, SizeSmall);
+        }
+
+        this.columns(strFmt('%1 x %2', ETISTaxJsonWriter::formatNumber(_qty, 3), ETISReceiptBuilder::amount(_unitPrice)), ETISReceiptBuilder::amount(gross), SizeNormal);
+
+        if (discount)
+        {
+            this.columns('Item discount', ETISReceiptBuilder::amount(-discount), SizeNormal);
+            totalDiscount += discount;
+        }
+
+        if (_vat)
+        {
+            this.columns('VAT ' + ETISTaxJsonWriter::formatNumber(_rate, 2) + '%' + (_taxCodes ? ' (' + _taxCodes + ')' : '') + ' included',
+                ETISReceiptBuilder::amount(_vat), SizeSmall);
+
+            if (vatRate && vatRate != _rate)
+            {
+                mixedRates = true;
+            }
+            vatRate = _rate;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>serials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The serial numbers of an invoice line, separated by commas.
+    /// </summary>
+    private str serials(CustInvoiceTrans _trans)
+    {
+        InventTrans         inventTrans;
+        InventTransOrigin   inventTransOrigin;
+        InventDim           inventDim;
+        str                 serials;
+
+        if (_trans.InventTransId)
+        {
+            while select InventDimId from inventTrans
+                where inventTrans.InvoiceId == custInvoiceJour.InvoiceId
+                join inventSerialId from inventDim
+                    order by inventDim.inventSerialId
+                    where inventDim.inventDimId    == inventTrans.inventDimId
+                       && inventDim.inventSerialId != ''
+                exists join inventTransOrigin
+                    where inventTransOrigin.RecId         == inventTrans.InventTransOrigin
+                       && inventTransOrigin.InventTransId == _trans.InventTransId
+            {
+                serials += (serials ? ', ' : '') + inventDim.inventSerialId;
+            }
+        }
+
+        return serials;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>orderLineTax</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The sales tax of an order line: [percentage, ETA tax codes such as T1/V009], from its tax groups.
+    /// </summary>
+    private container orderLineTax(SalesLine _salesLine)
+    {
+        TaxGroupData    taxGroupData;
+        TaxOnItem       taxOnItem;
+        real            rate;
+        str             codes;
+        TransDate       today = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+
+        while select TaxCode from taxGroupData
+            where taxGroupData.TaxGroup  == _salesLine.TaxGroup
+               && taxGroupData.ExemptTax == NoYes::No
+            exists join taxOnItem
+                where taxOnItem.TaxItemGroup == _salesLine.TaxItemGroup
+                   && taxOnItem.TaxCode      == taxGroupData.TaxCode
+        {
+            rate += TaxData::find(taxGroupData.TaxCode, today, 0).TaxValue;
+
+            if (!codes)
+            {
+                codes = ETISReceiptBuilder::etaTaxCodes(taxGroupData.TaxCode);
+            }
+        }
+
+        return [rate, codes];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>etaTaxCodes</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The ETA tax type and subtype of a sales tax code, for example T1/V009; empty when it is not mapped.
+    /// </summary>
+    private static str etaTaxCodes(TaxCode _taxCode)
+    {
+        ETISTaxCodeMapping mapping = ETISTaxCodeMapping::find(_taxCode);
+
+        return mapping.EtaTaxType + (mapping.EtaTaxType && mapping.EtaSubType ? '/' : '') + mapping.EtaSubType;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>paymentOf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// How an order was paid: [method, amount, cash on delivery]. An order of Magento without a payment is cash on
+    /// delivery; a pickup order has no courier, so without a payment nothing is shown for it.
+    /// </summary>
+    /// <remarks>
+    /// <c>ETISSalesOrderService.createPayment</c> writes the order number and the Magento payment method in the text of the
+    /// payment line. The name it gives to the journal cannot be used: the journal is saved with its default name.
+    /// </remarks>
+    public static container paymentOf(SalesTable _salesTable)
+    {
+        LedgerJournalTrans  payment;
+        str                 text = 'Payment for sales order ' + _salesTable.SalesId;
+        str                 pattern = text + ' *';
+        str                 method, description;
+        ETISStoreMapping    store;
+
+        select firstonly payment
+            order by payment.RecId desc
+            where payment.TransactionType == LedgerTransType::Payment
+               && (payment.Txt == text || payment.Txt like pattern);
+
+        if (payment.RecId)
+        {
+            method      = strLRTrim(subStr(payment.Txt, strLen(text) + 1, strLen(payment.Txt)));
+            store       = ETISReceiptBuilder::storeOf(_salesTable);
+            description = ETISPaymentMethodMapping::findByPaymentMethod(method, store.StoreCode).Description;
+
+            if (!description)
+            {
+                description = method ? method : payment.PaymMode;
+            }
+
+            return [description ? description : 'Paid online', payment.AmountCurCredit, false];
+        }
+
+        if (_salesTable.ETISOrderType == ETISOrderType::PickupSameStore || _salesTable.ETISOrderType == ETISOrderType::PickupOtherStore)
+        {
+            return ['', 0, false];
+        }
+
+        return ['Cash on delivery', 0, true];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>storeOf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The store of a sale: the source store of the order, else the store of its warehouse.
+    /// </summary>
+    private static ETISStoreMapping storeOf(SalesTable _salesTable)
+    {
+        ETISStoreMapping store = ETISStoreMapping::findByStoreCode(_salesTable.ETISSourceStoreCode);
+
+        return store.RecId ? store : ETISStoreMapping::find(_salesTable.InventLocationId);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

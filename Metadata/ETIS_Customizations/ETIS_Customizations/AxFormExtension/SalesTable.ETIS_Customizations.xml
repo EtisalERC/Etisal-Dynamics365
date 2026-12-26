@@ -199,6 +199,27 @@
 						<DataField>ETISOrderCreatedByUser</DataField>
 						<DataSource>SalesTable</DataSource>
 					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormCheckBoxControl">
+						<Name>SalesTable_ETISWhatsAppConsent</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>CheckBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISWhatsAppConsent</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormComboBoxControl">
+						<Name>SalesTable_ETISWhatsAppLanguage</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>ComboBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISWhatsAppLanguage</DataField>
+						<DataSource>SalesTable</DataSource>
+						<Items />
+					</AxFormControl>
 				</Controls>
 				<Caption>@ETISOrderSource:ETISOrderSource</Caption>
 			</FormControl>

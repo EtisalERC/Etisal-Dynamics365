@@ -32,6 +32,9 @@
 		<AxSecurityDutyReference>
 			<Name>ETISCourierReturnMaintain</Name>
 		</AxSecurityDutyReference>
+		<AxSecurityDutyReference>
+			<Name>ETISWhatsAppMaintain</Name>
+		</AxSecurityDutyReference>
 	</Duties>
 	<Privileges />
 	<SubRoles />

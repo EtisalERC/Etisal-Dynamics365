@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppNotify</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Queues the WhatsApp notifications of Magento sales orders: "Order received" and the receipt.
+/// </summary>
+/// <remarks>
+/// Order received: called by the sales order API after its transaction is committed, for an open order that is not a
+/// pickup order. Receipt: queueReceipts, run by the batch job before it sends, adds a row for every posted sales invoice
+/// of a Magento order. Nothing runs inside the posting of an order or an invoice, so a problem here can never make
+/// an order, an invoice or an API call fail. The unique index (type, record) keeps every notification single.
+/// </remarks>
+public final class ETISWhatsAppNotify
+{
+    /// Invoices older than this are never queued. The log cleanup keeps its rows longer than this.
+    public const int ReceiptLookbackDays = 30;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>enqueueOrderReceived</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Queues "Order received" for a sales order just created. Never throws.
+    /// </summary>
+    /// <returns>true if a row was added.</returns>
+    public static boolean enqueueOrderReceived(SalesId _salesId)
+    {
+        SalesTable  salesTable;
+        boolean     queued;
+        int         infologStart = infologLine();
+
+        try
+        {
+            if (ETISWhatsAppParameters::find().OrderReceivedEnabled)
+            {
+                salesTable = SalesTable::find(_salesId);
+
+                if (salesTable.ETISMagentoOrderNumber
+                    && salesTable.SalesStatus   == SalesStatus::Backorder
+                    && salesTable.ETISOrderType != ETISOrderType::PickupSameStore
+                    && salesTable.ETISOrderType != ETISOrderType::PickupOtherStore)
+                {
+                    queued = ETISWhatsAppNotify::insertRow(ETISWhatsAppNotificationType::OrderReceived, salesTable.RecId, salesTable, '');
+                }
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            queued = false;
+        }
+        catch
+        {
+            queued = false;
+        }
+
+        if (infologLine() > infologStart)
+        {
+            infolog.clear(infologStart);
+        }
+
+        return queued;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>queueReceipts</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Queues the receipt of every sales invoice of a Magento order posted since receipts were switched on
+    /// (at most ReceiptLookbackDays back) that has none yet. Credit notes are left out.
+    /// </summary>
+    /// <returns>The number of rows added.</returns>
+    public static int queueReceipts()
+    {
+        ETISWhatsAppParameters      parameters = ETISWhatsAppParameters::find();
+        CustInvoiceJour             custInvoiceJour;
+        SalesTable                  salesTable;
+        ETISWhatsAppNotification    existing;
+        utcdatetime                 fromDateTime;
+        List                        recIds = new List(Types::Int64);
+        ListEnumerator              enumerator;
+        int                         queued;
+
+        if (!parameters.ReceiptEnabled || !parameters.ReceiptEnabledFrom)
+        {
+            return 0;
+        }
+
+        fromDateTime = DateTimeUtil::addDays(DateTimeUtil::utcNow(), -ReceiptLookbackDays);
+        if (parameters.ReceiptEnabledFrom > fromDateTime)
+        {
+            fromDateTime = parameters.ReceiptEnabledFrom;
+        }
+
+        while select RecId from custInvoiceJour
+            where custInvoiceJour.CreatedDateTime >= fromDateTime
+               && custInvoiceJour.InvoiceAmount   > 0
+            exists join salesTable
+                where salesTable.SalesId                == custInvoiceJour.SalesId
+                   && salesTable.ETISMagentoOrderNumber != ''
+            notexists join existing
+                where existing.NotificationType == ETISWhatsAppNotificationType::Receipt
+                   && existing.SourceRecId      == custInvoiceJour.RecId
+        {
+            recIds.addEnd(custInvoiceJour.RecId);
+        }
+
+        enumerator = recIds.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            custInvoiceJour = CustInvoiceJour::findRecId(enumerator.current());
+
+            if (ETISWhatsAppNotify::insertRow(ETISWhatsAppNotificationType::Receipt, custInvoiceJour.RecId,
+                SalesTable::find(custInvoiceJour.SalesId), custInvoiceJour.InvoiceId))
+            {
+                queued++;
+            }
+        }
+
+        return queued;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>insertRow</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Adds the row of a notification, once: Queued (Waiting for tax for a receipt), or Skipped with the reason when the
+    /// customer gave no consent or has no valid Egyptian mobile number.
+    /// </summary>
+    private static boolean insertRow(ETISWhatsAppNotificationType _type, RefRecId _sourceRecId, SalesTable _salesTable, InvoiceId _invoiceId)
+    {
+        ETISWhatsAppNotification    notification;
+        str                         phone;
+        boolean                     inserted;
+
+        select firstonly RecId from notification
+            where notification.NotificationType == _type
+               && notification.SourceRecId      == _sourceRecId;
+
+        if (notification.RecId)
+        {
+            return false;
+        }
+
+        phone = ETISWhatsAppNotify::customerPhone(_salesTable.CustAccount);
+
+        notification.clear();
+        notification.NotificationType    = _type;
+        notification.SourceRecId         = _sourceRecId;
+        notification.SalesId             = _salesTable.SalesId;
+        notification.MagentoOrderNumber  = _salesTable.ETISMagentoOrderNumber;
+        notification.InvoiceId           = _invoiceId;
+        notification.CustAccount         = _salesTable.CustAccount;
+        notification.Language            = ETISWhatsAppNotify::language(_salesTable);
+        notification.PhoneMasked         = ETISWhatsAppNotify::maskPhone(phone);
+        notification.NextAttemptDateTime = DateTimeUtil::utcNow();
+        notification.Status              = _type == ETISWhatsAppNotificationType::Receipt
+            ? ETISWhatsAppStatus::WaitingForTax
+            : ETISWhatsAppStatus::Queued;
+
+        if (!_salesTable.ETISWhatsAppConsent)
+        {
+            notification.Status       = ETISWhatsAppStatus::Skipped;
+            notification.ErrorMessage = "@ETISWhatsApp:SkipNoConsent";
+        }
+        else if (!phone)
+        {
+            notification.Status       = ETISWhatsAppStatus::Skipped;
+            notification.ErrorMessage = "@ETISWhatsApp:SkipBadPhone";
+        }
+
+        try
+        {
+            ttsbegin;
+            notification.insert();
+            ttscommit;
+            inserted = true;
+        }
+        catch (Exception::DuplicateKeyException)
+        {
+            // Queued at the same moment by another process.
+            inserted = false;
+        }
+
+        return inserted;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>language</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The language of the messages of an order: the one sent with the order, else the default of the settings.
+    /// </summary>
+    public static ETISWhatsAppLanguage language(SalesTable _salesTable)
+    {
+        ETISWhatsAppLanguage language = _salesTable.ETISWhatsAppLanguage;
+
+        if (language == ETISWhatsAppLanguage::NotSet)
+        {
+            language = ETISWhatsAppParameters::find().DefaultLanguage;
+        }
+
+        return language == ETISWhatsAppLanguage::NotSet ? ETISWhatsAppLanguage::Arabic : language;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>languageFromText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads the language of an API request: ar or en, with or without a country (ar_EG, en-US). Anything else counts as not sent.
+    /// </summary>
+    public static ETISWhatsAppLanguage languageFromText(str _text)
+    {
+        str text = strLwr(strLRTrim(_text));
+
+        if (text == 'ar' || text == 'arabic' || strStartsWith(text, 'ar_') || strStartsWith(text, 'ar-'))
+        {
+            return ETISWhatsAppLanguage::Arabic;
+        }
+
+        if (text == 'en' || text == 'english' || strStartsWith(text, 'en_') || strStartsWith(text, 'en-'))
+        {
+            return ETISWhatsAppLanguage::English;
+        }
+
+        return ETISWhatsAppLanguage::NotSet;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>consentFromText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads the consent of an API request. Only true, yes, y or 1 is consent.
+    /// </summary>
+    public static NoYes consentFromText(str _text)
+    {
+        str text = strLwr(strLRTrim(_text));
+
+        return text == 'true' || text == 'yes' || text == 'y' || text == '1' ? NoYes::Yes : NoYes::No;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>customerPhone</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The WhatsApp number of a customer as 201XXXXXXXXX: the first Egyptian mobile number among the phone numbers of the
+    /// customer, those marked as mobile phone first, then the primary one. Empty when there is none.
+    /// </summary>
+    public static str customerPhone(CustAccount _custAccount)
+    {
+        RefRecId                    party = CustTable::find(_custAccount).Party;
+        LogisticsElectronicAddress  electronicAddress;
+        DirPartyLocation            partyLocation;
+        str                         phone;
+
+        if (!party)
+        {
+            return '';
+        }
+
+        while select Locator from electronicAddress
+            order by electronicAddress.IsMobilePhone desc, electronicAddress.IsPrimary desc, electronicAddress.RecId
+            where electronicAddress.Type == LogisticsElectronicAddressMethodType::Phone
+            exists join partyLocation
+                where partyLocation.Location == electronicAddress.Location
+                   && partyLocation.Party    == party
+        {
+            phone = ETISWhatsAppNotify::normalizePhone(electronicAddress.Locator);
+
+            if (phone)
+            {
+                return phone;
+            }
+        }
+
+        return '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>normalizePhone</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Turns an Egyptian mobile number in any usual format into 201XXXXXXXXX (digits only).
+    /// </summary>
+    /// <returns>The number, or an empty string when it is not an Egyptian mobile number (010, 011, 012, 015).</returns>
+    public static str normalizePhone(str _phone)
+    {
+        str digits;
+        int i, code;
+
+        for (i = 1; i <= strLen(_phone); i++)
+        {
+            code = char2Num(_phone, i);
+
+            if (code >= 48 && code <= 57)
+            {
+                digits += num2Char(code);
+            }
+            else if (code >= 0x0660 && code <= 0x0669)
+            {
+                // Arabic-Indic digits.
+                digits += num2Char(code - 0x0660 + 48);
+            }
+        }
+
+        if (strStartsWith(digits, '00'))
+        {
+            digits = subStr(digits, 3, strLen(digits));
+        }
+
+        if (strStartsWith(digits, '20'))
+        {
+            digits = subStr(digits, 3, strLen(digits));
+        }
+
+        if (strStartsWith(digits, '0'))
+        {
+            digits = subStr(digits, 2, strLen(digits));
+        }
+
+        if (strLen(digits) == 10 && System.Text.RegularExpressions.Regex::IsMatch(digits, '^1[0125][0-9]{8}$'))
+        {
+            return '20' + digits;
+        }
+
+        return '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>maskPhone</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A phone number with only its first four and last three digits, for the log.
+    /// </summary>
+    public static str maskPhone(str _phone)
+    {
+        return strLen(_phone) < 8 ? '' : subStr(_phone, 1, 4) + '*****' + subStr(_phone, strLen(_phone) - 2, 3);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

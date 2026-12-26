@@ -1,0 +1,954 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the WhatsApp notifications in company erc against a local stand-in of the WhatsApp Cloud API
+/// (http://localhost:8768); nothing leaves this machine. The data of the customer is made up.
+/// </summary>
+/// <remarks>
+/// testOrderReceived commits, because a timeout inside a transaction cannot be caught: it deletes its orders and log rows and
+/// restores the settings; the customer "WhatsApp Test Customer" and rows of the API request log stay. testReceipt is rolled
+/// back and writes the sample PDFs to C:\Etisal Work\WhatsApp.
+/// </remarks>
+[SysTestTarget(classStr(ETISWhatsAppSendService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISWhatsAppTest extends SysTestCase
+{
+    public const str MockUrl      = 'http://localhost:8768';
+    public const str FakeToken    = 'TEST-TOKEN-NOT-REAL-0000';
+    public const str OutputFolder = @'C:\Etisal Work\WhatsApp';
+    public const str Phone        = '01000009999';
+    public const str PhoneWa      = '201000009999';
+
+    ETISWhatsAppParameters  savedParameters;
+    int                     orderCounter;
+    Set                     usedSerials;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>http</Name>
+				<Source><![CDATA[
+    private str http(str _path)
+    {
+        System.Net.WebClient webClient = new System.Net.WebClient();
+        webClient.set_Encoding(System.Text.Encoding::UTF8);
+        return webClient.DownloadString(MockUrl + _path);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>value</Name>
+				<Source><![CDATA[
+    /// One value of the calls the stand-in received since the last reset.
+    private str value(str _path)
+    {
+        return ETISTaxResponseParser::tokenText('{"log":' + this.http('/log') + '}', _path);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>calls</Name>
+				<Source><![CDATA[
+    private int calls(str _what)
+    {
+        int i, found;
+
+        str json = '{"log":' + this.http('/log') + '}';
+        for (i = 0; i < 100; i++)
+        {
+            str what = ETISTaxResponseParser::tokenText(json, strFmt('log[%1].what', i));
+            if (!what)
+            {
+                break;
+            }
+            found += what == _what ? 1 : 0;
+        }
+
+        return found;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>configure</Name>
+				<Source><![CDATA[
+    /// The scenario of the stand-in is the version part of the URL.
+    private void configure(str _scenario, boolean _enabled = true)
+    {
+        ETISWhatsAppParameters parameters;
+
+        ttsbegin;
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.BaseUrl              = MockUrl;
+        parameters.GraphVersion         = _scenario;
+        parameters.PhoneNumberId        = '000000000000000';
+        parameters.OrderReceivedEnabled = _enabled;
+        parameters.ReceiptEnabled       = _enabled;
+        parameters.TimeoutSeconds       = 2;
+        parameters.MaxAttempts          = 3;
+        parameters.editAccessToken(true, 'Bearer ' + FakeToken);
+        this.assertTrue(parameters.validateWrite(), 'Settings');
+        parameters.update();
+        ttscommit;
+
+        this.http('/reset');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>customer</Name>
+				<Source><![CDATA[
+    private CustAccount customer()
+    {
+        ETISCustomerFindOrCreateRequest     request = new ETISCustomerFindOrCreateRequest();
+        ETISCustomerFindOrCreateResponse    response;
+
+        request.parmCompany('erc');
+        request.parmPhone(Phone);
+        request.parmName('WhatsApp Test Customer');
+        response = new ETISCustomerService().findOrCreateCustomer(request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals('WhatsApp Test Customer', CustTable::find(response.parmCustomerAccount()).name(), 'Another customer has the test number');
+
+        return response.parmCustomerAccount();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>order</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCreateContract order(CustAccount _custAccount, str _consent, str _language, str _type = 'HomeDelivery')
+    {
+        ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
+
+        orderCounter++;
+        request.parmCompany('erc');
+        request.parmCustomerAccount(_custAccount);
+        request.parmMagentoOrderNumber(strFmt('000TEST%1%2', subStr(strRem(guid2Str(newGuid()), '{}-'), 1, 8), orderCounter));
+        request.parmOrderChannel('Online');
+        request.parmOrderType(_type);
+        request.parmSourceStoreCode('E-Comm');
+        request.parmFulfillmentStoreCode('E-Comm');
+        request.parmWhatsAppConsent(_consent);
+        request.parmWhatsAppLanguage(_language);
+        request.parmLines(new List(Types::Class));
+        this.addLine(request, '5301AMUX', 1, 12500, 500);
+
+        return request;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addLine</Name>
+				<Source><![CDATA[
+    private void addLine(ETISSalesOrderCreateContract _request, ItemId _itemId, int _qty, real _price, real _discount)
+    {
+        ETISSalesOrderLineContract  line = new ETISSalesOrderLineContract();
+        List                        serials = new List(Types::String);
+        InventSum                   inventSum;
+        InventDim                   inventDim;
+
+        // On hand does not change until the transaction is committed: remember what was picked.
+        if (!usedSerials)
+        {
+            usedSerials = new Set(Types::String);
+        }
+
+        line.parmItemId(_itemId);
+        line.parmQuantity(_qty);
+        line.parmSalesPrice(_price);
+        line.parmLineDiscount(_discount);
+
+        while select inventDim
+            where inventDim.InventLocationId == 'E-Commerce'
+               && inventDim.inventSerialId   != ''
+            exists join inventSum
+                where inventSum.InventDimId   == inventDim.inventDimId
+                   && inventSum.ItemId        == _itemId
+                   && inventSum.Closed        == NoYes::No
+                   && inventSum.AvailPhysical >= 1
+        {
+            if (!usedSerials.add(inventDim.inventSerialId))
+            {
+                continue;
+            }
+
+            serials.addEnd(inventDim.inventSerialId);
+            if (serials.elements() == _qty)
+            {
+                break;
+            }
+        }
+
+        line.parmSerialNumbers(serials);
+        _request.parmLines().addEnd(line);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>create</Name>
+				<Source><![CDATA[
+    private SalesTable create(ETISSalesOrderCreateContract _request)
+    {
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(_request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        return SalesTable::find(response.parmSalesId());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openOrder</Name>
+				<Source><![CDATA[
+    /// An open order without serial numbers: nothing is reserved.
+    private SalesTable openOrder(CustAccount _custAccount, str _consent, str _language, str _type = 'HomeDelivery')
+    {
+        return this.create(this.withoutSerials(this.order(_custAccount, _consent, _language, _type)));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>withoutSerials</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCreateContract withoutSerials(ETISSalesOrderCreateContract _request)
+    {
+        ListEnumerator              lines = _request.parmLines().getEnumerator();
+        ETISSalesOrderLineContract  line;
+
+        while (lines.moveNext())
+        {
+            line = lines.current();
+            line.parmSerialNumbers(new List(Types::String));
+        }
+
+        return _request;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>row</Name>
+				<Source><![CDATA[
+    private ETISWhatsAppNotification row(SalesId _salesId, ETISWhatsAppNotificationType _type = ETISWhatsAppNotificationType::OrderReceived)
+    {
+        ETISWhatsAppNotification notification;
+
+        select firstonly notification
+            where notification.SalesId          == _salesId
+               && notification.NotificationType == _type;
+
+        return notification;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>rowCount</Name>
+				<Source><![CDATA[
+    private int rowCount(SalesId _salesId)
+    {
+        ETISWhatsAppNotification notification;
+        select count(RecId) from notification where notification.SalesId == _salesId;
+        return int642Int(notification.RecId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>due</Name>
+				<Source><![CDATA[
+    /// Makes a queued row due now, instead of waiting for the retry delay.
+    private void due(SalesId _salesId)
+    {
+        ETISWhatsAppNotification notification;
+
+        ttsbegin;
+        notification = ETISWhatsAppNotification::find(this.row(_salesId).RecId, true);
+        notification.NextAttemptDateTime = DateTimeUtil::utcNow();
+        notification.update();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendRun</Name>
+				<Source><![CDATA[
+    private ETISWhatsAppSendService sendRun()
+    {
+        ETISWhatsAppSendService service = new ETISWhatsAppSendService();
+        int                     start = infologLine();
+
+        service.send();
+        infolog.clear(start);
+
+        return service;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testOrderReceived</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testOrderReceived()
+    {
+        ETISWhatsAppParameters  parameters = ETISWhatsAppParameters::find();
+        Set                     orders = new Set(Types::String);
+
+        buf2Buf(parameters, savedParameters);
+
+        try
+        {
+            this.orderReceived(orders);
+        }
+        finally
+        {
+            this.cleanUp(orders);
+        }
+
+        parameters = ETISWhatsAppParameters::find();
+        this.assertEquals(savedParameters.BaseUrl, parameters.BaseUrl, 'Settings restored');
+        this.assertEquals(savedParameters.OrderReceivedEnabled, parameters.OrderReceivedEnabled, 'Settings restored');
+        this.assertEquals(savedParameters.ReceiptEnabled, parameters.ReceiptEnabled, 'Settings restored');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cleanUp</Name>
+				<Source><![CDATA[
+    private void cleanUp(Set _orders)
+    {
+        ETISWhatsAppParameters      parameters;
+        ETISWhatsAppNotification    notification;
+        SalesTable                  salesTable;
+        SetEnumerator               enumerator = _orders.getEnumerator();
+
+        ttsbegin;
+        parameters = ETISWhatsAppParameters::find(true);
+        buf2Buf(savedParameters, parameters);
+        parameters.doUpdate();
+
+        while (enumerator.moveNext())
+        {
+            delete_from notification where notification.SalesId == enumerator.current();
+            salesTable = SalesTable::find(enumerator.current(), true);
+            if (salesTable.RecId)
+            {
+                salesTable.delete();
+            }
+        }
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>orderReceived</Name>
+				<Source><![CDATA[
+    private void orderReceived(Set _orders)
+    {
+        CustAccount                 custAccount = this.customer();
+        SalesTable                  first, second, other;
+        ETISWhatsAppNotification    notification;
+        ETISWhatsAppSendService     service;
+        ETISSalesOrderCreateContract request;
+        ETISSalesOrderCreateResponse again;
+        int                         i;
+
+        // Switched off: nothing is queued.
+        this.configure('off', false);
+        other = this.openOrder(custAccount, 'true', 'ar');
+        _orders.add(other.SalesId);
+        this.assertEquals(0, this.rowCount(other.SalesId), 'Switched off');
+
+        this.configure('ok');
+
+        // Open order, Arabic; sent twice by Magento: one row.
+        request = this.order(custAccount, 'true', 'ar');
+        ListEnumerator lines = request.parmLines().getEnumerator();
+        lines.moveNext();
+        ETISSalesOrderLineContract line = lines.current();
+        line.parmSerialNumbers(new List(Types::String));
+        first = this.create(request);
+        _orders.add(first.SalesId);
+        this.assertEquals(NoYes::Yes, first.ETISWhatsAppConsent, 'Consent stored');
+        notification = this.row(first.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Queued, notification.Status, notification.ErrorMessage);
+        this.assertEquals(ETISWhatsAppLanguage::Arabic, notification.Language);
+        this.assertEquals('2010*****999', notification.PhoneMasked);
+        this.assertEquals(first.ETISMagentoOrderNumber, notification.MagentoOrderNumber);
+        again = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(again.parmIsDuplicate(), 'Duplicate');
+        this.assertEquals(1, this.rowCount(first.SalesId), 'One row for a duplicate order');
+
+        // Pickup: no message.
+        other = this.openOrder(custAccount, 'true', 'ar', 'PickupSameStore');
+        _orders.add(other.SalesId);
+        this.assertEquals(0, this.rowCount(other.SalesId), 'Pickup');
+
+        // Old request without the fields: order created, row skipped.
+        other = this.openOrder(custAccount, '', '');
+        _orders.add(other.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Skipped, this.row(other.SalesId).Status);
+        this.assertEquals('No consent', this.row(other.SalesId).ErrorMessage);
+
+        // English.
+        second = this.openOrder(custAccount, 'true', 'en');
+        _orders.add(second.SalesId);
+
+        // 190: the run stops, both stay queued without a counted attempt, and the token is not kept.
+        this.configure('e190');
+        service = this.sendRun();
+        this.assertTrue(service.parmStopRun(), 'Token refused');
+        this.assertEquals(1, this.calls('media') + this.calls('messages'), 'Stopped after the first call');
+        notification = this.row(first.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Queued, notification.Status);
+        this.assertEquals(0, notification.Attempts);
+        this.assertEquals(190, notification.ErrorCode);
+        this.assertEquals(0, strScan(notification.ErrorMessage, FakeToken, 1, 1000), 'Token in the log');
+        this.assertEquals(0, this.row(second.SalesId).ErrorCode, 'The second message was not tried');
+
+        // 131026: failed at once, never tried again.
+        this.configure('e131026');
+        this.sendRun();
+        notification = this.row(first.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Failed, notification.Status);
+        this.assertEquals(131026, notification.ErrorCode);
+        this.assertEquals(1, notification.Attempts);
+        this.http('/reset');
+        this.sendRun();
+        this.assertEquals(0, this.calls('messages'), 'Failed rows are not sent again');
+
+        // Resend, then 130429 three times: one upload, three messages, failed.
+        this.assertTrue(ETISWhatsAppNotification::resend(notification.RecId), 'Resend');
+        this.assertFalse(ETISWhatsAppNotification::resend(notification.RecId), 'Resend of a queued row');
+        this.configure('e130429');
+        for (i = 1; i <= 3; i++)
+        {
+            this.due(first.SalesId);
+            this.sendRun();
+            notification = this.row(first.SalesId);
+            this.assertEquals(i, notification.Attempts);
+            this.assertEquals(i < 3 ? ETISWhatsAppStatus::Queued : ETISWhatsAppStatus::Failed, notification.Status, strFmt('Attempt %1', i));
+            this.assertTrue(notification.NextAttemptDateTime > DateTimeUtil::utcNow(), 'Later');
+        }
+        this.assertEquals(1, this.calls('media'), 'The PDF is uploaded once');
+        this.assertEquals(3, this.calls('messages'), 'Three attempts');
+
+        // HTTP 500, then a timeout: queued again, with the warning; then accepted.
+        ETISWhatsAppNotification::resend(notification.RecId);
+        this.configure('e500');
+        this.sendRun();
+        this.assertEquals(500, this.row(first.SalesId).HttpStatus);
+        this.assertEquals(ETISWhatsAppStatus::Queued, this.row(first.SalesId).Status);
+        this.configure('slow');
+        this.due(first.SalesId);
+        this.sendRun();
+        notification = this.row(first.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Queued, notification.Status, 'Timeout');
+        this.assertEquals(0, notification.HttpStatus);
+        this.assertTrue(strScan(notification.ErrorMessage, 'may have been sent', 1, 1000) > 0, notification.ErrorMessage);
+
+        this.configure('ok');
+        this.due(first.SalesId);
+        this.sendRun();
+        notification = this.row(first.SalesId);
+        this.assertEquals(ETISWhatsAppStatus::Accepted, notification.Status, notification.ErrorMessage);
+        this.assertTrue(strStartsWith(notification.MessageId, 'wamid.'), notification.MessageId);
+        this.assertEquals('', notification.ErrorMessage);
+        this.assertFalse(notification.canResend(), 'Resend of an accepted message');
+        this.checkMessage('log[0].json', 'ar_EG', 'sales_order_received_pdf', 'WhatsApp Test Customer', first.ETISMagentoOrderNumber, '12,000.00', 'Work order ');
+
+        // English, with its own upload.
+        ETISWhatsAppNotification failed = this.row(second.SalesId);
+        this.assertTrue(failed.Status == ETISWhatsAppStatus::Failed, 'Second order failed in the 131026 run');
+        ETISWhatsAppNotification::resend(failed.RecId);
+        this.configure('ok');
+        this.sendRun();
+        this.assertEquals(ETISWhatsAppStatus::Accepted, this.row(second.SalesId).Status, this.row(second.SalesId).ErrorMessage);
+        this.assertEquals('True', this.value('log[0].pdf'), 'PDF uploaded');
+        this.assertEquals('True', this.value('log[0].product'), 'messaging_product');
+        this.assertEquals('True', this.value('log[0].type'), 'type');
+        this.assertEquals('True', this.value('log[0].authOk'), 'Authorization');
+        this.assertEquals('Work order ' + second.ETISMagentoOrderNumber + '.pdf', this.value('log[0].file'));
+        this.checkMessage('log[1].json', 'en', 'sales_order_received_pdf', 'WhatsApp Test Customer', second.ETISMagentoOrderNumber, '12,000.00', 'Work order ');
+
+        // Nothing is left: a second run sends nothing.
+        this.http('/reset');
+        this.sendRun();
+        this.assertEquals(0, this.calls('messages'), 'Sent twice');
+
+        // Cancelled before it was sent.
+        other = this.openOrder(custAccount, 'true', '');
+        _orders.add(other.SalesId);
+        this.assertEquals(ETISWhatsAppLanguage::Arabic, this.row(other.SalesId).Language, 'Default language');
+        ttsbegin;
+        other = SalesTable::find(other.SalesId, true);
+        other.SalesStatus = SalesStatus::Canceled;
+        other.doUpdate();
+        ttscommit;
+        this.sendRun();
+        this.assertEquals(ETISWhatsAppStatus::Skipped, this.row(other.SalesId).Status);
+        ttsbegin;
+        other = SalesTable::find(other.SalesId, true);
+        other.SalesStatus = SalesStatus::Backorder;
+        other.doUpdate();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkMessage</Name>
+				<Source><![CDATA[
+    private void checkMessage(str _root, str _language, str _template, str _name, str _orderNumber, str _total, str _filePrefix)
+    {
+        str json = '{"log":' + this.http('/log') + '}';
+        str t = _root + '.template.';
+
+        this.assertEquals(PhoneWa, ETISTaxResponseParser::tokenText(json, _root + '.to'), 'to');
+        this.assertEquals('whatsapp', ETISTaxResponseParser::tokenText(json, _root + '.messaging_product'));
+        this.assertEquals('individual', ETISTaxResponseParser::tokenText(json, _root + '.recipient_type'));
+        this.assertEquals('template', ETISTaxResponseParser::tokenText(json, _root + '.type'));
+        this.assertEquals(_template, ETISTaxResponseParser::tokenText(json, t + 'name'));
+        this.assertEquals(_language, ETISTaxResponseParser::tokenText(json, t + 'language.code'));
+        this.assertEquals('header', ETISTaxResponseParser::tokenText(json, t + 'components[0].type'));
+        this.assertEquals('document', ETISTaxResponseParser::tokenText(json, t + 'components[0].parameters[0].type'));
+        this.assertTrue(strStartsWith(ETISTaxResponseParser::tokenText(json, t + 'components[0].parameters[0].document.id'), 'MEDIA-'), 'Media ID');
+        this.assertEquals(_filePrefix + _orderNumber + '.pdf', ETISTaxResponseParser::tokenText(json, t + 'components[0].parameters[0].document.filename'));
+        this.assertEquals('body', ETISTaxResponseParser::tokenText(json, t + 'components[1].type'));
+        this.assertEquals(_name, ETISTaxResponseParser::tokenText(json, t + 'components[1].parameters[0].text'));
+        this.assertEquals(_orderNumber, ETISTaxResponseParser::tokenText(json, t + 'components[1].parameters[1].text'));
+        this.assertEquals(_total, ETISTaxResponseParser::tokenText(json, t + 'components[1].parameters[2].text'));
+        this.assertEquals('', ETISTaxResponseParser::tokenText(json, t + 'components[1].parameters[3].text'), 'Three parameters');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>taxRow</Name>
+				<Source><![CDATA[
+    private void taxRow(CustInvoiceJour _jour, ETISTaxDocumentStatus _status, str _uuid)
+    {
+        ETISTaxDocumentLog taxLog = ETISTaxDocumentLog::findByInvoice(_jour.RecId, true);
+
+        taxLog.CustInvoiceJourRecId = _jour.RecId;
+        taxLog.InvoiceId            = _jour.InvoiceId;
+        taxLog.InvoiceDate          = _jour.InvoiceDate;
+        taxLog.SalesId              = _jour.SalesId;
+        taxLog.CustAccount          = _jour.InvoiceAccount;
+        taxLog.DocumentType         = ETISTaxDocumentType::EReceipt;
+        taxLog.Status               = _status;
+        taxLog.DocumentUuid         = _uuid;
+
+        if (taxLog.RecId)
+        {
+            taxLog.update();
+        }
+        else
+        {
+            taxLog.insert();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>invoiceRequest</Name>
+				<Source><![CDATA[
+    private ETISSalesOrderCreateContract invoiceRequest(CustAccount _custAccount, str _language)
+    {
+        ETISSalesOrderCreateContract request = this.order(_custAccount, 'true', _language);
+
+        request.parmPostingOption('Invoice');
+        this.addLine(request, '8806097657538', 3, 8999, 0);
+        this.addLine(request, '1GF019CPA2A04', 1, 650, 50);
+
+        return request;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pay</Name>
+				<Source><![CDATA[
+    private void pay(ETISSalesOrderCreateContract _request, real _amount)
+    {
+        ETISSalesOrderPaymentContract payment = new ETISSalesOrderPaymentContract();
+
+        payment.parmPaymentMethod('TESTCARD');
+        payment.parmAmount(_amount);
+        _request.parmPayment(payment);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>save</Name>
+				<Source><![CDATA[
+    private void save(System.IO.MemoryStream _pdf, str _fileName)
+    {
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllBytes(System.IO.Path::Combine(OutputFolder, _fileName), _pdf.ToArray());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fakeSerials</Name>
+				<Source><![CDATA[
+    /// Replaces the serial numbers of the invoice by made-up ones, for the samples. Rolled back with the rest.
+    private void fakeSerials(CustInvoiceJour _jour)
+    {
+        InventTrans inventTrans;
+        InventDim   inventDim;
+        int         counter;
+
+        while select InventDimId from inventTrans
+            where inventTrans.InvoiceId == _jour.InvoiceId
+        {
+            inventDim = InventDim::find(inventTrans.inventDimId, true);
+            counter++;
+            inventDim.inventSerialId = strFmt('SAMPLE%1', strRFix(int2Str(counter), 9, '0'));
+            inventDim.doUpdate();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testReceipt</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testReceipt()
+    {
+        CustAccount                 custAccount;
+        ETISWhatsAppParameters      parameters;
+        ETISTaxParameters           taxParameters;
+        ETISTaxCodeMapping          codeMapping;
+        ETISPaymentMethodMapping    paymentMapping;
+        ETISSalesOrderCreateContract request;
+        SalesTable                  paidOrder, codOrder, openPaid, openCod;
+        CustInvoiceJour             paidJour, codJour;
+        InventTable                 inventTable;
+        ETISWhatsAppNotification    notification;
+        real                        total = 12000 + 3 * 8999 + 600;
+
+        ETISWhatsAppParameters::find();
+        custAccount = this.customer();
+
+        ttsbegin;
+
+        this.configure('ok');
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.ReceiptEnabledFrom = DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), -5);
+        parameters.Hotline            = '15599';
+        parameters.CommercialRegister = 'SAMPLE-CR';
+        parameters.PosSerialNumber    = 'SAMPLE-POS';
+        parameters.doUpdate();
+
+        taxParameters = ETISTaxParameters::find(true);
+        taxParameters.IssuerRin = '000-000-000';
+        taxParameters.doUpdate();
+
+        codeMapping.TaxCode    = 'SVAT-14%';
+        codeMapping.EtaTaxType = 'T1';
+        codeMapping.EtaSubType = 'V009';
+        codeMapping.insert();
+
+        select firstonly paymentMapping where paymentMapping.MagentoPaymentMethod == 'CASH';
+        paymentMapping.MagentoPaymentMethod = 'TESTCARD';
+        paymentMapping.Description          = 'Card online (sample)';
+        paymentMapping.insert();
+
+        update_recordset inventTable
+            setting ETISEtaItemType = ETISEtaItemType::GS1, ETISEtaItemCode = '6220000000000'
+            where inventTable.ItemId == '8806097657538';
+
+        // Paid online and cash on delivery, both invoiced at once: no "Order received".
+        request = this.invoiceRequest(custAccount, 'ar');
+        this.pay(request, total);
+        paidOrder = this.create(request);
+        codOrder  = this.create(this.invoiceRequest(custAccount, 'en'));
+        paidJour  = CustInvoiceJour::findFromSalesId(paidOrder.SalesId);
+        codJour   = CustInvoiceJour::findFromSalesId(codOrder.SalesId);
+        this.assertEquals(0, this.rowCount(paidOrder.SalesId), 'No order received for an invoiced order');
+        this.assertEquals(total, paidJour.InvoiceAmount, 'Invoice amount');
+
+        // Not at the tax authority yet: waits, nothing is sent.
+        this.sendRun();
+        this.assertEquals(ETISWhatsAppStatus::WaitingForTax, this.row(paidOrder.SalesId, ETISWhatsAppNotificationType::Receipt).Status);
+        this.assertEquals(ETISWhatsAppStatus::WaitingForTax, this.row(codOrder.SalesId, ETISWhatsAppNotificationType::Receipt).Status);
+        this.assertEquals(0, this.calls('media') + this.calls('messages'), 'Nothing is sent before the tax reply');
+
+        // Rejected, or accepted without a UUID: still waits.
+        this.taxRow(paidJour, ETISTaxDocumentStatus::Rejected, '');
+        this.taxRow(codJour, ETISTaxDocumentStatus::Submitted, '');
+        this.sendRun();
+        this.assertEquals(ETISWhatsAppStatus::WaitingForTax, this.row(paidOrder.SalesId, ETISWhatsAppNotificationType::Receipt).Status);
+        this.assertEquals(ETISWhatsAppStatus::WaitingForTax, this.row(codOrder.SalesId, ETISWhatsAppNotificationType::Receipt).Status);
+        this.assertEquals(0, this.calls('media') + this.calls('messages'), 'Rejected');
+
+        // Accepted: sent once.
+        this.taxRow(paidJour, ETISTaxDocumentStatus::Submitted, 'SAMPLE-UUID-000000000000000000000001');
+        this.sendRun();
+        notification = this.row(paidOrder.SalesId, ETISWhatsAppNotificationType::Receipt);
+        this.assertEquals(ETISWhatsAppStatus::Accepted, notification.Status, notification.ErrorMessage);
+        this.assertEquals(1, this.rowCount(paidOrder.SalesId));
+        this.assertEquals('True', this.value('log[0].pdf'), 'PDF uploaded');
+        this.checkMessage('log[1].json', 'ar_EG', 'sales_invoice_receipt', 'WhatsApp Test Customer', paidOrder.ETISMagentoOrderNumber, '39,597.00', 'Invoice order ');
+
+        this.http('/reset');
+        this.taxRow(codJour, ETISTaxDocumentStatus::Valid, 'SAMPLE-UUID-000000000000000000000002');
+        this.sendRun();
+        this.assertEquals(ETISWhatsAppStatus::Accepted, this.row(codOrder.SalesId, ETISWhatsAppNotificationType::Receipt).Status);
+        this.checkMessage('log[1].json', 'en', 'sales_invoice_receipt', 'WhatsApp Test Customer', codOrder.ETISMagentoOrderNumber, '39,597.00', 'Invoice order ');
+        this.assertEquals(1, this.calls('messages'), 'Only the cash on delivery receipt');
+        this.sendRun();
+        this.assertEquals(1, this.calls('messages'), 'Sent twice');
+
+        // The payment on the PDF: never shown as paid when it was not.
+        this.checkPayment(paidOrder, 'Card online (sample)', total, false);
+        this.checkPayment(codOrder, 'Cash on delivery', 0, true);
+
+        // The samples; the same call as View PDF.
+        this.fakeSerials(paidJour);
+        this.fakeSerials(codJour);
+        this.sampleName(paidOrder, 'Ahmed Sample', '000000218');
+        this.sampleName(codOrder, 'أحمد عينة', '000000219');
+        this.save(this.row(paidOrder.SalesId, ETISWhatsAppNotificationType::Receipt).pdf(), 'Sample Invoice order - paid online.pdf');
+        this.save(this.row(codOrder.SalesId, ETISWhatsAppNotificationType::Receipt).pdf(), 'Sample Invoice order - cash on delivery.pdf');
+
+        request = this.order(custAccount, 'true', 'ar');
+        this.addLine(request, '8806097657538', 3, 8999, 0);
+        this.pay(request, 38997);
+        openPaid = this.create(this.withoutSerials(request));
+        openCod  = this.openOrder(custAccount, 'true', 'ar');
+        this.assertEquals(ETISWhatsAppStatus::Queued, this.row(openPaid.SalesId).Status);
+        this.checkPayment(openPaid, 'Card online (sample)', 38997, false);
+        this.checkPayment(openCod, 'Cash on delivery', 0, true);
+        this.sampleName(openPaid, 'Ahmed Sample', '000000220');
+        this.sampleName(openCod, 'أحمد عينة', '000000221');
+        this.save(this.row(openPaid.SalesId).pdf(), 'Sample Work order - paid online.pdf');
+        this.save(this.row(openCod.SalesId).pdf(), 'Sample Work order - cash on delivery.pdf');
+
+        // Drawing is repeatable: the same PDF every time, also after others were made.
+        str sample = this.base64(this.row(paidOrder.SalesId, ETISWhatsAppNotificationType::Receipt).pdf());
+        for (int i = 1; i <= 8; i++)
+        {
+            this.row(openCod.SalesId).pdf();
+            this.assertTrue(sample == this.base64(this.row(paidOrder.SalesId, ETISWhatsAppNotificationType::Receipt).pdf()), strFmt('PDF %1 differs', i));
+        }
+
+        // The customer has no mobile number.
+        this.setPhone(custAccount, '0233330000');
+        codOrder = this.openOrder(custAccount, 'true', 'ar');
+        this.assertEquals(ETISWhatsAppStatus::Skipped, this.row(codOrder.SalesId).Status, 'Bad phone');
+        this.assertEquals("@ETISWhatsApp:SkipBadPhone", this.row(codOrder.SalesId).ErrorMessage);
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sampleName</Name>
+				<Source><![CDATA[
+    private void sampleName(SalesTable _salesTable, str _name, str _orderNumber)
+    {
+        SalesTable                  salesTable = SalesTable::find(_salesTable.SalesId, true);
+        CustInvoiceJour             jour;
+        ETISWhatsAppNotification    notification;
+
+        salesTable.SalesName              = _name;
+        salesTable.ETISMagentoOrderNumber = _orderNumber;
+        salesTable.doUpdate();
+
+        update_recordset notification setting MagentoOrderNumber = _orderNumber where notification.SalesId == salesTable.SalesId;
+
+        jour = CustInvoiceJour::findRecId(CustInvoiceJour::findFromSalesId(salesTable.SalesId).RecId, true);
+        if (jour.RecId)
+        {
+            jour.InvoicingName = _name;
+            jour.doUpdate();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setPhone</Name>
+				<Source><![CDATA[
+    private void setPhone(CustAccount _custAccount, str _phone)
+    {
+        LogisticsElectronicAddress  electronicAddress;
+        DirPartyLocation            partyLocation;
+        RefRecId                    party = CustTable::find(_custAccount).Party;
+
+        while select forupdate electronicAddress
+            where electronicAddress.Type == LogisticsElectronicAddressMethodType::Phone
+            exists join partyLocation
+                where partyLocation.Location == electronicAddress.Location
+                   && partyLocation.Party    == party
+        {
+            electronicAddress.Locator = _phone;
+            electronicAddress.doUpdate();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testText</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testText()
+    {
+        ETISSalesOrderCreateContract contract;
+
+        this.assertEquals('201012345678', ETISWhatsAppNotify::normalizePhone('+20 101 234 5678'));
+        this.assertEquals('201012345678', ETISWhatsAppNotify::normalizePhone('01012345678'));
+        this.assertEquals('201012345678', ETISWhatsAppNotify::normalizePhone('0020-1012345678'));
+        this.assertEquals('201512345678', ETISWhatsAppNotify::normalizePhone('٠١٥١٢٣٤٥٦٧٨'));
+        this.assertEquals('', ETISWhatsAppNotify::normalizePhone('0233330000'));
+        this.assertEquals('', ETISWhatsAppNotify::normalizePhone('01312345678'));
+        this.assertEquals('', ETISWhatsAppNotify::normalizePhone('0101234567'));
+        this.assertEquals('', ETISWhatsAppNotify::normalizePhone('+971501234567'));
+        this.assertEquals('', ETISWhatsAppNotify::normalizePhone(''));
+
+        this.assertEquals(NoYes::Yes, ETISWhatsAppNotify::consentFromText('True'));
+        this.assertEquals(NoYes::No, ETISWhatsAppNotify::consentFromText('false'));
+        this.assertEquals(NoYes::No, ETISWhatsAppNotify::consentFromText(''));
+        this.assertEquals(ETISWhatsAppLanguage::English, ETISWhatsAppNotify::languageFromText('en-US'));
+        this.assertEquals(ETISWhatsAppLanguage::NotSet, ETISWhatsAppNotify::languageFromText('fr'));
+
+        // JSON true and "true" are both read; other fields are untouched.
+        contract = FormJsonSerializer::deserializeObject(classNum(ETISSalesOrderCreateContract), '{"CustomerAccount":"C1","WhatsAppConsent":true,"WhatsAppLanguage":"en"}');
+        this.assertEquals(NoYes::Yes, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'JSON boolean');
+        contract = FormJsonSerializer::deserializeObject(classNum(ETISSalesOrderCreateContract), '{"CustomerAccount":"C1"}');
+        this.assertEquals(NoYes::No, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'Left out');
+
+        str json = ETISWhatsAppMessageBuilder::build('201000000001', 't', 'en', ['A "quoted"\nname\t x', '000000218', '1.00'], 'M1', 'f.pdf');
+        this.assertEquals('A "quoted" name x', ETISTaxResponseParser::tokenText(json, 'template.components[1].parameters[0].text'));
+        this.assertEquals('000000218', ETISTaxResponseParser::tokenText(json, 'template.components[1].parameters[1].text'));
+
+        this.assertEquals('', ETISReceiptBuilder::providerQr('{"submissionId":"S1","acceptedDocuments":[{"uuid":"U1"}]}'), 'No QR code is made up');
+        this.assertEquals('Q1', ETISReceiptBuilder::providerQr('{"acceptedDocuments":[{"uuid":"U1","qrCode":"Q1"}]}'));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSettings</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSettings()
+    {
+        ETISWhatsAppParameters  parameters;
+        int                     start = infologLine();
+
+        parameters.initValue();
+        this.assertEquals('sales_order_received_pdf', parameters.OrderTemplateName);
+        this.assertEquals('sales_invoice_receipt', parameters.ReceiptTemplateName);
+        this.assertEquals(NoYes::No, parameters.OrderReceivedEnabled);
+        this.assertEquals(NoYes::No, parameters.ReceiptEnabled);
+        this.assertFalse(parameters.hasAccessToken());
+        this.assertEquals('', parameters.editAccessToken(false, ''));
+
+        parameters.editAccessToken(true, FakeToken);
+        this.assertEquals('**********', parameters.editAccessToken(false, ''), 'The token is never shown');
+        parameters.editAccessToken(true, '**********');
+        this.assertEquals(FakeToken, parameters.accessToken(), 'The dummy does not replace the token');
+        parameters.editAccessToken(true, '');
+        this.assertFalse(parameters.hasAccessToken(), 'Cleared');
+
+        parameters.BaseUrl = 'http://graph.facebook.com';
+        this.assertFalse(parameters.validateWrite(), 'http');
+        parameters.BaseUrl = 'https://graph.facebook.com/';
+        this.assertTrue(parameters.validateWrite(), 'https');
+        parameters.PhoneNumberId = '1';
+        this.assertEquals('https://graph.facebook.com/v27.0/1/messages', parameters.endpointUrl('messages'));
+        parameters.PhoneNumberId = '';
+        parameters.OrderReceivedEnabled = NoYes::Yes;
+        this.assertFalse(parameters.validateWrite(), 'Phone number ID is required');
+        infolog.clear(start);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testForms</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testForms()
+    {
+        this.openForm(formStr(ETISWhatsAppParameters));
+        this.openForm(formStr(ETISWhatsAppNotification));
+        this.openForm(formStr(SalesTable));
+
+        this.assertNotNull(new MenuFunction(menuItemDisplayStr(ETISWhatsAppParameters), MenuItemType::Display));
+        this.assertNotNull(new MenuFunction(menuItemDisplayStr(ETISWhatsAppNotification), MenuItemType::Display));
+        this.assertNotNull(new MenuFunction(menuItemActionStr(ETISWhatsAppSend), MenuItemType::Action));
+        this.assertNotNull(new MenuFunction(menuItemActionStr(ETISWhatsAppCleanup), MenuItemType::Action));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openForm</Name>
+				<Source><![CDATA[
+    private void openForm(str _formName)
+    {
+        FormRun formRun = classFactory.formRunClass(new Args(_formName));
+
+        formRun.init();
+        formRun.run();
+        this.assertNotNull(formRun, _formName);
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>base64</Name>
+				<Source><![CDATA[
+    private str base64(System.IO.MemoryStream _stream)
+    {
+        return System.Convert::ToBase64String(_stream.ToArray());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkPayment</Name>
+				<Source><![CDATA[
+    private void checkPayment(SalesTable _salesTable, str _method, real _amount, boolean _cashOnDelivery)
+    {
+        str     method;
+        real    amount;
+        boolean cashOnDelivery;
+
+        [method, amount, cashOnDelivery] = ETISReceiptBuilder::paymentOf(_salesTable);
+        this.assertEquals(_method, method, 'Payment method');
+        this.assertEquals(_amount, amount, 'Paid amount');
+        this.assertEquals(_cashOnDelivery, cashOnDelivery, 'Cash on delivery');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
