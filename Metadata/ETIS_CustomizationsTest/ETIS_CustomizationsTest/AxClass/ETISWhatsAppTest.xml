@@ -848,6 +848,8 @@ public class ETISWhatsAppTest extends SysTestCase
         this.assertEquals('A "quoted" name x', ETISTaxResponseParser::tokenText(json, 'template.components[1].parameters[0].text'));
         this.assertEquals('000000218', ETISTaxResponseParser::tokenText(json, 'template.components[1].parameters[1].text'));
 
+        this.assertEquals('2026-12-26 22:31', ETISReceiptBuilder::dateTimeText(str2Datetime('2026/12/26 20:31:00', 321)), 'Winter time in Egypt');
+
         this.assertEquals('', ETISReceiptBuilder::providerQr('{"submissionId":"S1","acceptedDocuments":[{"uuid":"U1"}]}'), 'No QR code is made up');
         this.assertEquals('Q1', ETISReceiptBuilder::providerQr('{"acceptedDocuments":[{"uuid":"U1","qrCode":"Q1"}]}'));
     }

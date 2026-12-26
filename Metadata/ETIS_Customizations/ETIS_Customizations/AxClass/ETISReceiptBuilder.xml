@@ -243,10 +243,10 @@ public final class ETISReceiptBuilder
 			<Method>
 				<Name>dateTimeText</Name>
 				<Source><![CDATA[
-    /// A time in the time zone of the company, as yyyy-MM-dd HH:mm.
-    private static str dateTimeText(utcdatetime _utc)
+    /// A time in Egypt, as yyyy-MM-dd HH:mm. The time zone of the company is not used: its address may have none, which gives UTC.
+    public static str dateTimeText(utcdatetime _utc)
     {
-        utcdatetime localTime = DateTimeUtil::applyTimeZoneOffset(_utc, DateTimeUtil::getCompanyTimeZone());
+        utcdatetime localTime = DateTimeUtil::applyTimeZoneOffset(_utc, Timezone::GMTPLUS0200CAIRO);
 
         return subStr(strReplace(DateTimeUtil::toStr(localTime), 'T', ' '), 1, 16);
     }
