@@ -15,7 +15,14 @@ public sealed class LoginModel(PortalSettingsStore settings, ILogger<LoginModel>
     [BindProperty(SupportsGet = true)]
     public string? ReturnUrl { get; set; }
 
-    public IActionResult OnGet() => Settings.HasAdmin ? Page() : RedirectToPage("/Admin/Setup");
+    public async Task<IActionResult> OnGetAsync()
+    {
+        if (!Settings.HasAdmin)
+        {
+            return RedirectToPage("/Admin/Setup");
+        }
+        return await AdminAuth.CurrentAdminAsync(HttpContext) is null ? Page() : RedirectToPage("/Admin/Index");
+    }
 
     public async Task<IActionResult> OnPostAsync()
     {

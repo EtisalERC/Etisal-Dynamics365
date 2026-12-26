@@ -84,6 +84,9 @@ On the IIS server:
   so nobody keeps posting to the previous D365.
 - **Test connection** checks the whole path: Microsoft sign-in accepts the app, and D365 answers the store
   portal service. Its message says what to fix (wrong secret, app not added in D365, missing role, package not deployed).
+- The look follows the Etisal Brand Guidelines 2026: Dark Blue and Blue with Turquoise, Grey and Yellow accents,
+  the logo and "e" icon in `wwwroot/img`, and the Archivo / Alexandria fonts loaded from Google Fonts (browsers without
+  internet access fall back to Segoe UI).
 - Without an active environment the portal falls back to the `D365` section of appsettings, environment
   variables (`D365__BaseUrl`, `D365__TenantId`, `D365__ClientId`, `D365__ClientSecret`, `D365__Company`)
   or user secrets.

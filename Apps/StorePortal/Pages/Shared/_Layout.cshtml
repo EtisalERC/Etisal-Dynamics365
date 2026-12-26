@@ -9,6 +9,9 @@
     var signedIn = !inAdmin && User.Identity?.IsAuthenticated == true;
     var envName = Store.CurrentName;
     var company = Store.Current.Company;
+    var signinPage = current is "/Account/Login" or "/Admin/Login" or "/Admin/Setup";
+    var shortTitle = title.StartsWith("Etisal ", StringComparison.OrdinalIgnoreCase) ? title.Substring(7) : title;
+    if (inAdmin) { shortTitle += " Administration"; }
     string Active(string prefix) => current.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? "active" : "";
 }
 <!DOCTYPE html>
@@ -17,9 +20,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@(ViewData["Title"] is string t ? $"{t} - {title}" : title)</title>
+    <link rel="icon" type="image/svg+xml" href="~/img/etisal-icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Alexandria:wght@400;500;700&display=swap" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body>
+<body class="@(signinPage ? "signin" : "")">
     @if (envName is null)
     {
         <div class="env-banner none">Not connected to D365. An administrator must set up the connection on the <a asp-page="/Admin/Index">admin page</a>.</div>
@@ -29,7 +36,10 @@
         <div class="env-banner test">TEST ENVIRONMENT: @envName (company @company). Transfers here are not real.</div>
     }
     <header class="topbar">
-        <a class="brand" asp-page="@(inAdmin ? "/Admin/Index" : "/Index")">@title@(inAdmin ? " - Administration" : "")</a>
+        <a class="brand" asp-page="@(inAdmin ? "/Admin/Index" : "/Index")">
+            <img src="~/img/etisal-logo-white.svg" alt="etisal" />
+            <span class="brand-name">@shortTitle</span>
+        </a>
         @if (inAdmin && admin is not null)
         {
             <nav class="nav">
@@ -69,6 +79,7 @@
         @RenderBody()
     </main>
     <footer class="footer">
+        <span>&copy; @DateTime.Now.Year Etisal</span>
         @if (!inAdmin)
         {
             <a asp-page="/Admin/Index">Administration</a>
