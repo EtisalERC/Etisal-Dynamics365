@@ -59,6 +59,8 @@ public final class ETISReceiptBuilder
 				<Source><![CDATA[
     private System.IO.MemoryStream build(SalesTable _salesTable, CustInvoiceJour _custInvoiceJour)
     {
+        System.IO.MemoryStream pdf;
+
         custInvoiceJour = _custInvoiceJour;
         salesTable      = _salesTable;
         parameters      = ETISWhatsAppParameters::find();
@@ -70,18 +72,29 @@ public final class ETISReceiptBuilder
             taxLog = ETISTaxDocumentLog::findByInvoice(custInvoiceJour.RecId);
         }
 
-        this.drawHeader();
-        this.drawSeparator();
-        this.drawDocumentData();
-        this.drawSeparator();
-        this.drawLines();
-        this.drawSeparator();
-        this.drawTotals();
-        this.drawSeparator();
-        this.drawTaxAuthority();
-        this.drawFooter();
+        try
+        {
+            canvas.open();
 
-        return canvas.toPdf(y + Margin, this.title() + ' ' + (salesTable.ETISMagentoOrderNumber ? salesTable.ETISMagentoOrderNumber : salesTable.SalesId));
+            this.drawHeader();
+            this.drawSeparator();
+            this.drawDocumentData();
+            this.drawSeparator();
+            this.drawLines();
+            this.drawSeparator();
+            this.drawTotals();
+            this.drawSeparator();
+            this.drawTaxAuthority();
+            this.drawFooter();
+
+            pdf = canvas.toPdf(y + Margin, this.title() + ' ' + (salesTable.ETISMagentoOrderNumber ? salesTable.ETISMagentoOrderNumber : salesTable.SalesId));
+        }
+        finally
+        {
+            canvas.dispose();
+        }
+
+        return pdf;
     }
 
 ]]></Source>

@@ -747,7 +747,7 @@ public class ETISWhatsAppTest extends SysTestCase
 
         // Drawing is repeatable: the same PDF every time, also after others were made.
         str sample = this.base64(this.row(paidOrder.SalesId, ETISWhatsAppNotificationType::Receipt).pdf());
-        for (int i = 1; i <= 8; i++)
+        for (int i = 1; i <= 25; i++)
         {
             this.row(openCod.SalesId).pdf();
             this.assertTrue(sample == this.base64(this.row(paidOrder.SalesId, ETISWhatsAppNotificationType::Receipt).pdf()), strFmt('PDF %1 differs', i));

@@ -26,16 +26,20 @@ public final class ETISReceiptCanvas
     private const str RunArabic = 'A';
     private const str RunSign   = 'N';
 
+    // Windows mixes up characters when the same fonts are loaded and released again and again in one process, so they
+    // are loaded once and shared, and one page is drawn at a time.
+    private static System.Object                    drawLock;
+    private static System.Collections.Hashtable     fontFamilies;
+    private static System.Collections.ArrayList     fontMemory;
+
     real                                pageWidth;
     System.Drawing.Bitmap               measureBitmap;
     System.Drawing.Graphics             measureGraphics;
     System.Drawing.StringFormat         formatLtr;
     System.Drawing.StringFormat         formatRtl;
-    Map                                 fontCollections;
-    Map                                 fontFamilies;
     System.Drawing.Drawing2D.GraphicsPath path;
     System.Text.StringBuilder           operators;
-    System.Collections.ArrayList        fontMemory;
+    boolean                             isOpen;
     List                                imageBytes;
     List                                imageSizes;
 }
@@ -44,6 +48,10 @@ public final class ETISReceiptCanvas
 			<Method>
 				<Name>construct</Name>
 				<Source><![CDATA[
+    /// <summary>
+    /// Starts a page. The caller must call dispose when done, also after an error: until then no other page can be drawn
+    /// in this process.
+    /// </summary>
     public static ETISReceiptCanvas construct(real _pageWidth)
     {
         ETISReceiptCanvas canvas = new ETISReceiptCanvas();
@@ -67,9 +75,6 @@ public final class ETISReceiptCanvas
         operators       = new System.Text.StringBuilder();
         imageBytes      = new List(Types::Class);
         imageSizes      = new List(Types::Container);
-        fontMemory      = new System.Collections.ArrayList();
-        fontCollections = new Map(Types::String, Types::Class);
-        fontFamilies    = new Map(Types::String, Types::Class);
 
         formatLtr = new System.Drawing.StringFormat(System.Drawing.StringFormat::get_GenericTypographic());
         flags     = System.Drawing.StringFormatFlags::MeasureTrailingSpaces | System.Drawing.StringFormatFlags::NoWrap | System.Drawing.StringFormatFlags::NoClip;
@@ -78,11 +83,6 @@ public final class ETISReceiptCanvas
         formatRtl = new System.Drawing.StringFormat(System.Drawing.StringFormat::get_GenericTypographic());
         flags     = flags | System.Drawing.StringFormatFlags::DirectionRightToLeft;
         formatRtl.set_FormatFlags(flags);
-
-        this.loadFont(RunLatin + '0', resourceStr(ETISReceiptFontRegular));
-        this.loadFont(RunLatin + '1', resourceStr(ETISReceiptFontBold));
-        this.loadFont(RunArabic + '0', resourceStr(ETISReceiptFontArabicRegular));
-        this.loadFont(RunArabic + '1', resourceStr(ETISReceiptFontArabicBold));
     }
 
 ]]></Source>
@@ -92,34 +92,35 @@ public final class ETISReceiptCanvas
 				<Source><![CDATA[
     private void loadFont(str _key, SysElementName _resourceName)
     {
-        System.Drawing.Text.PrivateFontCollection   collection = new System.Drawing.Text.PrivateFontCollection();
-        System.IO.MemoryStream                      stream = ETISReceiptCanvas::resourceStream(_resourceName);
+        System.Drawing.Text.PrivateFontCollection   collection;
+        System.IO.MemoryStream                      stream;
         System.Byte[]                               bytes;
         System.IntPtr                               memory;
         System.Drawing.FontFamily[]                 families;
-        System.Drawing.FontFamily                   family;
         int                                         length;
 
+        if (fontFamilies.ContainsKey(_key))
+        {
+            return;
+        }
+
+        stream = ETISReceiptCanvas::resourceStream(_resourceName);
         if (!stream)
         {
             throw error(strFmt("@ETISWhatsApp:FontMissing", _resourceName));
         }
 
-        bytes  = stream.ToArray();
-        length = bytes.get_Length();
-        memory = System.Runtime.InteropServices.Marshal::AllocCoTaskMem(length);
+        bytes      = stream.ToArray();
+        length     = bytes.get_Length();
+        memory     = System.Runtime.InteropServices.Marshal::AllocCoTaskMem(length);
         System.Runtime.InteropServices.Marshal::Copy(bytes, 0, memory, length);
+        collection = new System.Drawing.Text.PrivateFontCollection();
         collection.AddMemoryFont(memory, length);
+        families   = collection.get_Families();
 
-        // Windows keeps using this memory as long as the font is in use: it is freed in dispose, not here.
-        fontMemory.Add(memory);
-
-        families = collection.get_Families();
-        family   = families.GetValue(0);
-
-        // The collection must stay referenced as long as its family is used.
-        fontCollections.insert(_key, collection);
-        fontFamilies.insert(_key, family);
+        // Kept for the life of the process: the memory and the collection are used as long as the font is.
+        fontMemory.Add(collection);
+        fontFamilies.Add(_key, families.GetValue(0));
     }
 
 ]]></Source>
@@ -152,7 +153,7 @@ public final class ETISReceiptCanvas
 				<Source><![CDATA[
     private System.Drawing.FontFamily fontFamily(str _run, boolean _bold)
     {
-        return fontFamilies.lookup((_run == RunArabic ? RunArabic : RunLatin) + (_bold ? '1' : '0'));
+        return fontFamilies.get_Item((_run == RunArabic ? RunArabic : RunLatin) + (_bold ? '1' : '0'));
     }
 
 ]]></Source>
@@ -796,8 +797,6 @@ public final class ETISReceiptCanvas
 
         pdf.set_Position(0);
 
-        this.dispose();
-
         return pdf;
     }
 
@@ -806,29 +805,19 @@ public final class ETISReceiptCanvas
 			<Method>
 				<Name>dispose</Name>
 				<Source><![CDATA[
-    private void dispose()
+    /// <summary>
+    /// Ends the page and lets the next one be drawn.
+    /// </summary>
+    public void dispose()
     {
-        MapEnumerator                               enumerator = fontCollections.getEnumerator();
-        System.Drawing.Text.PrivateFontCollection   collection;
-        System.IntPtr                               memory;
-        int                                         i;
-
-        path.Dispose();
-        measureGraphics.Dispose();
-        measureBitmap.Dispose();
-
-        while (enumerator.moveNext())
+        if (isOpen)
         {
-            collection = enumerator.currentValue();
-            collection.Dispose();
+            isOpen = false;
+            path.Dispose();
+            measureGraphics.Dispose();
+            measureBitmap.Dispose();
+            System.Threading.Monitor::Exit(drawLock);
         }
-
-        for (i = 0; i < fontMemory.get_Count(); i++)
-        {
-            memory = fontMemory.get_Item(i);
-            System.Runtime.InteropServices.Marshal::FreeCoTaskMem(memory);
-        }
-        fontMemory.Clear();
     }
 
 ]]></Source>
@@ -872,6 +861,37 @@ public final class ETISReceiptCanvas
         ETISReceiptCanvas::writeText(_pdf, strFmt('%1 0 obj\n<< %2/Filter /FlateDecode /Length %3 >>\nstream\n', _objectNumber, _dictionary, _data.get_Length()));
         _data.WriteTo(_pdf);
         ETISReceiptCanvas::writeText(_pdf, '\nendstream\nendobj\n');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>TypeNew</Name>
+				<Source><![CDATA[
+    static void TypeNew()
+    {
+        drawLock     = new System.Object();
+        fontFamilies = new System.Collections.Hashtable();
+        fontMemory   = new System.Collections.ArrayList();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>open</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Takes the drawing lock and loads the fonts, the first time in this process.
+    /// </summary>
+    public void open()
+    {
+        System.Threading.Monitor::Enter(drawLock);
+        isOpen = true;
+
+        this.loadFont(RunLatin + '0', resourceStr(ETISReceiptFontRegular));
+        this.loadFont(RunLatin + '1', resourceStr(ETISReceiptFontBold));
+        this.loadFont(RunArabic + '0', resourceStr(ETISReceiptFontArabicRegular));
+        this.loadFont(RunArabic + '1', resourceStr(ETISReceiptFontArabicBold));
     }
 
 ]]></Source>
