@@ -140,3 +140,11 @@ details summary { cursor: pointer; color: var(--accent); margin: 12px 0; }
     .page { padding: 12px; }
     .grid { display: block; overflow-x: auto; }
 }
+
+.env-banner { padding: 6px 24px; font-size: 14px; font-weight: 600; text-align: center; }
+.env-banner.test { background: #ffd24d; color: #4a3500; }
+.env-banner.none { background: var(--err-bg); color: var(--err); }
+.footer { max-width: 1200px; margin: 0 auto; padding: 0 24px 24px; font-size: 13px; text-align: right; }
+.footer a { color: var(--muted); }
+.card.form-card { max-width: 640px; }
+.actions form.inline { display: inline-block; }

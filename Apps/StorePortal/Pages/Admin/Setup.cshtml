@@ -1,0 +1,31 @@
+@page
+@model StorePortal.Pages.Admin.SetupModel
+@{
+    ViewData["Title"] = "Set up the portal administrator";
+}
+<section class="card narrow">
+    <h1>Portal administrator</h1>
+    <p class="muted">There is no administrator yet. To prove you run this server, enter the one-time code the portal wrote in this file on the server:</p>
+    <p class="mono small">@Model.CodeFile</p>
+    <partial name="_Messages" model="Model" />
+    <form method="post">
+        <label asp-for="SetupCode"></label>
+        <input asp-for="SetupCode" autocomplete="off" autofocus />
+        <span asp-validation-for="SetupCode" class="field-error"></span>
+
+        <label asp-for="UserName"></label>
+        <input asp-for="UserName" autocomplete="username" />
+        <span asp-validation-for="UserName" class="field-error"></span>
+
+        <label asp-for="Password"></label>
+        <input asp-for="Password" autocomplete="new-password" />
+        <span asp-validation-for="Password" class="field-error"></span>
+
+        <label asp-for="ConfirmPassword"></label>
+        <input asp-for="ConfirmPassword" autocomplete="new-password" />
+        <span asp-validation-for="ConfirmPassword" class="field-error"></span>
+
+        <p class="muted small">At least 10 characters, with letters and digits. The code file is deleted once the administrator exists.</p>
+        <button type="submit" class="primary">Create administrator</button>
+    </form>
+</section>

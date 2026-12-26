@@ -1,0 +1,63 @@
+@page
+@model StorePortal.Pages.Admin.IndexModel
+@{
+    ViewData["Title"] = "D365 environments";
+}
+<h1>D365 environments</h1>
+<p class="muted">The portal works with one D365 environment at a time. Store users only see the active one and cannot change it.
+    Switching signs out every store user, so nobody keeps posting to the previous environment.</p>
+<partial name="_Messages" model="Model" />
+
+@if (Model.UsingServerSettings)
+{
+    <p class="alert info">No environment is active here, so the portal uses the D365 settings of the server (appsettings, environment variables or user secrets). Activate an environment to use it instead.</p>
+}
+else if (Model.Active is null)
+{
+    <p class="alert error">No environment is active: store users cannot sign in. Add an environment, test it, then activate it.</p>
+}
+
+<p><a class="button primary" asp-page="/Admin/Environment">Add environment</a></p>
+
+@if (Model.Environments.Count > 0)
+{
+    <table class="grid">
+        <thead>
+            <tr><th>Environment</th><th>D365 address</th><th>Company</th><th>App (client ID)</th><th>Secret</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var e in Model.Environments)
+            {
+                var active = e.Id == Model.Active?.Id;
+                <tr>
+                    <td>
+                        <strong>@e.Name</strong>
+                        @if (active) { <span class="status received">Active</span> }
+                        <br /><span class="status @(e.IsProduction ? "shipped" : "issue")">@(e.IsProduction ? "Production" : "Test")</span>
+                    </td>
+                    <td class="small">@e.BaseUrl</td>
+                    <td>@e.Company</td>
+                    <td class="mono small">@e.ClientId</td>
+                    <td>@(e.HasSecret ? "Saved" : "Missing")</td>
+                    <td>
+                        <div class="actions">
+                            @if (!active)
+                            {
+                                <form method="post" asp-page-handler="Activate" asp-route-id="@e.Id" class="inline">
+                                    <button type="submit" class="primary small" data-confirm="Switch the portal to @e.Name? All store users will be signed out.">Activate</button>
+                                </form>
+                            }
+                            <form method="post" asp-page-handler="Test" asp-route-id="@e.Id" class="inline">
+                                <button type="submit" class="small">Test connection</button>
+                            </form>
+                            <a class="button small" asp-page="/Admin/Environment" asp-route-id="@e.Id">Change</a>
+                            <form method="post" asp-page-handler="Delete" asp-route-id="@e.Id" class="inline">
+                                <button type="submit" class="small" data-confirm="Remove @e.Name and its saved secret?">Remove</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}

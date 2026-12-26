@@ -27,3 +27,6 @@ AXDeployable*/
 *.key
 .env
 *.local.json
+
+# Store portal runtime data (admin account, environments, encryption keys)
+Apps/StorePortal/App_Data/

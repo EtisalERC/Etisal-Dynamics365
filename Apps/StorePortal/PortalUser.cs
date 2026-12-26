@@ -13,8 +13,9 @@ public static class PortalUser
     private const string WarehousesClaim = "warehouses";
     private const string MustChangeClaim = "must_change_password";
     private const string CompanyClaim = "company";
+    private const string StampClaim = "connection";
 
-    public static ClaimsPrincipal ToPrincipal(SessionInfo session)
+    public static ClaimsPrincipal ToPrincipal(SessionInfo session, string connectionStamp)
     {
         var assigned = session.Warehouses.Select(w => new WarehouseInfo { WarehouseId = w.WarehouseId, Name = w.Name, StoreCode = w.StoreCode, Assigned = true }).ToList();
         var claims = new List<Claim>
@@ -24,17 +25,22 @@ public static class PortalUser
             new(TokenClaim, session.Token),
             new(CompanyClaim, session.Company ?? ""),
             new(MustChangeClaim, session.MustChangePassword ? "1" : "0"),
-            new(WarehousesClaim, JsonSerializer.Serialize(assigned, StorePortalClient.Json))
+            new(WarehousesClaim, JsonSerializer.Serialize(assigned, StorePortalClient.Json)),
+            new(StampClaim, connectionStamp)
         };
         return new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
     }
 
     public static Task SignInAsync(HttpContext http, SessionInfo session) =>
-        http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, ToPrincipal(session),
+        http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
+            ToPrincipal(session, http.RequestServices.GetRequiredService<StorePortal.Admin.PortalSettingsStore>().ConnectionStamp),
             new AuthenticationProperties { IsPersistent = false });
 
     public static Task SignOutAsync(HttpContext http) =>
         http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+
+    /// <summary>Which D365 connection the user signed in against.</summary>
+    public static string ConnectionStamp(this ClaimsPrincipal user) => user.FindFirstValue(StampClaim) ?? "";
 
     public static string Token(this ClaimsPrincipal user) => user.FindFirstValue(TokenClaim) ?? "";
 

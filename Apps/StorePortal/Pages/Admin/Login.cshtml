@@ -1,0 +1,22 @@
+@page
+@model StorePortal.Pages.Admin.LoginModel
+@{
+    ViewData["Title"] = "Administrator sign-in";
+}
+<section class="card narrow">
+    <h1>Administrator sign-in</h1>
+    <p class="muted">For the portal settings: D365 environments and the connection. Store staff sign in on the <a asp-page="/Account/Login">store sign-in page</a>.</p>
+    <partial name="_Messages" model="Model" />
+    <form method="post">
+        <input type="hidden" asp-for="ReturnUrl" />
+        <label asp-for="UserName"></label>
+        <input asp-for="UserName" autocomplete="username" autofocus />
+        <span asp-validation-for="UserName" class="field-error"></span>
+
+        <label asp-for="Password"></label>
+        <input asp-for="Password" autocomplete="current-password" />
+        <span asp-validation-for="Password" class="field-error"></span>
+
+        <button type="submit" class="primary">Sign in</button>
+    </form>
+</section>

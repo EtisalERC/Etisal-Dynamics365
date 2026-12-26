@@ -32,6 +32,9 @@ public sealed class PortalOptions
     /// <summary>How long the browser cookie lives without activity. D365 keeps its own session timeout too.</summary>
     public int SessionMinutes { get; set; } = 480;
 
-    /// <summary>Folder for the cookie encryption keys, so a recycle of the IIS app pool does not sign everyone out.</summary>
+    /// <summary>Folder for the portal's own data: admin account and D365 environments. Default: App_Data under the site.</summary>
+    public string DataPath { get; set; } = "";
+
+    /// <summary>Folder for the encryption keys (cookies and the saved D365 secret). Default: keys under DataPath.</summary>
     public string DataProtectionKeysPath { get; set; } = "";
 }

@@ -2,7 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.Options;
+using StorePortal.Admin;
 
 namespace StorePortal.D365;
 
@@ -22,13 +22,11 @@ public sealed class PortalApiException(string code, string message) : Exception(
 /// Calls the store portal service in D365 (service group ETISStorePortalServices).
 /// The app signs in to D365 as itself (Entra client credentials); the store user is identified by the session token.
 /// </summary>
-public sealed class StorePortalClient(HttpClient http, EntraTokenProvider tokens, IOptions<D365Options> options, ILogger<StorePortalClient> log)
+public sealed class StorePortalClient(HttpClient http, EntraTokenProvider tokens, PortalSettingsStore settings, ILogger<StorePortalClient> log)
 {
     private const string ServicePath = "/api/services/ETISStorePortalServices/ETISStorePortalService/";
 
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-    private readonly D365Options _options = options.Value;
 
     public Task<SessionInfo> LoginAsync(string userId, string password, CancellationToken ct = default) =>
         CallAsync<SessionInfo>("login", new JsonObject { ["userId"] = userId, ["password"] = password }, ct);
@@ -138,31 +136,74 @@ public sealed class StorePortalClient(HttpClient http, EntraTokenProvider tokens
 
     private JsonObject WithToken(string token) => new() { ["token"] = token };
 
-    private async Task<T> CallAsync<T>(string operation, JsonObject request, CancellationToken ct)
+    /// <summary>
+    /// Checks a connection end to end: Entra gives a token, and D365 answers the portal service
+    /// (a made-up session token must come back as "session ended").
+    /// </summary>
+    public async Task<string> TestConnectionAsync(D365Options options, CancellationToken ct = default)
     {
-        request["company"] ??= _options.Company;
+        try
+        {
+            await CallAsync<JsonElement>("getSession", new JsonObject { ["token"] = "connection-test" }, ct, options, freshToken: true);
+            return "Connected, but D365 accepted a test session. Check the service.";
+        }
+        catch (PortalApiException ex) when (ex.Code == "AUTH")
+        {
+            return "OK";
+        }
+    }
+
+    private async Task<T> CallAsync<T>(string operation, JsonObject request, CancellationToken ct, D365Options? connection = null, bool freshToken = false)
+    {
+        var options = connection ?? settings.Current;
+        request["company"] ??= options.Company;
 
         // D365 custom services take named parameters: the request travels as a JSON text in "_request".
         var body = new JsonObject { ["_request"] = request.ToJsonString() };
+        var token = await tokens.GetTokenAsync(options, ct, freshToken);
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, _options.BaseUrl.TrimEnd('/') + ServicePath + operation)
+        using var message = new HttpRequestMessage(HttpMethod.Post, options.BaseUrl.Trim().TrimEnd('/') + ServicePath + operation)
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
         };
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await tokens.GetTokenAsync(ct));
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        using var response = await http.SendAsync(message, ct);
-        var text = await response.Content.ReadAsStringAsync(ct);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(30, options.TimeoutSeconds)));
 
-        if (!response.IsSuccessStatusCode)
+        HttpResponseMessage response;
+        string text;
+        try
         {
-            log.LogError("D365 {Operation} returned HTTP {Status}: {Body}", operation, (int)response.StatusCode, Truncate(text));
-            throw new PortalApiException("ERROR", response.StatusCode switch
+            response = await http.SendAsync(message, timeout.Token);
+            text = await response.Content.ReadAsStringAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new PortalApiException("ERROR", "D365 did not answer in time. Try again; if it keeps happening, check that D365 is running.");
+        }
+        catch (HttpRequestException ex)
+        {
+            log.LogError(ex, "D365 not reachable at {Url}", options.BaseUrl);
+            throw new PortalApiException("ERROR", "The server cannot reach D365 at " + options.BaseUrl + ". Check the address and the network.");
+        }
+
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
             {
-                System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden =>
-                    "The portal cannot sign in to D365. Check the app registration and its D365 user.",
-                _ => "D365 is not available right now. Try again in a minute."
-            });
+                log.LogError("D365 {Operation} returned HTTP {Status}: {Body}", operation, (int)response.StatusCode, Truncate(text));
+                throw new PortalApiException("ERROR", response.StatusCode switch
+                {
+                    System.Net.HttpStatusCode.Unauthorized =>
+                        "D365 refused the app. Add its client ID in D365 under System administration > Microsoft Entra applications.",
+                    System.Net.HttpStatusCode.Forbidden =>
+                        "D365 knows the app, but its D365 user may not call the store portal service. Give that user the Store portal API role.",
+                    System.Net.HttpStatusCode.NotFound =>
+                        "D365 does not have the store portal service. Deploy the ETIS_Customizations package with the store portal.",
+                    _ => "D365 is not available right now. Try again in a minute."
+                });
+            }
         }
 
         // The operation returns a string, so D365 wraps our JSON in a JSON string literal.
@@ -189,6 +230,5 @@ public sealed class StorePortalClient(HttpClient http, EntraTokenProvider tokens
 
         return data.Deserialize<T>(Json)!;
     }
-
     private static string Truncate(string text) => text.Length > 500 ? text[..500] : text;
 }

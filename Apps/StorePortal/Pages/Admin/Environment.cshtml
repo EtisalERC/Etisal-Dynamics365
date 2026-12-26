@@ -1,0 +1,60 @@
+@page
+@model StorePortal.Pages.Admin.EnvironmentModel
+@{
+    ViewData["Title"] = Model.IsNew ? "Add environment" : $"Change {Model.Form.Name}";
+}
+<p><a asp-page="/Admin/Index">&larr; Environments</a></p>
+<section class="card form-card">
+    <h1>@(Model.IsNew ? "Add a D365 environment" : $"Change {Model.Form.Name}")</h1>
+    @if (Model.IsActive)
+    {
+        <p class="alert info">This is the active environment. Changes apply right away.</p>
+    }
+    <partial name="_Messages" model="Model" />
+    <form method="post" asp-route-id="@Model.Id">
+        <label asp-for="Form.Name">Name</label>
+        <input asp-for="Form.Name" placeholder="Dev, UAT or Production" />
+        <span asp-validation-for="Form.Name" class="field-error"></span>
+
+        <label class="check"><input asp-for="Form.IsProduction" /> This is production (no test warning on the screens)</label>
+
+        <label asp-for="Form.BaseUrl"></label>
+        <input asp-for="Form.BaseUrl" placeholder="https://your-environment.operations.dynamics.com" />
+        <span asp-validation-for="Form.BaseUrl" class="field-error"></span>
+
+        <label asp-for="Form.Company"></label>
+        <input asp-for="Form.Company" />
+        <span asp-validation-for="Form.Company" class="field-error"></span>
+
+        <h2>App registration (Microsoft Entra ID)</h2>
+        <p class="muted small">The app must also be added in that D365 environment under System administration &gt; Setup &gt; Microsoft Entra applications,
+            linked to a user with the Store portal API role.</p>
+
+        <label asp-for="Form.TenantId"></label>
+        <input asp-for="Form.TenantId" autocomplete="off" />
+        <span asp-validation-for="Form.TenantId" class="field-error"></span>
+
+        <label asp-for="Form.ClientId"></label>
+        <input asp-for="Form.ClientId" autocomplete="off" />
+        <span asp-validation-for="Form.ClientId" class="field-error"></span>
+
+        <label asp-for="Form.ClientSecret"></label>
+        <input asp-for="Form.ClientSecret" autocomplete="new-password" placeholder="@(Model.HasSecret ? "Saved. Leave empty to keep it." : "The secret Value from Entra")" />
+        <span asp-validation-for="Form.ClientSecret" class="field-error"></span>
+        <p class="muted small">Stored encrypted on this server and never shown again.</p>
+
+        <details>
+            <summary>Advanced</summary>
+            <label asp-for="Form.Authority"></label>
+            <input asp-for="Form.Authority" />
+            <label asp-for="Form.TimeoutSeconds"></label>
+            <input asp-for="Form.TimeoutSeconds" type="number" min="30" max="600" />
+            <span asp-validation-for="Form.TimeoutSeconds" class="field-error"></span>
+        </details>
+
+        <div class="actions">
+            <button type="submit" class="primary">Save</button>
+            <button type="submit" asp-page-handler="Test">Save and test connection</button>
+        </div>
+    </form>
+</section>

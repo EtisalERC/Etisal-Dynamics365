@@ -5,8 +5,15 @@ using StorePortal.D365;
 
 namespace StorePortal;
 
+/// <summary>Messages a page shows at the top (see Shared/_Messages).</summary>
+public interface IPortalMessages
+{
+    string? Error { get; }
+    string? Notice { get; }
+}
+
 /// <summary>Base page for signed-in store users.</summary>
-public abstract class PortalPageModel(StorePortalClient d365) : PageModel
+public abstract class PortalPageModel(StorePortalClient d365) : PageModel, IPortalMessages
 {
     protected StorePortalClient D365 { get; } = d365;
 

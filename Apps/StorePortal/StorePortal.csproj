@@ -11,6 +11,13 @@
     <UserSecretsId>etisal-store-portal</UserSecretsId>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Runtime data (admin account, environments, encryption keys) stays on each server and is never published. -->
+    <Content Remove="App_Data\**" />
+    <None Remove="App_Data\**" />
+  </ItemGroup>
+
 </Project>
+
 
 

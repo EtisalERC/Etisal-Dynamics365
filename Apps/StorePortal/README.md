@@ -1,4 +1,4 @@
-# Etisal Store Portal
+﻿# Etisal Store Portal
 
 A Razor Pages web app where store staff sign in with a user name and password kept in D365,
 see their warehouses, create and ship transfer orders with scanned serial numbers,
@@ -6,7 +6,7 @@ receive incoming transfers in full (or report missing serial numbers), and look 
 and serial numbers. D365 Finance and Operations (company `erc`) is the only data store.
 
 ```
-Browser ──> Store Portal (IIS, .NET 10) ──HTTPS + Entra token──> D365 service group ETISStorePortalServices
+Browser â”€â”€> Store Portal (IIS, .NET 10) â”€â”€HTTPS + Entra tokenâ”€â”€> D365 service group ETISStorePortalServices
 ```
 
 The app signs in to D365 as itself (Entra app registration, client credentials).
@@ -59,22 +59,34 @@ On the IIS server:
 2. Create an application pool **StorePortal** with *.NET CLR version = No Managed Code*.
 3. Create a website (or an application under an existing site) pointing to that folder,
    using the pool, with an HTTPS binding and a certificate. Use HTTPS: passwords go through this site.
-4. Create a folder for the cookie keys, for example `C:\inetpub\StorePortalKeys`, and give the app
-   pool identity (`IIS AppPool\StorePortal`) modify rights on it.
-5. Give the settings to the app. Keep the secret out of `appsettings.json`: set it as environment
-   variables of the site in IIS Configuration Editor
-   (`system.webServer/aspNetCore` > `environmentVariables`), which IIS writes into `web.config`:
+4. Give the app pool identity (`IIS AppPool\StorePortal`) **modify** rights on the site's `App_Data` folder
+   (create it if missing), or set `Portal__DataPath` to another folder and give rights there.
+   The portal keeps its administrator account, the D365 environments and its encryption keys there.
+   Back this folder up: without its `keys`, saved secrets must be entered again.
+5. Browse to `https://<site>/Admin`. The first time, the portal asks for a one-time **setup code**: open
+   `App_Data\admin-setup-code.txt` on the server, enter the code, and choose the administrator user name
+   and password. The code file is then deleted. (A new server gets a new code.)
+6. On **Environments**, add each D365 environment (for example Dev, UAT, Production) with its address,
+   company, tenant ID, client ID and client secret, press **Save and test connection**, then **Activate**
+   the one this server should use. Tick *This is production* only for production.
+7. Browse to the site and sign in with a portal user.
 
-   | Variable | Value |
-   |---|---|
-   | `D365__BaseUrl` | `https://<environment>.operations.dynamics.com` |
-   | `D365__TenantId` | Entra tenant ID |
-   | `D365__ClientId` | app registration client ID |
-   | `D365__ClientSecret` | app registration secret |
-   | `D365__Company` | `erc` |
-   | `Portal__DataProtectionKeysPath` | `C:\inetpub\StorePortalKeys` |
+## Portal administration (`/Admin`)
 
-6. Browse to the site and sign in with a portal user.
+- The administrator account belongs to the portal itself, not to D365, so it works with any environment and
+  before D365 is connected. It is locked for 15 minutes after 5 wrong passwords.
+- Client secrets are stored encrypted (ASP.NET Core data protection, keys protected with Windows DPAPI for
+  this machine) and are never shown again; leave the secret empty when changing an environment to keep it.
+- Only one environment is active at a time. Store users cannot see or change it. Every page shows a yellow
+  **TEST ENVIRONMENT** bar unless the active environment is marked as production, and a red bar when the
+  portal is not connected.
+- Switching environment (or changing the active one's address or company) signs out every store user,
+  so nobody keeps posting to the previous D365.
+- **Test connection** checks the whole path: Microsoft sign-in accepts the app, and D365 answers the store
+  portal service. Its message says what to fix (wrong secret, app not added in D365, missing role, package not deployed).
+- Without an active environment the portal falls back to the `D365` section of appsettings, environment
+  variables (`D365__BaseUrl`, `D365__TenantId`, `D365__ClientId`, `D365__ClientSecret`, `D365__Company`)
+  or user secrets.
 
 Other settings (`appsettings.json`): `Portal:Title`, `Portal:SessionMinutes` (cookie lifetime;
 D365 has its own session timeout in the parameters), `D365:TimeoutSeconds`.
@@ -93,11 +105,8 @@ D365 has its own session timeout in the parameters), `D365:TimeoutSeconds`.
 ## 4. Develop
 
 Open `Apps/StorePortal/StorePortal.sln` in Visual Studio (its own solution, separate from the D365 one)
-and press F5. Put the D365 connection in user secrets (right-click the project > Manage User Secrets):
-
-```json
-{ "D365": { "BaseUrl": "https://<environment>", "TenantId": "...", "ClientId": "...", "ClientSecret": "..." } }
-```
+and press F5, then open `/Admin` to create the administrator (setup code in `Apps/StorePortal/App_Data/admin-setup-code.txt`)
+and add the D365 environments. `App_Data` is ignored by git and never published.
 
 The app targets .NET 10 (LTS) for production. Visual Studio 2022 ships only the .NET 9 SDK, so with that
 SDK the project builds for .NET 9 automatically (fine for development; .NET 9 is out of support, so do not

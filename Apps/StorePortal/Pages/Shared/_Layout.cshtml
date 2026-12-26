@@ -1,8 +1,14 @@
+@using StorePortal.Admin
 @inject Microsoft.Extensions.Options.IOptions<PortalOptions> PortalSettings
+@inject PortalSettingsStore Store
 @{
     var title = PortalSettings.Value.Title;
-    var signedIn = User.Identity?.IsAuthenticated == true;
     var current = ViewContext.RouteData.Values["page"] as string ?? "";
+    var inAdmin = current.StartsWith("/Admin", StringComparison.OrdinalIgnoreCase);
+    var admin = inAdmin ? await AdminAuth.CurrentAdminAsync(Context) : null;
+    var signedIn = !inAdmin && User.Identity?.IsAuthenticated == true;
+    var envName = Store.CurrentName;
+    var company = Store.Current.Company;
     string Active(string prefix) => current.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? "active" : "";
 }
 <!DOCTYPE html>
@@ -14,9 +20,31 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
 <body>
+    @if (envName is null)
+    {
+        <div class="env-banner none">Not connected to D365. An administrator must set up the connection on the <a asp-page="/Admin/Index">admin page</a>.</div>
+    }
+    else if (!Store.CurrentIsProduction)
+    {
+        <div class="env-banner test">TEST ENVIRONMENT: @envName (company @company). Transfers here are not real.</div>
+    }
     <header class="topbar">
-        <a class="brand" asp-page="/Index">@title</a>
-        @if (signedIn && !User.MustChangePassword())
+        <a class="brand" asp-page="@(inAdmin ? "/Admin/Index" : "/Index")">@title@(inAdmin ? " - Administration" : "")</a>
+        @if (inAdmin && admin is not null)
+        {
+            <nav class="nav">
+                <a class="@Active("/Admin/Index")" asp-page="/Admin/Index">Environments</a>
+                <a class="@Active("/Admin/Password")" asp-page="/Admin/Password">Admin password</a>
+            </nav>
+            <div class="user">
+                <span>@admin</span>
+                @if (envName is not null && Store.CurrentIsProduction) { <span class="status shipped">@envName</span> }
+                <form method="post" asp-page="/Admin/Logout" class="inline">
+                    <button type="submit" class="link">Sign out</button>
+                </form>
+            </div>
+        }
+        else if (signedIn && !User.MustChangePassword())
         {
             <nav class="nav">
                 <a class="@(current == "/Index" ? "active" : "")" asp-page="/Index">My warehouses</a>
@@ -40,6 +68,12 @@
     <main class="page">
         @RenderBody()
     </main>
+    <footer class="footer">
+        @if (!inAdmin)
+        {
+            <a asp-page="/Admin/Index">Administration</a>
+        }
+    </footer>
     <script src="~/js/site.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
