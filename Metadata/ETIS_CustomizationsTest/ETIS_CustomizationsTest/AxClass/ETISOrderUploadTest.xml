@@ -664,6 +664,165 @@ public class ETISOrderUploadTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>testSalesCustomers</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Customers by phone number: found, created once per file, and refused when it is not clear. Good files are rolled back.
+    /// </summary>
+    [SysTestMethod]
+    public void testSalesCustomers()
+    {
+        container   headings = [ETISOrderUploadColumns::OrderReference, ETISOrderUploadColumns::CustomerPhone, ETISOrderUploadColumns::CustomerName,
+            ETISOrderUploadColumns::CustomerAccount, ETISOrderUploadColumns::Warehouse, ETISOrderUploadColumns::ItemNumber,
+            ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::UnitPrice];
+        str                 newPhone = '01099900017';
+        str                 oldPhone;
+        str                 sharedPhone;
+        CustAccount         oldAccount;
+        CustAccount         sharedAccount;
+        CustTable           custTable;
+        List                salesIds;
+        ListEnumerator      idEnum;
+        SalesTable          salesTable;
+        CustAccount         newAccount;
+        System.IO.Stream    goodFile;
+
+        changecompany('erc')
+        {
+            this.findData();
+            this.assertEquals(0, ETISCustomerService::findCustomersByPhone(newPhone).elements(), 'test phone must be unknown');
+
+            while select custTable
+                order by AccountNum
+                where custTable.CustGroup == 'CUST-B2C'
+            {
+                str phone    = custTable.phone();
+                int matches  = phone ? ETISCustomerService::findCustomersByPhone(phone).elements() : 0;
+
+                if (matches == 1)
+                {
+                    oldPhone   = phone;
+                    oldAccount = custTable.AccountNum;
+                    break;
+                }
+            }
+            [sharedPhone, sharedAccount] = ETISOrderUploadTest::sharedPhone();
+            this.assertTrue(oldPhone && sharedPhone, 'no customers to test with');
+
+            goodFile = this.fill('Sales', headings, [
+                ['', newPhone,          'ETIS Upload Test', '',            StoreWh, plainItem, 1, 114],
+                ['', '+20 109 990 0017', '',                '',            StoreWh, plainItem, 1, 114],
+                ['', oldPhone,          'Somebody else',    '',            StoreWh, plainItem, 1, 114],
+                ['', sharedPhone,       '',                 sharedAccount, StoreWh, plainItem, 1, 114],
+                ['X', newPhone,         'etis upload test', '',            StoreWh, plainItem, 1, 114]], 'SalesCustomers.xlsx');
+
+            ttsbegin;
+            salesIds = new ETISSalesOrderUpload().upload(goodFile);
+            this.assertEquals(4, salesIds.elements(), 'rows of a new customer make one order');
+
+            idEnum = salesIds.getEnumerator();
+            idEnum.moveNext();
+            salesTable = SalesTable::find(idEnum.current());
+            newAccount = salesTable.CustAccount;
+            custTable  = CustTable::find(newAccount);
+            info(strFmt('new customer %1 %2 %3 %4 tax %5, delivery address %6, name %7', newAccount, custTable.name(), custTable.phone(), custTable.CustGroup,
+                salesTable.TaxGroup, salesTable.DeliveryPostalAddress, salesTable.DeliveryName));
+            this.assertEquals('ETIS Upload Test', custTable.name());
+            this.assertEquals(newPhone, custTable.phone());
+            this.assertEquals('CUST-B2C', custTable.CustGroup);
+            this.assertEquals(1, ETISCustomerService::findCustomersByPhone(newPhone).elements(), 'created once');
+
+            idEnum.moveNext();
+            this.assertEquals(oldAccount, SalesTable::find(idEnum.current()).CustAccount, 'customer found by phone');
+            idEnum.moveNext();
+            this.assertEquals(sharedAccount, SalesTable::find(idEnum.current()).CustAccount, 'customer account wins');
+            idEnum.moveNext();
+            this.assertEquals(newAccount, SalesTable::find(idEnum.current()).CustAccount, 'second order of the new customer');
+            this.checkPosting(idEnum.current());
+            ttsabort;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSalesCustomersRefused</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSalesCustomersRefused()
+    {
+        container   headings = [ETISOrderUploadColumns::CustomerPhone, ETISOrderUploadColumns::CustomerName, ETISOrderUploadColumns::CustomerAccount,
+            ETISOrderUploadColumns::Warehouse, ETISOrderUploadColumns::ItemNumber, ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::UnitPrice];
+        str         newPhone = '01099900017';
+        str         sharedPhone;
+        CustAccount sharedAccount;
+        CustTable   custTable;
+
+        changecompany('erc')
+        {
+            this.findData();
+            [sharedPhone, sharedAccount] = ETISOrderUploadTest::sharedPhone();
+            select firstonly custTable where custTable.CustGroup == 'CUST-B2B';
+
+            this.assertSalesRefused(this.fill('Sales', headings, [
+                [newPhone,      'ETIS Upload Test', '',                   StoreWh, plainItem, 1, 114],
+                [newPhone,      'Other name',       '',                   StoreWh, plainItem, 1, 114],
+                ['01099900018', '',                 '',                   StoreWh, plainItem, 1, 114],
+                ['0109990001',  'Short phone',      '',                   StoreWh, plainItem, 1, 114],
+                [sharedPhone,   '',                 '',                   StoreWh, plainItem, 1, 114],
+                [sharedPhone,   '',                 custTable.AccountNum, StoreWh, plainItem, 1, 114],
+                ['',            'No phone',         '',                   StoreWh, plainItem, 1, 114]], 'SalesCustomersBad.xlsx'), 'bad customers');
+
+            // The customer is created before the missing price is found: it must be rolled back too.
+            this.assertSalesRefused(this.fill('Sales', headings, [
+                [newPhone, 'ETIS Upload Test', '', StoreWh, plainItem, 1, '']], 'SalesCustomersNoPrice.xlsx'), 'new customer without price');
+            this.assertEquals(0, ETISCustomerService::findCustomersByPhone(newPhone).elements(), 'no customer left behind');
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sharedPhone</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A phone number that several customers have, and the account of one of them.
+    /// </summary>
+    private static container sharedPhone()
+    {
+        LogisticsElectronicAddress electronicAddress;
+        DirPartyLocation           partyLocation;
+        CustTable                  custTable;
+        Set                        accounts;
+        SetEnumerator              accountEnum;
+
+        while select count(RecId) from electronicAddress
+            group by Locator
+            where electronicAddress.Type == LogisticsElectronicAddressMethodType::Phone
+            exists join partyLocation
+                where partyLocation.Location == electronicAddress.Location
+            exists join custTable
+                where custTable.Party == partyLocation.Party
+        {
+            if (electronicAddress.RecId > 1)
+            {
+                accounts = ETISCustomerService::findCustomersByPhone(electronicAddress.Locator);
+
+                if (accounts.elements() > 1)
+                {
+                    accountEnum = accounts.getEnumerator();
+                    accountEnum.moveNext();
+                    return [electronicAddress.Locator, accountEnum.current()];
+                }
+            }
+        }
+
+        return ['', ''];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>checkFoundPrice</Name>
 				<Source><![CDATA[
     /// <summary>
@@ -807,7 +966,7 @@ public class ETISOrderUploadTest extends SysTestCase
                 this.assertTrue(strLen(text) > 30, strFmt('%1: note %2 is filled in', _templateType, row));
             }
 
-            for (row = 8; row <= 17; row++)
+            for (row = 8; row <= 19; row++)
             {
                 noteCell = cells.get_Item(row, 4);
                 text = noteCell.get_Text();
@@ -815,7 +974,7 @@ public class ETISOrderUploadTest extends SysTestCase
             }
         }
 
-        this.assertEquals(_templateType == 'Transfer' ? 7 : 8, descriptions, 'every column is explained');
+        this.assertEquals(_templateType == 'Transfer' ? 7 : (_templateType == 'Sales' ? 10 : 8), descriptions, 'every column is explained');
     }
 
 ]]></Source>

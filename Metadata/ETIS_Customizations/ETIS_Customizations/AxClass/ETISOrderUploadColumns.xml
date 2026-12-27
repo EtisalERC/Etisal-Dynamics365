@@ -18,6 +18,8 @@ public static class ETISOrderUploadColumns
     public const str OrderReference  = 'Order reference';
     public const str VendorAccount   = 'Vendor account';
     public const str CustomerAccount = 'Customer account';
+    public const str CustomerPhone   = 'Phone number';
+    public const str CustomerName    = 'Customer name';
     public const str Warehouse       = 'Warehouse';
     public const str FromWarehouse   = 'From warehouse';
     public const str ToWarehouse     = 'To warehouse';
@@ -88,7 +90,9 @@ public static class ETISOrderUploadColumns
     {
         return [
             [ETISOrderUploadColumns::OrderReference,    false, 'S', "@ETISOrderUpload:ColOrderReferenceSales", 'S1'],
-            [ETISOrderUploadColumns::CustomerAccount,   true,  'S', "@ETISOrderUpload:ColCustomerAccount",     'B2B-00001'],
+            [ETISOrderUploadColumns::CustomerPhone,     false, 'S', "@ETISOrderUpload:ColCustomerPhone",       '01012345678'],
+            [ETISOrderUploadColumns::CustomerName,      false, 'S', "@ETISOrderUpload:ColCustomerName",        'Ahmed Ali'],
+            [ETISOrderUploadColumns::CustomerAccount,   false, 'S', "@ETISOrderUpload:ColCustomerAccount",     ''],
             [ETISOrderUploadColumns::Warehouse,         true,  'S', "@ETISOrderUpload:ColWarehouseSales",      'E-Commerce'],
             [ETISOrderUploadColumns::ItemNumber,        true,  'S', "@ETISOrderUpload:ColItemNumber",          'TCLSPT766UG'],
             [ETISOrderUploadColumns::Quantity,          true,  'N', "@ETISOrderUpload:ColQuantitySales",       '2'],

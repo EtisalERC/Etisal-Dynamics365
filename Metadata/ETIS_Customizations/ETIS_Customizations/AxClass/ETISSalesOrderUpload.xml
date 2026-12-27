@@ -15,7 +15,14 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
     // Every uploaded line is sold in this unit; the template has no unit column.
     private const str DefaultUnit = 'Pcs';
 
-    Set warehousesWithoutMapping = new Set(Types::String);
+    // Start of the key of a customer that is not in D365 yet; the phone number follows. No account starts with it.
+    private const str NewCustomerPrefix = '+';
+
+    Set  warehousesWithoutMapping = new Set(Types::String);
+    Map  accountsByPhone          = new Map(Types::String, Types::Class);     // phone -> Set of accounts
+    Map  newCustomers             = new Map(Types::String, Types::Container); // key -> [row, name]
+    Map  createdCustomers         = new Map(Types::String, Types::String);    // key -> account
+    Set  nameWarnings             = new Set(Types::String);
 }
 ]]></Declaration>
 		<Methods>
@@ -46,7 +53,21 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
 				<Source><![CDATA[
     protected str createdMessage(int _orders, int _lines, str _orderIds)
     {
-        return strFmt("@ETISOrderUpload:CreatedSales", _orders, _lines, _orderIds);
+        str           ret = strFmt("@ETISOrderUpload:CreatedSales", _orders, _lines, _orderIds);
+        str           accounts;
+        MapEnumerator customerEnum = createdCustomers.getEnumerator();
+
+        while (customerEnum.moveNext())
+        {
+            accounts += (accounts ? ', ' : '') + customerEnum.currentValue();
+        }
+
+        if (accounts)
+        {
+            ret += '. ' + strFmt("@ETISOrderUpload:CreatedCustomers", createdCustomers.elements(), accounts);
+        }
+
+        return ret;
     }
 
 ]]></Source>
@@ -61,32 +82,12 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
         WMSLocationId   location     = this.defaultLocation(_row, warehouse, itemId, true);
         SalesQty        qty          = this.readQuantity(_row, itemId);
         TransDate       deliveryDate = this.readDate(_row, ETISOrderUploadColumns::DeliveryDate);
-        str             custAccount  = this.readRequired(_row, ETISOrderUploadColumns::CustomerAccount);
+        str             custAccount  = this.readCustomer(_row);
         str             priceText    = sheet.getStr(_row, ETISOrderUploadColumns::UnitPrice);
         SalesPrice      price;
         boolean         valid;
-        CustTable       custTable;
         str             orderKey;
         container       firstLine;
-
-        if (custAccount)
-        {
-            custTable = CustTable::find(custAccount);
-
-            if (!custTable.RecId)
-            {
-                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorCustomer", custAccount, curExt()));
-            }
-            else
-            {
-                custAccount = custTable.AccountNum;
-
-                if (custTable.Blocked == CustVendorBlocked::All || custTable.Blocked == CustVendorBlocked::Invoice)
-                {
-                    this.rowError(_row, strFmt("@ETISOrderUpload:ErrorCustomerBlocked", custAccount));
-                }
-            }
-        }
 
         if (itemId && InventItemSalesSetup::findDefault(itemId).Stopped)
         {
@@ -110,6 +111,240 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
 
         return [orderKey, [_row, custAccount, warehouse.InventLocationId, location, itemId, qty,
             priceText != '', price, deliveryDate, sheet.getStr(_row, ETISOrderUploadColumns::CustomerReference)]];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readCustomer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The customer of a row: the customer account when it is filled in, else the customer with the phone number.
+    /// </summary>
+    /// <returns>The account; for a customer that is still to be created, a key that <c>accountOf</c> turns into the account.</returns>
+    private str readCustomer(int _row)
+    {
+        str       custAccount = sheet.getStr(_row, ETISOrderUploadColumns::CustomerAccount);
+        str       phone       = sheet.getStr(_row, ETISOrderUploadColumns::CustomerPhone);
+        str       name        = sheet.getStr(_row, ETISOrderUploadColumns::CustomerName);
+        Set       accounts    = this.customersWithPhone(phone);
+        CustTable custTable;
+
+        if (custAccount)
+        {
+            custTable = CustTable::find(custAccount);
+
+            if (!custTable.RecId)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorCustomer", custAccount, curExt()));
+                return custAccount;
+            }
+
+            if (accounts.elements() && !accounts.in(custTable.AccountNum))
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorPhoneOtherCustomer", phone, ETISSalesOrderUpload::accountList(accounts), custTable.AccountNum));
+            }
+        }
+        else if (!phone)
+        {
+            this.rowError(_row, "@ETISOrderUpload:ErrorCustomerRequired");
+            return '';
+        }
+        else if (!accounts.elements())
+        {
+            return this.readNewCustomer(_row, phone, name);
+        }
+        else
+        {
+            custTable = ETISSalesOrderUpload::chooseCustomer(accounts, name);
+
+            if (!custTable.RecId)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorPhoneSeveral", phone, ETISSalesOrderUpload::accountList(accounts)));
+                return '';
+            }
+        }
+
+        if (custTable.Blocked == CustVendorBlocked::All || custTable.Blocked == CustVendorBlocked::Invoice)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorCustomerBlocked", custTable.AccountNum));
+        }
+
+        // A mistyped phone number can belong to somebody else, so the user is told when the names differ.
+        if (name && !ETISSalesOrderUpload::sameName(name, custTable.name())
+            && nameWarnings.add(custTable.AccountNum + '|' + strUpr(name)))
+        {
+            warning(strFmt("@ETISOrderUpload:WarnOtherName", _row, custTable.AccountNum, custTable.name(), name));
+        }
+
+        return custTable.AccountNum;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readNewCustomer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks a customer that is not in D365 yet. It is created later, together with the orders.
+    /// </summary>
+    private str readNewCustomer(int _row, str _phone, str _name)
+    {
+        str core = ETISCustomerService::phoneCore(_phone);
+        str ret  = NewCustomerPrefix + core;
+        int firstRow;
+        str firstName;
+
+        if (!ETISSalesOrderUpload::isCompletePhone(core))
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorPhone", _phone));
+        }
+        else if (newCustomers.exists(ret))
+        {
+            [firstRow, firstName] = newCustomers.lookup(ret);
+
+            if (_name && !ETISSalesOrderUpload::sameName(_name, firstName))
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorPhoneOtherName", _phone, firstName, firstRow));
+            }
+        }
+        else if (!_name)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorNameRequired", _phone));
+        }
+        else
+        {
+            newCustomers.insert(ret, [_row, _name]);
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>customersWithPhone</Name>
+				<Source><![CDATA[
+    private Set customersWithPhone(str _phone)
+    {
+        str core = ETISCustomerService::phoneCore(_phone);
+
+        if (!accountsByPhone.exists(core))
+        {
+            accountsByPhone.insert(core, ETISCustomerService::findCustomersByPhone(_phone));
+        }
+
+        return accountsByPhone.lookup(core);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>chooseCustomer</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The only customer with a phone number or, when several have it, the only one with the given name.
+    /// </summary>
+    /// <returns>The customer, or an empty buffer when it is not clear which one is meant.</returns>
+    private static CustTable chooseCustomer(Set _accounts, str _name)
+    {
+        SetEnumerator accountEnum = _accounts.getEnumerator();
+        CustTable     custTable;
+        CustTable     ret;
+        int           matches;
+
+        while (accountEnum.moveNext())
+        {
+            custTable = CustTable::find(accountEnum.current());
+
+            if (_accounts.elements() == 1 || ETISSalesOrderUpload::sameName(_name, custTable.name()))
+            {
+                matches++;
+                ret = custTable.data();
+            }
+        }
+
+        if (matches != 1)
+        {
+            ret.clear();
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sameName</Name>
+				<Source><![CDATA[
+    private static boolean sameName(str _name1, str _name2)
+    {
+        return strUpr(strLRTrim(_name1)) == strUpr(strLRTrim(_name2));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>accountList</Name>
+				<Source><![CDATA[
+    private static str accountList(Set _accounts)
+    {
+        SetEnumerator accountEnum = _accounts.getEnumerator();
+        str           ret;
+
+        while (accountEnum.moveNext())
+        {
+            ret += (ret ? ', ' : '') + accountEnum.current();
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isCompletePhone</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks the number of digits before a customer is created: an Egyptian mobile number (010, 011, 012, 015) or a
+    /// landline with its area code. A mistyped number would otherwise create a wrong customer.
+    /// </summary>
+    /// <param name = "_core">The number as returned by <c>ETISCustomerService::phoneCore</c>.</param>
+    private static boolean isCompletePhone(str _core)
+    {
+        return System.Text.RegularExpressions.Regex::IsMatch(_core, '^(1[0125][0-9]{8}|1[35][0-9]{7}|[2-9][0-9]{7,8})$');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>accountOf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The account of a customer returned by <c>readCustomer</c>. Creates the customer the first time, with the same
+    /// defaults as the customer API. Runs in the transaction of the orders.
+    /// </summary>
+    private CustAccount accountOf(str _customer)
+    {
+        ETISCustomerFindOrCreateRequest request;
+        str                             core;
+
+        if (!strStartsWith(_customer, NewCustomerPrefix))
+        {
+            return _customer;
+        }
+
+        if (!createdCustomers.exists(_customer))
+        {
+            core    = subStr(_customer, strLen(NewCustomerPrefix) + 1, strLen(_customer));
+            request = new ETISCustomerFindOrCreateRequest();
+            request.parmPhone(core);
+            request.parmName(conPeek(newCustomers.lookup(_customer), 2));
+
+            createdCustomers.insert(_customer, new ETISCustomerService().createCustomer(request, core));
+        }
+
+        return createdCustomers.lookup(_customer);
     }
 
 ]]></Source>
@@ -186,7 +421,7 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
 
         salesTable.SalesId = NumberSeq::newGetNum(SalesParameters::numRefSalesId()).num();
         salesTable.initValue(SalesType::Sales);
-        salesTable.CustAccount = custAccount;
+        salesTable.CustAccount = this.accountOf(custAccount);
         salesTable.initFromCustTable();
 
         // Prices in the file, and those of the sales price upload, include VAT.

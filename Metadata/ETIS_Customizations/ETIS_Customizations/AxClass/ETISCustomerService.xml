@@ -243,9 +243,12 @@ public class ETISCustomerService
 				<Name>createCustomer</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Creates the customer through the standard Customers V3 data entity.
+    /// Creates the customer through the standard Customers V3 data entity. Also used by the sales order Excel upload.
     /// </summary>
-    private CustAccount createCustomer(ETISCustomerFindOrCreateRequest _request, str _phoneCore)
+    /// <param name = "_request">The customer.</param>
+    /// <param name = "_phoneCore">The phone number as returned by phoneCore.</param>
+    /// <returns>The account of the new customer; an error is thrown when it cannot be created.</returns>
+    public CustAccount createCustomer(ETISCustomerFindOrCreateRequest _request, str _phoneCore)
     {
         CustCustomerV3Entity entity;
 
