@@ -227,6 +227,42 @@
 			<PositionType>AfterItem</PositionType>
 			<PreviousSibling>Baseinfo</PreviousSibling>
 		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISExcelUploadExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormButtonGroupControl">
+				<Name>ETISExcelUploadGroup</Name>
+				<Type>ButtonGroup</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISSalesOrderUploadButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<MenuItemName>ETISSalesOrderUpload</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>No</NeedsRecord>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISSalesOrderTemplateButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<MenuItemName>ETISSalesOrderTemplate</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>No</NeedsRecord>
+					</AxFormControl>
+				</Controls>
+				<Caption>@ETISOrderUpload:Group</Caption>
+			</FormControl>
+			<Parent>SalesOrder</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>SalesOrderNew</PreviousSibling>
+		</AxFormExtensionControl>
 	</Controls>
 	<DataSourceModifications />
 	<DataSourceReferences />

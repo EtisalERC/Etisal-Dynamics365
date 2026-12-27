@@ -4,7 +4,7 @@
 	<SourceCode>
 		<Declaration><![CDATA[
 /// <summary>
-/// Tests the purchase order and transfer order Excel uploads in company erc, with files built from the real templates.
+/// Tests the purchase order, transfer order and sales order Excel uploads in company erc, with files built from the real templates.
 /// Commits orders, a test location and a test store mapping, and deletes them at the end.
 /// The templates and test files are saved in C:\Temp\ETISOrderUploadTest.
 /// </summary>
@@ -498,6 +498,274 @@ public class ETISOrderUploadTest extends SysTestCase
             // The templates as a user gets them, without the test mapping
             this.checkTemplate('Purch');
             this.checkTemplate('Transfer');
+            this.checkTemplate('Sales');
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>countSalesOrders</Name>
+				<Source><![CDATA[
+    private static RecId countSalesOrders()
+    {
+        SalesTable salesTable;
+
+        select count(RecId) from salesTable;
+
+        return salesTable.RecId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertSalesRefused</Name>
+				<Source><![CDATA[
+    private void assertSalesRefused(System.IO.Stream _stream, str _what)
+    {
+        RecId before = ETISOrderUploadTest::countSalesOrders();
+
+        this.assertRefused(new ETISSalesOrderUpload(), _stream, _what);
+        this.assertEquals(before, ETISOrderUploadTest::countSalesOrders(), _what + ': no sales order');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>deleteSalesOrders</Name>
+				<Source><![CDATA[
+    private void deleteSalesOrders(List _salesIds)
+    {
+        ListEnumerator idEnum;
+        SalesTable     salesTable;
+
+        if (!_salesIds)
+        {
+            return;
+        }
+
+        ttsbegin;
+        idEnum = _salesIds.getEnumerator();
+        while (idEnum.moveNext())
+        {
+            salesTable = SalesTable::find(idEnum.current(), true);
+            salesTable.delete();
+        }
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkSales</Name>
+				<Source><![CDATA[
+    private void checkSales(List _ids, CustAccount _customer1, CustAccount _customer2, TransDate _date)
+    {
+        ListEnumerator   idEnum = _ids.getEnumerator();
+        SalesTable       salesTable;
+        SalesLine        salesLine;
+        InventDim        inventDim;
+        DimensionDefault storeDimension = ETISStoreMapping::find(StoreWh).DefaultDimension;
+        int              lines;
+
+        this.assertEquals(2, _ids.elements(), 'two sales orders');
+
+        idEnum.moveNext();
+        salesTable = SalesTable::find(idEnum.current());
+        this.assertEquals(_customer1, salesTable.CustAccount);
+        this.assertEquals(enum2Str(SalesStatus::Backorder), enum2Str(salesTable.SalesStatus), 'open order');
+        this.assertEquals(enum2Str(DocumentStatus::None), enum2Str(salesTable.DocumentStatus), 'nothing posted');
+        this.assertEquals(StoreWh, salesTable.InventLocationId, 'header warehouse');
+        this.assertEquals('UPL-S1', salesTable.CustomerRef);
+        this.assertEquals(_date, salesTable.ShippingDateRequested, 'ship date');
+        this.assertEquals(enum2Str(NoYes::Yes), enum2Str(salesTable.InclTax), 'prices include VAT');
+        this.assertEquals('', salesTable.ETISMagentoOrderNumber, 'not a Magento order');
+        this.assertEquals(salesTable.DefaultDimension,
+            LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(storeDimension, salesTable.DefaultDimension), 'dimensions of the store');
+
+        while select salesLine
+            order by LineNum
+            where salesLine.SalesId == salesTable.SalesId
+        {
+            lines++;
+            inventDim = salesLine.inventDim();
+            info(strFmt('SO %1: %2 %3 %4 price %5 = %6, %7/%8', salesTable.SalesId, salesLine.ItemId, salesLine.SalesQty, salesLine.SalesUnit,
+                salesLine.SalesPrice, salesLine.LineAmount, inventDim.InventLocationId, inventDim.wMSLocationId));
+
+            this.assertEquals('Pcs', salesLine.SalesUnit, 'default unit');
+
+            if (lines == 1)
+            {
+                this.assertEquals(plainItem, salesLine.ItemId);
+                this.assertRealEquals(2, salesLine.SalesQty);
+                this.assertRealEquals(114, salesLine.SalesPrice);
+                this.assertRealEquals(228, salesLine.LineAmount);
+                this.assertEquals(StoreWh, inventDim.wMSLocationId, 'location from the store mapping');
+                this.assertEquals(_date, salesLine.ShippingDateRequested);
+            }
+            else
+            {
+                this.assertEquals(serialItem, salesLine.ItemId);
+                this.assertEquals(OtherWh, inventDim.InventLocationId, 'line warehouse');
+                this.assertEquals(TestLocation, inventDim.wMSLocationId, 'location from the store mapping, not the warehouse default');
+            }
+        }
+        this.assertEquals(2, lines);
+
+        idEnum.moveNext();
+        salesTable = SalesTable::find(idEnum.current());
+        this.assertEquals(_customer2, salesTable.CustAccount);
+        this.assertEquals(StoreWh, salesTable.InventLocationId, 'store code accepted as warehouse');
+        this.checkPosting(salesTable.SalesId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkPosting</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts the packing slip and the invoice of an uploaded order and rolls back: the order can be invoiced, and it stays
+    /// out of the Magento notification and the COD settlement report.
+    /// </summary>
+    private void checkPosting(SalesId _salesId)
+    {
+        SalesFormLetter          salesFormLetter;
+        CustPackingSlipJour      packingSlip;
+        CustInvoiceJour          invoice;
+        ETISMagentoOutboundQueue queue;
+        ETISCodSettlementTmp     codTmp;
+        TransDate                today = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+
+        ttsbegin;
+
+        salesFormLetter = SalesFormLetter::construct(DocumentStatus::PackingSlip);
+        salesFormLetter.update(SalesTable::find(_salesId), today, SalesUpdate::All, AccountOrder::None, NoYes::No, NoYes::No);
+        select firstonly packingSlip where packingSlip.SalesId == _salesId;
+        this.assertTrue(packingSlip.RecId != 0, 'packing slip posted');
+
+        select firstonly queue where queue.SalesId == _salesId;
+        this.assertTrue(queue.RecId == 0, 'no picked notification to Magento');
+
+        salesFormLetter = SalesFormLetter::construct(DocumentStatus::Invoice);
+        salesFormLetter.update(SalesTable::find(_salesId), today, SalesUpdate::PackingSlip, AccountOrder::None, NoYes::No, NoYes::No);
+        select firstonly invoice where invoice.SalesId == _salesId;
+        this.assertTrue(invoice.RecId != 0, 'invoice posted');
+        info(strFmt('invoice %1, VAT %2', invoice.InvoiceAmount, invoice.SumTax));
+        this.assertRealEquals(114, invoice.InvoiceAmount);
+
+        codTmp = ETISCodSettlementCalc::construct(dateNull(), dateNull()).run();
+        select firstonly codTmp where codTmp.SalesId == _salesId;
+        this.assertTrue(codTmp.RecId == 0, 'not in the COD settlement report');
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkFoundPrice</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A row without a price gets the sales price of D365. Rolled back.
+    /// </summary>
+    private void checkFoundPrice(System.IO.Stream _stream)
+    {
+        InventTableModule module;
+        ListEnumerator    idEnum;
+        SalesLine         salesLine;
+
+        ttsbegin;
+
+        select firstonly forupdate module
+            where module.ItemId     == plainItem
+               && module.ModuleType == ModuleInventPurchSales::Sales;
+        module.Price     = 777;
+        module.PriceUnit = 1;
+        module.doUpdate();
+
+        idEnum = new ETISSalesOrderUpload().upload(_stream).getEnumerator();
+        idEnum.moveNext();
+        select firstonly salesLine where salesLine.SalesId == idEnum.current();
+        this.assertRealEquals(777, salesLine.SalesPrice);
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSalesUpload</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSalesUpload()
+    {
+        container   headings = [ETISOrderUploadColumns::OrderReference, ETISOrderUploadColumns::CustomerAccount, ETISOrderUploadColumns::Warehouse,
+            ETISOrderUploadColumns::ItemNumber, ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::UnitPrice,
+            ETISOrderUploadColumns::DeliveryDate, ETISOrderUploadColumns::CustomerReference];
+        List        salesIds;
+        TransDate   future = DateTimeUtil::date(DateTimeUtil::utcNow()) + 20;
+        CustTable   custTable;
+        CustAccount customer1;
+        CustAccount customer2;
+
+        changecompany('erc')
+        {
+            this.findData();
+
+            while select firstonly10 AccountNum from custTable
+                order by AccountNum
+                where custTable.CustGroup == 'CUST-B2B'
+                   && custTable.Blocked   == CustVendorBlocked::No
+            {
+                if (!customer1)
+                {
+                    customer1 = custTable.AccountNum;
+                }
+                else if (!customer2)
+                {
+                    customer2 = custTable.AccountNum;
+                }
+            }
+
+            try
+            {
+                this.setupMapping();
+
+                salesIds = new ETISSalesOrderUpload().upload(this.fill('Sales', headings, [
+                    ['A', customer1, StoreWh,   plainItem,  2, 114, future, 'UPL-S1'],
+                    ['',  customer2, StoreCode, plainItem,  1, 114, '',     ''],
+                    ['A', customer1, OtherWh,   serialItem, 1, 100, '',     '']], 'SalesGood.xlsx'));
+                this.checkSales(salesIds, customer1, customer2, future);
+
+                this.checkFoundPrice(this.fill('Sales', headings, [
+                    ['', customer1, StoreWh, plainItem, 1, '', '', '']], 'SalesNoPrice.xlsx'));
+
+                // No price in the file and none in D365
+                this.assertSalesRefused(this.fill('Sales', headings, [
+                    ['', customer1, StoreWh, plainItem,  1, 50, '', ''],
+                    ['', customer1, StoreWh, plainItem,  1, '', '', ''],
+                    ['', customer2, StoreWh, serialItem, 1, '', '', '']], 'SalesPriceMissing.xlsx'), 'missing price');
+
+                this.assertSalesRefused(this.fill('Sales', headings, [
+                    ['A', customer1, StoreWh, plainItem,  1,   5,     '', ''],
+                    ['A', customer2, StoreWh, plainItem,  1,   5,     '', ''],
+                    ['B', 'NOCUST',  'NOWH',  'NOITEM',   0,   'abc', '31/31/2026', ''],
+                    ['C', customer1, StoreWh, serialItem, 1.5, 5,     '', ''],
+                    ['D', '',        '',      '',         '',  '',    '', 'x']], 'SalesBad.xlsx'), 'bad sales file');
+
+                this.assertSalesRefused(ETISOrderUploadTemplate::build('Purch'), 'wrong template');
+            }
+            catch
+            {
+                // Outside the aborted transaction, so that the clean-up is kept
+                this.deleteSalesOrders(salesIds);
+                this.cleanUp(null, null);
+                throw Exception::Error;
+            }
+
+            this.deleteSalesOrders(salesIds);
+            this.cleanUp(null, null);
         }
     }
 
@@ -547,7 +815,7 @@ public class ETISOrderUploadTest extends SysTestCase
             }
         }
 
-        this.assertEquals(_templateType == 'Purch' ? 8 : 7, descriptions, 'every column is explained');
+        this.assertEquals(_templateType == 'Transfer' ? 7 : 8, descriptions, 'every column is explained');
     }
 
 ]]></Source>
@@ -589,6 +857,8 @@ public class ETISOrderUploadTest extends SysTestCase
         {
             this.checkButtons(formStr(PurchTable), menuItemActionStr(ETISPurchOrderUpload), menuItemActionStr(ETISPurchOrderTemplate));
             this.checkButtons(formStr(InventTransferOrders), menuItemActionStr(ETISTransferOrderUpload), menuItemActionStr(ETISTransferOrderTemplate));
+            this.checkButtons(formStr(SalesTable), menuItemActionStr(ETISSalesOrderUpload), menuItemActionStr(ETISSalesOrderTemplate));
+            this.checkButtons(formStr(SalesTableListPage), menuItemActionStr(ETISSalesOrderUpload), menuItemActionStr(ETISSalesOrderTemplate));
         }
     }
 

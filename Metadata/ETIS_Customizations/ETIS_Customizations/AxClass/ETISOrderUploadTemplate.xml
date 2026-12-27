@@ -7,13 +7,14 @@
 /// Builds the Excel templates of the order uploads ("Download Excel template").
 /// </summary>
 /// <remarks>
-/// The menu item parameter chooses the template: Purch or Transfer.
+/// The menu item parameter chooses the template: Purch, Transfer or Sales.
 /// Sheets: Orders (to fill in), Instructions, and Warehouses with the store code and default location of the store mapping.
 /// </remarks>
 public final class ETISOrderUploadTemplate
 {
     public const str TypePurchase = 'Purch';
     public const str TypeTransfer = 'Transfer';
+    public const str TypeSales    = 'Sales';
     private const int FormattedRows = 2000;
 }
 ]]></Declaration>
@@ -23,7 +24,7 @@ public final class ETISOrderUploadTemplate
 				<Source><![CDATA[
     public static void main(Args _args)
     {
-        str templateType = _args.parm() == ETISOrderUploadTemplate::TypeTransfer ? ETISOrderUploadTemplate::TypeTransfer : ETISOrderUploadTemplate::TypePurchase;
+        str templateType = _args.parm();
 
         File::SendFileToUser(ETISOrderUploadTemplate::build(templateType), ETISOrderUploadTemplate::fileName(templateType));
     }
@@ -35,7 +36,58 @@ public final class ETISOrderUploadTemplate
 				<Source><![CDATA[
     public static str fileName(str _templateType)
     {
-        return _templateType == ETISOrderUploadTemplate::TypeTransfer ? 'TransferOrderTemplate.xlsx' : 'PurchaseOrderTemplate.xlsx';
+        switch (_templateType)
+        {
+            case ETISOrderUploadTemplate::TypeTransfer:
+                return 'TransferOrderTemplate.xlsx';
+
+            case ETISOrderUploadTemplate::TypeSales:
+                return 'SalesOrderTemplate.xlsx';
+        }
+
+        return 'PurchaseOrderTemplate.xlsx';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>columnsOf</Name>
+				<Source><![CDATA[
+    private static container columnsOf(str _templateType)
+    {
+        switch (_templateType)
+        {
+            case ETISOrderUploadTemplate::TypeTransfer:
+                return ETISOrderUploadColumns::transferColumns();
+
+            case ETISOrderUploadTemplate::TypeSales:
+                return ETISOrderUploadColumns::salesColumns();
+        }
+
+        return ETISOrderUploadColumns::purchaseColumns();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>notesOf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The notes of the Instructions sheet that differ per template.
+    /// </summary>
+    /// <returns>A container: how rows are grouped, and the status of the created orders.</returns>
+    private static container notesOf(str _templateType)
+    {
+        switch (_templateType)
+        {
+            case ETISOrderUploadTemplate::TypeTransfer:
+                return ["@ETISOrderUpload:HelpGroupTransfer", "@ETISOrderUpload:HelpStatusTransfer"];
+
+            case ETISOrderUploadTemplate::TypeSales:
+                return ["@ETISOrderUpload:HelpGroupSales", "@ETISOrderUpload:HelpStatusSales"];
+        }
+
+        return ["@ETISOrderUpload:HelpGroupPurchase", "@ETISOrderUpload:HelpStatusPurchase"];
     }
 
 ]]></Source>
@@ -49,9 +101,7 @@ public final class ETISOrderUploadTemplate
     public static System.IO.MemoryStream build(str _templateType)
     {
         System.IO.MemoryStream stream = new System.IO.MemoryStream();
-        container definitions = _templateType == ETISOrderUploadTemplate::TypeTransfer
-            ? ETISOrderUploadColumns::transferColumns()
-            : ETISOrderUploadColumns::purchaseColumns();
+        container definitions = ETISOrderUploadTemplate::columnsOf(_templateType);
 
         using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage())
         {
@@ -144,13 +194,13 @@ public final class ETISOrderUploadTemplate
         boolean   required;
         str       description;
         str       example;
-        boolean   transfer = _templateType == ETISOrderUploadTemplate::TypeTransfer;
+        container typeNotes = ETISOrderUploadTemplate::notesOf(_templateType);
         container notes = [
             "@ETISOrderUpload:HelpFill",
-            transfer ? "@ETISOrderUpload:HelpGroupTransfer" : "@ETISOrderUpload:HelpGroupPurchase",
+            conPeek(typeNotes, 1),
             "@ETISOrderUpload:HelpLocation",
             "@ETISOrderUpload:HelpAllOrNothing",
-            transfer ? "@ETISOrderUpload:HelpStatusTransfer" : "@ETISOrderUpload:HelpStatusPurchase"];
+            conPeek(typeNotes, 2)];
 
         for (i = 1; i <= conLen(notes); i++)
         {

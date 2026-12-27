@@ -202,7 +202,6 @@ public class ETISPurchOrderUpload extends ETISOrderUpload
     {
         PurchLine         purchLine;
         InventDim         inventDim;
-        InventLocation    warehouse;
         int               row;
         VendAccount       vendAccount;
         InventLocationId  warehouseId;
@@ -217,25 +216,13 @@ public class ETISPurchOrderUpload extends ETISOrderUpload
 
         setPrefix(strFmt("@ETISOrderUpload:Row", row));
 
-        warehouse = InventLocation::find(warehouseId);
-
         purchLine.initValue();
         purchLine.PurchId = _purchTable.PurchId;
         purchLine.initFromPurchTable(_purchTable);
         purchLine.ItemId  = itemId;
         purchLine.itemIdChanged();
 
-        inventDim = purchLine.inventDim();
-        inventDim.InventSiteId     = warehouse.InventSiteId;
-        inventDim.InventLocationId = warehouse.InventLocationId;
-        inventDim.wMSLocationId    = location;
-
-        if (EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(itemId, fieldNum(InventDim, InventStatusId)) && !inventDim.InventStatusId)
-        {
-            inventDim.InventStatusId = warehouse.DefaultStatusId ? warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
-        }
-
-        inventDim = InventDim::findOrCreate(inventDim);
+        inventDim = this.lineInventDim(purchLine.inventDim(), itemId, warehouseId, location);
         purchLine.setInventDimId(inventDim.inventDimId);
 
         purchLine.PurchUnit    = DefaultUnit;

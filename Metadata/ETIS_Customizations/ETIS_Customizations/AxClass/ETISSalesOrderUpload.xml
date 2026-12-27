@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderUpload</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Creates open sales orders from an uploaded Excel file ("Upload from Excel" on the sales order screens).
+/// </summary>
+/// <remarks>
+/// These orders do not come from Magento: the Magento order number, channel, order type and WhatsApp consent stay empty.
+/// So they are not in the COD settlement report, and send no WhatsApp message and no picked notification to Magento.
+/// </remarks>
+public class ETISSalesOrderUpload extends ETISOrderUpload
+{
+    // Every uploaded line is sold in this unit; the template has no unit column.
+    private const str DefaultUnit = 'Pcs';
+
+    Set warehousesWithoutMapping = new Set(Types::String);
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISSalesOrderUpload upload = new ETISSalesOrderUpload();
+
+        upload.runFromUser(_args);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>columns</Name>
+				<Source><![CDATA[
+    protected container columns()
+    {
+        return ETISOrderUploadColumns::salesColumns();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createdMessage</Name>
+				<Source><![CDATA[
+    protected str createdMessage(int _orders, int _lines, str _orderIds)
+    {
+        return strFmt("@ETISOrderUpload:CreatedSales", _orders, _lines, _orderIds);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readRow</Name>
+				<Source><![CDATA[
+    protected container readRow(int _row)
+    {
+        ItemId          itemId       = this.readItem(_row);
+        InventLocation  warehouse    = this.readWarehouse(_row, ETISOrderUploadColumns::Warehouse);
+        WMSLocationId   location     = this.defaultLocation(_row, warehouse, itemId, true);
+        SalesQty        qty          = this.readQuantity(_row, itemId);
+        TransDate       deliveryDate = this.readDate(_row, ETISOrderUploadColumns::DeliveryDate);
+        str             custAccount  = this.readRequired(_row, ETISOrderUploadColumns::CustomerAccount);
+        str             priceText    = sheet.getStr(_row, ETISOrderUploadColumns::UnitPrice);
+        SalesPrice      price;
+        boolean         valid;
+        CustTable       custTable;
+        str             orderKey;
+        container       firstLine;
+
+        if (custAccount)
+        {
+            custTable = CustTable::find(custAccount);
+
+            if (!custTable.RecId)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorCustomer", custAccount, curExt()));
+            }
+            else
+            {
+                custAccount = custTable.AccountNum;
+
+                if (custTable.Blocked == CustVendorBlocked::All || custTable.Blocked == CustVendorBlocked::Invoice)
+                {
+                    this.rowError(_row, strFmt("@ETISOrderUpload:ErrorCustomerBlocked", custAccount));
+                }
+            }
+        }
+
+        if (itemId && InventItemSalesSetup::findDefault(itemId).Stopped)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorItemStopped", itemId));
+        }
+
+        [valid, price] = sheet.getReal(_row, ETISOrderUploadColumns::UnitPrice);
+        if (!valid || price < 0)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorPrice", priceText));
+        }
+
+        // Without an order reference, the rows of one customer and warehouse make one order.
+        orderKey  = this.orderKeyFor(_row, custAccount + '|' + warehouse.InventLocationId);
+        firstLine = this.firstLineOf(orderKey);
+
+        if (firstLine && conPeek(firstLine, 2) != custAccount)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorOrderCustomer", sheet.getStr(_row, ETISOrderUploadColumns::OrderReference), conPeek(firstLine, 1)));
+        }
+
+        return [orderKey, [_row, custAccount, warehouse.InventLocationId, location, itemId, qty,
+            priceText != '', price, deliveryDate, sheet.getStr(_row, ETISOrderUploadColumns::CustomerReference)]];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createOrder</Name>
+				<Source><![CDATA[
+    protected str createOrder(List _lines)
+    {
+        ListEnumerator lineEnum = _lines.getEnumerator();
+        SalesTable     salesTable;
+
+        while (lineEnum.moveNext())
+        {
+            if (!salesTable.RecId)
+            {
+                salesTable = this.createHeader(lineEnum.current());
+            }
+
+            this.createLine(salesTable, lineEnum.current());
+        }
+
+        return salesTable.SalesId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>storeDimension</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The financial dimensions (Branch, Channel) of the store mapping of a warehouse. Without them the invoice cannot
+    /// be posted, so the user is told once per warehouse when there are none.
+    /// </summary>
+    private DimensionDefault storeDimension(InventLocationId _warehouseId)
+    {
+        ETISStoreMapping mapping = ETISStoreMapping::find(_warehouseId);
+        DimensionDefault ret     = mapping.Active == NoYes::Yes ? mapping.DefaultDimension : 0;
+
+        if (!ret && warehousesWithoutMapping.add(_warehouseId))
+        {
+            warning(strFmt("@ETISOrderUpload:WarnNoDimensions", _warehouseId));
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createHeader</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates the order header from the first row of the order.
+    /// </summary>
+    private SalesTable createHeader(container _line)
+    {
+        SalesTable        salesTable;
+        int               row;
+        CustAccount       custAccount;
+        InventLocationId  warehouseId;
+        WMSLocationId     location;
+        ItemId            itemId;
+        SalesQty          qty;
+        boolean           hasPrice;
+        SalesPrice        price;
+        TransDate         deliveryDate;
+        CustRef           customerReference;
+
+        [row, custAccount, warehouseId, location, itemId, qty, hasPrice, price, deliveryDate, customerReference] = _line;
+
+        // Messages of the standard checks show the row number.
+        setPrefix(strFmt("@ETISOrderUpload:Row", row));
+
+        salesTable.SalesId = NumberSeq::newGetNum(SalesParameters::numRefSalesId()).num();
+        salesTable.initValue(SalesType::Sales);
+        salesTable.CustAccount = custAccount;
+        salesTable.initFromCustTable();
+
+        // Prices in the file, and those of the sales price upload, include VAT.
+        salesTable.InclTax = NoYes::Yes;
+
+        // The warehouse of the file wins over the default warehouse of the customer.
+        salesTable.InventSiteId     = InventLocation::find(warehouseId).InventSiteId;
+        salesTable.InventLocationId = warehouseId;
+
+        salesTable.ShippingDateRequested = deliveryDate ? deliveryDate : ETISOrderUpload::today();
+        salesTable.ReceiptDateRequested  = salesTable.ShippingDateRequested;
+
+        if (customerReference)
+        {
+            salesTable.CustomerRef = customerReference;
+        }
+
+        // As in the sales order API: the dimension values of the store win over the customer's.
+        salesTable.DefaultDimension = LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(
+            this.storeDimension(warehouseId), salesTable.DefaultDimension);
+
+        if (!salesTable.validateWrite())
+        {
+            throw error("@ETISOrderUpload:ErrorNothingCreated");
+        }
+
+        salesTable.insert();
+
+        return salesTable;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createLine</Name>
+				<Source><![CDATA[
+    private void createLine(SalesTable _salesTable, container _line)
+    {
+        SalesLine         salesLine;
+        InventTable       inventTable;
+        InventDim         inventDim;
+        int               row;
+        CustAccount       custAccount;
+        InventLocationId  warehouseId;
+        WMSLocationId     location;
+        ItemId            itemId;
+        SalesQty          qty;
+        boolean           hasPrice;
+        SalesPrice        price;
+        TransDate         deliveryDate;
+
+        [row, custAccount, warehouseId, location, itemId, qty, hasPrice, price, deliveryDate] = _line;
+
+        setPrefix(strFmt("@ETISOrderUpload:Row", row));
+
+        inventTable = InventTable::find(itemId);
+
+        salesLine.SalesId = _salesTable.SalesId;
+        salesLine.initValue(_salesTable.SalesType);
+        salesLine.initFromSalesTable(_salesTable);
+        salesLine.ItemId = itemId;
+        salesLine.initFromInventTable(inventTable);
+
+        // The item's dimension values win, then those of the store of the line, then those of the order.
+        salesLine.DefaultDimension = LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(
+            inventTable.DefaultDimension, this.storeDimension(warehouseId), _salesTable.DefaultDimension);
+
+        inventDim = this.lineInventDim(salesLine.inventDim(), itemId, warehouseId, location);
+        salesLine.InventDimId = inventDim.inventDimId;
+        salesLine.SalesUnit   = DefaultUnit;
+        salesLine.SalesQty    = qty;
+
+        if (deliveryDate)
+        {
+            salesLine.ShippingDateRequested = deliveryDate;
+            salesLine.ReceiptDateRequested  = deliveryDate;
+        }
+
+        if (hasPrice)
+        {
+            // The price in the file is final: no trade agreement price or discount on top of it.
+            salesLine.SalesPrice     = price;
+            salesLine.PriceUnit      = 1;
+            salesLine.SalesMarkup    = 0;
+            salesLine.LineDisc       = 0;
+            salesLine.LinePercent    = 0;
+            salesLine.MultiLnDisc    = 0;
+            salesLine.MultiLnPercent = 0;
+            salesLine.setPriceDiscChangePolicy(PriceDiscSystemSource::ManualEntry, fieldNum(SalesLine, SalesPrice));
+        }
+        else
+        {
+            salesLine.setPriceDisc(inventDim);
+
+            if (!salesLine.SalesPrice)
+            {
+                // Goes on with the other rows, so that the user sees all of them; the upload stops at the end.
+                ok = checkFailed(strFmt("@ETISOrderUpload:ErrorNoSalesPrice", itemId));
+                return;
+            }
+        }
+
+        salesLine.LineAmount = salesLine.calcLineAmount();
+
+        salesLine.createLine(
+            true,           // validation
+            false,          // initFromSalesTable: done above
+            false,          // initFromInventTable: done above
+            true,           // calcInventQty
+            !hasPrice,      // searchMarkup
+            false);         // searchPrice: done above
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

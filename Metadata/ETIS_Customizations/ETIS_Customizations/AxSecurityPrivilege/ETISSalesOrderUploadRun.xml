@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityPrivilege xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderUploadRun</Name>
+	<Description>@ETISOrderUpload:ETISSalesOrderUploadRunDesc</Description>
+	<Label>@ETISOrderUpload:ETISSalesOrderUploadRun</Label>
+	<DataEntityPermissions />
+	<DirectAccessPermissions />
+	<EntryPoints>
+		<AxSecurityEntryPointReference>
+			<Name>ETISSalesOrderUpload</Name>
+			<Grant>
+				<Delete>Allow</Delete>
+			</Grant>
+			<ObjectName>ETISSalesOrderUpload</ObjectName>
+			<ObjectType>MenuItemAction</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+		<AxSecurityEntryPointReference>
+			<Name>ETISSalesOrderTemplate</Name>
+			<Grant>
+				<Delete>Allow</Delete>
+			</Grant>
+			<ObjectName>ETISSalesOrderTemplate</ObjectName>
+			<ObjectType>MenuItemAction</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+	</EntryPoints>
+	<FormControlOverrides />
+</AxSecurityPrivilege>

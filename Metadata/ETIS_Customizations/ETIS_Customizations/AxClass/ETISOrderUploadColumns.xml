@@ -4,7 +4,7 @@
 	<SourceCode>
 		<Declaration><![CDATA[
 /// <summary>
-/// The column headings of the purchase order and transfer order Excel templates.
+/// The column headings of the purchase order, transfer order and sales order Excel templates.
 /// </summary>
 /// <remarks>
 /// The upload finds the columns by these headings, so they are fixed and not translated. The order of the columns is free.
@@ -17,6 +17,7 @@ public static class ETISOrderUploadColumns
 
     public const str OrderReference  = 'Order reference';
     public const str VendorAccount   = 'Vendor account';
+    public const str CustomerAccount = 'Customer account';
     public const str Warehouse       = 'Warehouse';
     public const str FromWarehouse   = 'From warehouse';
     public const str ToWarehouse     = 'To warehouse';
@@ -27,6 +28,7 @@ public static class ETISOrderUploadColumns
     public const str ShipDate        = 'Ship date';
     public const str ReceiptDate     = 'Receipt date';
     public const str VendorReference = 'Vendor reference';
+    public const str CustomerReference = 'Customer reference';
 }
 ]]></Declaration>
 		<Methods>
@@ -70,6 +72,29 @@ public static class ETISOrderUploadColumns
             [ETISOrderUploadColumns::Quantity,       true,  'N', "@ETISOrderUpload:ColQuantityTransfer",       '5'],
             [ETISOrderUploadColumns::ShipDate,       false, 'D', "@ETISOrderUpload:ColShipDate",               '2027-01-15'],
             [ETISOrderUploadColumns::ReceiptDate,    false, 'D', "@ETISOrderUpload:ColReceiptDate",            '2027-01-17']
+        ];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>salesColumns</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The columns of the sales order template.
+    /// </summary>
+    /// <returns>A container of [heading, required, type (S text, N number, D date), explanation, example].</returns>
+    public static container salesColumns()
+    {
+        return [
+            [ETISOrderUploadColumns::OrderReference,    false, 'S', "@ETISOrderUpload:ColOrderReferenceSales", 'S1'],
+            [ETISOrderUploadColumns::CustomerAccount,   true,  'S', "@ETISOrderUpload:ColCustomerAccount",     'B2B-00001'],
+            [ETISOrderUploadColumns::Warehouse,         true,  'S', "@ETISOrderUpload:ColWarehouseSales",      'E-Commerce'],
+            [ETISOrderUploadColumns::ItemNumber,        true,  'S', "@ETISOrderUpload:ColItemNumber",          'TCLSPT766UG'],
+            [ETISOrderUploadColumns::Quantity,          true,  'N', "@ETISOrderUpload:ColQuantitySales",       '2'],
+            [ETISOrderUploadColumns::UnitPrice,         false, 'N', "@ETISOrderUpload:ColUnitPriceSales",      '5000'],
+            [ETISOrderUploadColumns::DeliveryDate,      false, 'D', "@ETISOrderUpload:ColDeliveryDate",        '2027-01-15'],
+            [ETISOrderUploadColumns::CustomerReference, false, 'S', "@ETISOrderUpload:ColCustomerReference",   'PO-4471']
         ];
     }
 

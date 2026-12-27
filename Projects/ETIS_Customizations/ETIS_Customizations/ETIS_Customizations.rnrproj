@@ -1122,6 +1122,31 @@
       <Name>ETISOrderUpload</Name>
       <Link>Classes\ETISOrderUpload</Link>
     </Content>
+    <Content Include="AxClass\ETISSalesOrderUpload">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderUpload</Name>
+      <Link>Classes\ETISSalesOrderUpload</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISSalesOrderUpload">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderUpload</Name>
+      <Link>Action Menu Items\ETISSalesOrderUpload</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISSalesOrderTemplate">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderTemplate</Name>
+      <Link>Action Menu Items\ETISSalesOrderTemplate</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISSalesOrderUploadRun">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderUploadRun</Name>
+      <Link>Security Privileges\ETISSalesOrderUploadRun</Link>
+    </Content>
+    <Content Include="AxSecurityDutyExtension\SalesOrderMaintain.ETIS_Customizations">
+      <SubType>Content</SubType>
+      <Name>SalesOrderMaintain.ETIS_Customizations</Name>
+      <Link>Security Duty Extensions\SalesOrderMaintain.ETIS_Customizations</Link>
+    </Content>
     <Content Include="AxClass\ETISPurchOrderUpload">
       <SubType>Content</SubType>
       <Name>ETISPurchOrderUpload</Name>

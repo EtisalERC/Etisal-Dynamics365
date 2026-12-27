@@ -147,6 +147,12 @@ public abstract class ETISOrderUpload
             orderIds += (orderIds ? ', ' : '') + orderId;
         }
 
+        // Problems that only show while an order is created, such as a missing sales price.
+        if (!ok)
+        {
+            throw error("@ETISOrderUpload:ErrorNothingCreated");
+        }
+
         ttscommit;
 
         locations.reportFallbacks();
@@ -394,6 +400,32 @@ public abstract class ETISOrderUpload
         }
 
         return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lineInventDim</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The inventory dimensions of an order line: its own, with the given warehouse and location, and an inventory
+    /// status when the item needs one.
+    /// </summary>
+    protected InventDim lineInventDim(InventDim _inventDim, ItemId _itemId, InventLocationId _warehouseId, WMSLocationId _location)
+    {
+        InventDim      inventDim = _inventDim;
+        InventLocation warehouse = InventLocation::find(_warehouseId);
+
+        inventDim.InventSiteId     = warehouse.InventSiteId;
+        inventDim.InventLocationId = warehouse.InventLocationId;
+        inventDim.wMSLocationId    = _location;
+
+        if (EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_itemId, fieldNum(InventDim, InventStatusId)) && !inventDim.InventStatusId)
+        {
+            inventDim.InventStatusId = warehouse.DefaultStatusId ? warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
+        }
+
+        return InventDim::findOrCreate(inventDim);
     }
 
 ]]></Source>
