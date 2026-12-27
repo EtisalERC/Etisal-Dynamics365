@@ -13,6 +13,7 @@ public static class PortalUser
     private const string WarehousesClaim = "warehouses";
     private const string MustChangeClaim = "must_change_password";
     private const string CompanyClaim = "company";
+    private const string ManagerClaim = "manager_reports";
     private const string StampClaim = "connection";
 
     public static ClaimsPrincipal ToPrincipal(SessionInfo session, string connectionStamp)
@@ -25,6 +26,7 @@ public static class PortalUser
             new(TokenClaim, session.Token),
             new(CompanyClaim, session.Company ?? ""),
             new(MustChangeClaim, session.MustChangePassword ? "1" : "0"),
+            new(ManagerClaim, session.ManagerReports ? "1" : "0"),
             new(WarehousesClaim, JsonSerializer.Serialize(assigned, StorePortalClient.Json)),
             new(StampClaim, connectionStamp)
         };
@@ -51,6 +53,9 @@ public static class PortalUser
     public static string Company(this ClaimsPrincipal user) => user.FindFirstValue(CompanyClaim) ?? "";
 
     public static bool MustChangePassword(this ClaimsPrincipal user) => user.FindFirstValue(MustChangeClaim) == "1";
+
+    /// <summary>D365 allows the user the sales manager reports, as of sign-in.</summary>
+    public static bool CanSeeManagerReports(this ClaimsPrincipal user) => user.FindFirstValue(ManagerClaim) == "1";
 
     /// <summary>The warehouses an admin assigned to the user in D365, as of sign-in.</summary>
     public static List<WarehouseInfo> Warehouses(this ClaimsPrincipal user)

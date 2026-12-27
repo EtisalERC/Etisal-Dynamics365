@@ -9,6 +9,8 @@ public static class Display
     public static string Qty(decimal qty) =>
         qty == decimal.Truncate(qty) ? qty.ToString("N0", CultureInfo.CurrentCulture) : qty.ToString("N2", CultureInfo.CurrentCulture);
 
+    public static string Money(decimal amount) => amount.ToString("N2", CultureInfo.CurrentCulture);
+
     /// <summary>A UTC time from D365 shown in the server's local time.</summary>
     public static string DateTime(string? utc) =>
         DateTimeOffset.TryParse(utc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var value) && value.Year > 1900

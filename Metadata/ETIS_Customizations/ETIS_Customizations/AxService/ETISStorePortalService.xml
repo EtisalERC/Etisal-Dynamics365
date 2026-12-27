@@ -53,5 +53,9 @@
 			<Name>getSerials</Name>
 			<Method>getSerials</Method>
 		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>getManagerReport</Name>
+			<Method>getManagerReport</Method>
+		</AxServiceOperation>
 	</ServiceOperations>
 </AxService>

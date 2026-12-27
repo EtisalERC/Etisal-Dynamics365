@@ -134,6 +134,17 @@ public sealed class StorePortalClient(HttpClient http, EntraTokenProvider tokens
         return CallAsync<List<SerialRow>>("getSerials", req, ct);
     }
 
+    /// <summary>A sales manager report (see ReportCatalog); no warehouse means all the user's warehouses.</summary>
+    public Task<T> GetManagerReportAsync<T>(string token, string report, string? warehouseId, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+    {
+        var req = WithToken(token);
+        req["report"] = report;
+        if (!string.IsNullOrWhiteSpace(warehouseId)) req["warehouseId"] = warehouseId;
+        if (from is not null) req["fromDate"] = from.Value.ToString("yyyy-MM-dd");
+        if (to is not null) req["toDate"] = to.Value.ToString("yyyy-MM-dd");
+        return CallAsync<T>("getManagerReport", req, ct);
+    }
+
     private JsonObject WithToken(string token) => new() { ["token"] = token };
 
     /// <summary>

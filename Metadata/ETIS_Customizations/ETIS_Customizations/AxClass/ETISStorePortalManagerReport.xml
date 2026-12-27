@@ -1,0 +1,1027 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalManagerReport</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The sales manager reports of the store portal, always limited to the warehouses given by the caller:
+/// ETISStorePortalService passes only warehouses that are assigned to the signed-in user.
+/// </summary>
+/// <remarks>
+/// An order, its payments and its cash on delivery belong to the warehouse on the order header; sales and items sold
+/// belong to the warehouse of the invoice line. Amounts include VAT and are in company currency.
+/// The method of a payment comes from the payment line that ETISSalesOrderService.createPayment writes
+/// ("Payment for sales order (order) (method)"), posted or not. A payment that finance enters by hand carries no
+/// order: it is found through the invoice it settles, and counts once it is posted and settled.
+/// A posted payment that finance reverses later still counts as collected.
+/// </remarks>
+public final class ETISStorePortalManagerReport
+{
+    private const str PaymentTextPrefix = 'Payment for sales order ';
+    private const str MethodCod         = 'Cash on delivery';
+    private const str MethodUnpaid      = 'Not paid yet';
+    private const str MethodUnknown     = 'Method not specified';
+
+    Set                 warehouses;
+    ETISTaxJsonWriter   writer;
+    Map                 totals = new Map(Types::String, Types::Real);
+    Map                 paidByOrder;
+    Map                 methodByOrder;
+    TransDate           today = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+    FromDate            fromDate;
+    ToDate              toDate;
+    int                 soldDays = 30;
+    int                 slowDays = 60;
+    int                 lowStockQty = 2;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    /// <param name = "_warehouses">The warehouses the user may see; the caller has checked them.</param>
+    public static ETISStorePortalManagerReport construct(Set _warehouses, FromDate _fromDate, ToDate _toDate)
+    {
+        ETISStorePortalManagerReport report = new ETISStorePortalManagerReport();
+        report.init(_warehouses, _fromDate, _toDate);
+        return report;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(Set _warehouses, FromDate _fromDate, ToDate _toDate)
+    {
+        warehouses = _warehouses;
+        toDate     = _toDate ? _toDate : today;
+        fromDate   = _fromDate ? _fromDate : dateStartMth(toDate);
+
+        if (fromDate > toDate)
+        {
+            throw error("The from date is after the to date.");
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStockRules</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The limits of the stock report; 0 keeps the default.
+    /// </summary>
+    public void parmStockRules(int _soldDays, int _slowDays, int _lowStockQty)
+    {
+        soldDays    = _soldDays    > 0 ? _soldDays    : soldDays;
+        slowDays    = _slowDays    > 0 ? _slowDays    : slowDays;
+        lowStockQty = _lowStockQty > 0 ? _lowStockQty : lowStockQty;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Runs one report and returns its rows as a JSON array; the summary is a JSON object.
+    /// </summary>
+    public str run(str _report)
+    {
+        if (_report == 'summary')
+        {
+            return this.summary();
+        }
+
+        writer = new ETISTaxJsonWriter();
+        writer.beginArray();
+        switch (_report)
+        {
+            case 'openOrders':
+                this.openOrders();
+                break;
+            case 'payments':
+                this.payments();
+                break;
+            case 'owed':
+                this.owed();
+                break;
+            case 'sales':
+                this.sales();
+                break;
+            case 'bestSellers':
+                this.bestSellers();
+                break;
+            case 'cod':
+                this.cashOnDelivery();
+                break;
+            case 'stock':
+                this.stock();
+                break;
+            case 'returns':
+                this.courierReturns();
+                break;
+            default:
+                throw error(strFmt("Report %1 does not exist.", _report));
+        }
+        writer.endArray();
+        return writer.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>summary</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The numbers of the manager's home page. Each comes from the report behind it, so that they always agree.
+    /// </summary>
+    private str summary()
+    {
+        ETISTaxJsonWriter   result = new ETISTaxJsonWriter();
+        TransDate           monthStart = dateStartMth(today);
+        TransDate           previousStart = dateStartMth(monthStart - 1);
+        TransDate           previousEnd = min(previousStart + (today - monthStart), monthStart - 1);
+        MapEnumerator       totalEnum;
+
+        this.run('openOrders');
+        this.run('owed');
+        this.run('cod');
+        this.run('stock');
+        this.run('returns');
+
+        fromDate = monthStart;
+        toDate   = today;
+        this.run('payments');
+
+        this.addTotal('salesToday',         this.salesBetween(today, today));
+        this.addTotal('salesYesterday',     this.salesBetween(today - 1, today - 1));
+        this.addTotal('salesMonth',         this.salesBetween(monthStart, today));
+        this.addTotal('salesPreviousMonth', this.salesBetween(previousStart, previousEnd));
+
+        result.beginObject();
+        result.writeString('today', ETISStorePortalManagerReport::dateText(today));
+        totalEnum = totals.getEnumerator();
+        while (totalEnum.moveNext())
+        {
+            result.writeNumber(totalEnum.currentKey(), totalEnum.currentValue());
+        }
+        result.endObject();
+        return result.toString();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addTotal</Name>
+				<Source><![CDATA[
+    private void addTotal(str _name, real _value)
+    {
+        totals.insert(_name, _value + (totals.exists(_name) ? totals.lookup(_name) : 0));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openOrders</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sales orders that are not invoiced yet, with what is paid and still owed.
+    /// </summary>
+    private void openOrders()
+    {
+        SalesTable      salesTable;
+        SetEnumerator   warehouseEnum = warehouses.getEnumerator();
+        InventLocationId warehouse;
+        TransDate       createdDate;
+        AmountMST       total, paid, owedAmount;
+        int             daysLate;
+
+        this.loadPayments();
+        this.addTotal('openOrders', 0);
+        this.addTotal('lateOrders', 0);
+
+        while (warehouseEnum.moveNext())
+        {
+            warehouse = warehouseEnum.current();
+            while select salesTable
+                order by SalesId
+                where salesTable.InventLocationId == warehouse
+                   && salesTable.SalesType        == SalesType::Sales
+                   && (salesTable.SalesStatus == SalesStatus::Backorder || salesTable.SalesStatus == SalesStatus::Delivered)
+            {
+                createdDate = this.localDate(salesTable.CreatedDateTime);
+                daysLate    = salesTable.ShippingDateRequested && salesTable.SalesStatus == SalesStatus::Backorder
+                    ? max(0, today - salesTable.ShippingDateRequested) : 0;
+                [total, paid, owedAmount] = this.openOrderAmounts(salesTable);
+
+                this.beginOrderRow(salesTable);
+                writer.writeString('created', ETISStorePortalManagerReport::dateText(createdDate));
+                writer.writeString('shipDate', ETISStorePortalManagerReport::dateText(salesTable.ShippingDateRequested));
+                writer.writeNumber('daysOpen', today - createdDate);
+                writer.writeNumber('daysLate', daysLate);
+                writer.writeString('orderType', enum2Str(salesTable.ETISOrderType));
+                writer.writeString('channel', enum2Str(salesTable.ETISOrderChannel));
+                writer.writeNumber('amount', total);
+                writer.writeNumber('paid', paid);
+                writer.writeNumber('owed', owedAmount);
+                writer.endObject();
+
+                this.addTotal('openOrders', 1);
+                this.addTotal('openAmount', total);
+                if (daysLate)
+                {
+                    this.addTotal('lateOrders', 1);
+                }
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>beginOrderRow</Name>
+				<Source><![CDATA[
+    private void beginOrderRow(SalesTable _salesTable)
+    {
+        writer.beginObject();
+        writer.writeString('warehouseId', _salesTable.InventLocationId);
+        writer.writeString('salesId', _salesTable.SalesId);
+        writer.writeString('magentoOrder', _salesTable.ETISMagentoOrderNumber);
+        writer.writeString('customer', _salesTable.SalesName);
+        writer.writeString('status', ETISStorePortalManagerReport::statusText(_salesTable));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openOrderAmounts</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The part of an open order that is not invoiced yet: [amount, paid, still owed].
+    /// </summary>
+    private container openOrderAmounts(SalesTable _salesTable)
+    {
+        CustInvoiceJour jour;
+        AmountMST       notInvoiced, paid;
+
+        select sum(InvoiceAmountMST) from jour
+            where jour.SalesId == _salesTable.SalesId;
+
+        notInvoiced = max(0, this.orderTotal(_salesTable) - jour.InvoiceAmountMST);
+        // A payment covers what is already invoiced first.
+        paid = min(notInvoiced, max(0, this.paidAmount(_salesTable.SalesId) - jour.InvoiceAmountMST));
+
+        return [notInvoiced, paid, notInvoiced - paid];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>orderTotal</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The order total with VAT. The line amounts are enough when prices include VAT and there are no charges;
+    /// the full calculation of the order is much slower.
+    /// </summary>
+    private AmountMST orderTotal(SalesTable _salesTable)
+    {
+        SalesLine   salesLine;
+        MarkupTrans headerCharge, lineCharge;
+        AmountCur   amount;
+
+        select firstonly RecId from headerCharge
+            where headerCharge.TransTableId == _salesTable.TableId
+               && headerCharge.TransRecId   == _salesTable.RecId;
+
+        select firstonly RecId from lineCharge
+            where lineCharge.TransTableId == tableNum(SalesLine)
+            exists join salesLine
+                where salesLine.RecId   == lineCharge.TransRecId
+                   && salesLine.SalesId == _salesTable.SalesId;
+
+        if (_salesTable.InclTax && !headerCharge.RecId && !lineCharge.RecId && !_salesTable.DiscPercent && !_salesTable.EndDisc)
+        {
+            select sum(LineAmount) from salesLine
+                where salesLine.SalesId == _salesTable.SalesId;
+            amount = salesLine.LineAmount;
+        }
+        else
+        {
+            amount = SalesTotals::construct(_salesTable, SalesUpdate::All).totalAmount();
+        }
+
+        return CurrencyExchangeHelper::newExchangeDate(Ledger::current(), today).calculateTransactionToAccounting(
+            _salesTable.CurrencyCode, amount, true);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>loadPayments</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads the payments recorded for orders: the amount and the last method of each order.
+    /// </summary>
+    private void loadPayments()
+    {
+        LedgerJournalTable  journal;
+        LedgerJournalTrans  payment;
+        str                 pattern = PaymentTextPrefix + '*';
+        SalesId             salesId;
+        str                 method;
+        AmountMST           amount;
+
+        if (paidByOrder)
+        {
+            return;
+        }
+
+        paidByOrder   = new Map(Types::String, Types::Real);
+        methodByOrder = new Map(Types::String, Types::String);
+
+        while select Txt, AmountCurCredit, AmountCurDebit, CurrencyCode, ExchRate, TransDate from payment
+            where payment.TransactionType == LedgerTransType::Payment
+               && payment.Txt like pattern
+            exists join journal
+                where journal.JournalNum  == payment.JournalNum
+                   && journal.JournalType == LedgerJournalType::CustPayment
+        {
+            [salesId, method] = ETISStorePortalManagerReport::parsePaymentText(payment.Txt);
+            amount = this.paymentAmount(payment);
+            paidByOrder.insert(salesId, amount + (paidByOrder.exists(salesId) ? paidByOrder.lookup(salesId) : 0));
+            methodByOrder.insert(salesId, method);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>paymentAmount</Name>
+				<Source><![CDATA[
+    private AmountMST paymentAmount(LedgerJournalTrans _payment)
+    {
+        return CurrencyExchangeHelper::newExchangeDate(Ledger::current(), _payment.TransDate).calculateTransactionToAccounting(
+            _payment.CurrencyCode, _payment.AmountCurCredit - _payment.AmountCurDebit, true);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parsePaymentText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Splits the text of a payment line into [sales order, payment method].
+    /// </summary>
+    private static container parsePaymentText(str _text)
+    {
+        str text = strLRTrim(subStr(_text, strLen(PaymentTextPrefix) + 1, strLen(_text)));
+        int space = strFind(text, ' ', 1, strLen(text));
+        str method = space ? strLRTrim(subStr(text, space + 1, strLen(text))) : '';
+
+        return [space ? subStr(text, 1, space - 1) : text, method ? method : MethodUnknown];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>paidAmount</Name>
+				<Source><![CDATA[
+    private AmountMST paidAmount(SalesId _salesId)
+    {
+        return paidByOrder.exists(_salesId) ? paidByOrder.lookup(_salesId) : 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>payments</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Money collected in the period, one row per payment.
+    /// </summary>
+    private void payments()
+    {
+        LedgerJournalTable  journal;
+        LedgerJournalTrans  payment;
+        SalesTable          salesTable;
+        str                 pattern = PaymentTextPrefix + '*';
+        SalesId             salesId;
+        str                 method;
+
+        while select payment
+            where payment.TransactionType == LedgerTransType::Payment
+               && payment.TransDate >= fromDate
+               && payment.TransDate <= toDate
+               && payment.Txt like pattern
+            join Posted from journal
+                where journal.JournalNum  == payment.JournalNum
+                   && journal.JournalType == LedgerJournalType::CustPayment
+        {
+            [salesId, method] = ETISStorePortalManagerReport::parsePaymentText(payment.Txt);
+            salesTable = SalesTable::find(salesId);
+            if (warehouses.in(salesTable.InventLocationId))
+            {
+                this.writePayment(salesTable, payment.TransDate, method, this.paymentAmount(payment), journal.Posted == NoYes::Yes);
+            }
+        }
+
+        this.settledPayments();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>settledPayments</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Payments that finance entered by hand, by the part that settles an invoice of the user's warehouses,
+    /// for example the cash a courier handed over.
+    /// </summary>
+    private void settledPayments()
+    {
+        CustTrans       paymentTrans, invoiceTrans;
+        CustSettlement  settlement;
+        CustInvoiceJour jour;
+        SalesTable      salesTable;
+        str             pattern = PaymentTextPrefix + '*';
+
+        while select TransDate, PaymMode from paymentTrans
+            where paymentTrans.TransType == LedgerTransType::Payment
+               && paymentTrans.TransDate >= fromDate
+               && paymentTrans.TransDate <= toDate
+               && !(paymentTrans.Txt like pattern)
+            join SettleAmountMST from settlement
+                where settlement.OffsetRecid   == paymentTrans.RecId
+                   && settlement.OffsetCompany == paymentTrans.DataAreaId
+            join RecId from invoiceTrans
+                where invoiceTrans.RecId == settlement.TransRecId
+            join SalesId from jour
+                where jour.InvoiceAccount == invoiceTrans.AccountNum
+                   && jour.InvoiceId      == invoiceTrans.Invoice
+                   && jour.LedgerVoucher  == invoiceTrans.Voucher
+                   && jour.InvoiceDate    == invoiceTrans.TransDate
+        {
+            salesTable = SalesTable::find(jour.SalesId);
+            if (warehouses.in(salesTable.InventLocationId))
+            {
+                this.writePayment(
+                    salesTable,
+                    paymentTrans.TransDate,
+                    paymentTrans.PaymMode ? paymentTrans.PaymMode : MethodUnknown,
+                    settlement.SettleAmountMST,
+                    true);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writePayment</Name>
+				<Source><![CDATA[
+    private void writePayment(SalesTable _salesTable, TransDate _date, str _method, AmountMST _amount, boolean _posted)
+    {
+        this.beginOrderRow(_salesTable);
+        writer.writeString('date', ETISStorePortalManagerReport::dateText(_date));
+        writer.writeString('method', _method);
+        writer.writeNumber('amount', _amount);
+        writer.writeBoolean('posted', _posted);
+        writer.endObject();
+
+        this.addTotal('collectedMonth', _amount);
+        if (_date == today)
+        {
+            this.addTotal('collectedToday', _amount);
+        }
+        if (!_posted)
+        {
+            this.addTotal('collectedNotPosted', _amount);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>owed</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Money customers or couriers still owe: open orders that are not fully paid, and open invoices.
+    /// </summary>
+    private void owed()
+    {
+        SalesTable      salesTable;
+        CustInvoiceJour jour;
+        CustTrans       custTrans;
+        CustTransOpen   transOpen;
+        SetEnumerator   warehouseEnum = warehouses.getEnumerator();
+        InventLocationId warehouse;
+        AmountMST       total, paid, owedAmount;
+
+        this.loadPayments();
+
+        while (warehouseEnum.moveNext())
+        {
+            warehouse = warehouseEnum.current();
+
+            while select salesTable
+                order by SalesId
+                where salesTable.InventLocationId == warehouse
+                   && salesTable.SalesType        == SalesType::Sales
+                   && (salesTable.SalesStatus == SalesStatus::Backorder || salesTable.SalesStatus == SalesStatus::Delivered)
+            {
+                [total, paid, owedAmount] = this.openOrderAmounts(salesTable);
+                this.writeOwed(salesTable, '', this.localDate(salesTable.CreatedDateTime), total, owedAmount);
+            }
+
+            while select sum(AmountMST) from transOpen
+                where transOpen.AmountMST > 0
+                join RecId from custTrans
+                    group by custTrans.RecId, jour.SalesId, jour.InvoiceId, jour.InvoiceDate, jour.InvoiceAmountMST
+                    where custTrans.RecId == transOpen.RefRecId
+                join SalesId, InvoiceId, InvoiceDate, InvoiceAmountMST from jour
+                    where jour.InvoiceAccount == custTrans.AccountNum
+                       && jour.InvoiceId      == custTrans.Invoice
+                       && jour.LedgerVoucher  == custTrans.Voucher
+                       && jour.InvoiceDate    == custTrans.TransDate
+                exists join salesTable
+                    where salesTable.SalesId          == jour.SalesId
+                       && salesTable.InventLocationId == warehouse
+            {
+                // A payment can be recorded and still wait for posting or settlement: that money is not owed any more.
+                owedAmount = min(transOpen.AmountMST, max(0, jour.InvoiceAmountMST - this.paidAmount(jour.SalesId)));
+                this.writeOwed(SalesTable::find(jour.SalesId), jour.InvoiceId, jour.InvoiceDate, jour.InvoiceAmountMST, owedAmount);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeOwed</Name>
+				<Source><![CDATA[
+    private void writeOwed(SalesTable _salesTable, InvoiceId _invoiceId, TransDate _since, AmountMST _total, AmountMST _owed)
+    {
+        boolean paidSome = this.paidAmount(_salesTable.SalesId) > 0;
+        boolean isCod = !paidSome
+            && _salesTable.ETISMagentoOrderNumber != ''
+            && (_salesTable.ETISOrderType == ETISOrderType::HomeDelivery || _salesTable.ETISOrderType == ETISOrderType::None);
+
+        if (_owed < 0.01)
+        {
+            return;
+        }
+
+        this.beginOrderRow(_salesTable);
+        writer.writeString('method', paidSome ? methodByOrder.lookup(_salesTable.SalesId) : (isCod ? MethodCod : MethodUnpaid));
+        writer.writeString('invoiceId', _invoiceId);
+        writer.writeString('since', ETISStorePortalManagerReport::dateText(_since));
+        writer.writeNumber('days', today - _since);
+        writer.writeNumber('total', _total);
+        writer.writeNumber('owed', _owed);
+        writer.endObject();
+
+        this.addTotal('owed', _owed);
+        this.addTotal(_invoiceId ? 'owedInvoices' : 'owedOpenOrders', _owed);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cashOnDelivery</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Delivered cash on delivery orders the courier has not settled, from the COD courier settlement report.
+    /// </summary>
+    private void cashOnDelivery()
+    {
+        ETISCodSettlementTmp tmp = ETISCodSettlementCalc::construct(dateNull(), dateNull()).run();
+        SalesTable           salesTable;
+
+        this.addTotal('codOrders', 0);
+
+        while select tmp
+            order by tmp.InvoiceDate
+        {
+            salesTable = SalesTable::find(tmp.SalesId);
+            if (!warehouses.in(salesTable.InventLocationId))
+            {
+                continue;
+            }
+
+            this.beginOrderRow(salesTable);
+            writer.writeString('courier', tmp.CourierCode);
+            writer.writeString('invoiceId', tmp.InvoiceId);
+            writer.writeString('invoiceDate', ETISStorePortalManagerReport::dateText(tmp.InvoiceDate));
+            writer.writeString('deliveryDate', ETISStorePortalManagerReport::dateText(tmp.DeliveryDate));
+            writer.writeNumber('days', tmp.DaysOpen);
+            writer.writeNumber('amount', tmp.OpenAmountMST);
+            writer.endObject();
+
+            this.addTotal('codOrders', 1);
+            this.addTotal('codAmount', tmp.OpenAmountMST);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sales</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Invoiced sales less credit notes, one row per day and warehouse.
+    /// </summary>
+    private void sales()
+    {
+        CustInvoiceTrans trans;
+        InventDim        inventDim;
+        SetEnumerator    warehouseEnum = warehouses.getEnumerator();
+        InventLocationId warehouse;
+
+        while (warehouseEnum.moveNext())
+        {
+            warehouse = warehouseEnum.current();
+            while select InvoiceDate, sum(Qty), sum(LineAmountMST), sum(LineAmountTaxMST) from trans
+                group by InvoiceDate
+                where trans.InvoiceDate >= fromDate
+                   && trans.InvoiceDate <= toDate
+                   && trans.SalesId     != ''
+                exists join inventDim
+                    where inventDim.inventDimId      == trans.InventDimId
+                       && inventDim.InventLocationId == warehouse
+            {
+                writer.beginObject();
+                writer.writeString('warehouseId', warehouse);
+                writer.writeString('date', ETISStorePortalManagerReport::dateText(trans.InvoiceDate));
+                writer.writeNumber('orders', this.ordersInvoiced(trans.InvoiceDate, warehouse));
+                writer.writeNumber('units', trans.Qty);
+                writer.writeNumber('net', trans.LineAmountMST);
+                writer.writeNumber('vat', trans.LineAmountTaxMST);
+                writer.writeNumber('amount', trans.LineAmountMST + trans.LineAmountTaxMST);
+                writer.endObject();
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>ordersInvoiced</Name>
+				<Source><![CDATA[
+    private int ordersInvoiced(TransDate _date, InventLocationId _warehouse)
+    {
+        CustInvoiceTrans trans;
+        InventDim        inventDim;
+        int              orders;
+
+        while select SalesId from trans
+            group by SalesId
+            where trans.InvoiceDate == _date
+               && trans.SalesId     != ''
+            exists join inventDim
+                where inventDim.inventDimId      == trans.InventDimId
+                   && inventDim.InventLocationId == _warehouse
+        {
+            orders++;
+        }
+
+        return orders;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>salesBetween</Name>
+				<Source><![CDATA[
+    private AmountMST salesBetween(TransDate _from, TransDate _to)
+    {
+        CustInvoiceTrans trans;
+        InventDim        inventDim;
+        SetEnumerator    warehouseEnum = warehouses.getEnumerator();
+        InventLocationId warehouse;
+        AmountMST        amount;
+
+        while (warehouseEnum.moveNext())
+        {
+            warehouse = warehouseEnum.current();
+            select sum(LineAmountMST), sum(LineAmountTaxMST) from trans
+                where trans.InvoiceDate >= _from
+                   && trans.InvoiceDate <= _to
+                   && trans.SalesId     != ''
+                exists join inventDim
+                    where inventDim.inventDimId      == trans.InventDimId
+                       && inventDim.InventLocationId == warehouse;
+            amount += trans.LineAmountMST + trans.LineAmountTaxMST;
+        }
+
+        return amount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>bestSellers</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Items sold in the period, one row per item and warehouse.
+    /// </summary>
+    private void bestSellers()
+    {
+        CustInvoiceTrans trans;
+        InventDim        inventDim;
+        InventSum        inventSum;
+        SetEnumerator    warehouseEnum = warehouses.getEnumerator();
+        InventLocationId warehouse;
+
+        while (warehouseEnum.moveNext())
+        {
+            warehouse = warehouseEnum.current();
+            while select ItemId, sum(Qty), sum(LineAmountMST), sum(LineAmountTaxMST) from trans
+                group by ItemId
+                where trans.InvoiceDate >= fromDate
+                   && trans.InvoiceDate <= toDate
+                   && trans.SalesId     != ''
+                   && trans.ItemId      != ''
+                exists join inventDim
+                    where inventDim.inventDimId      == trans.InventDimId
+                       && inventDim.InventLocationId == warehouse
+            {
+                select sum(AvailPhysical) from inventSum
+                    where inventSum.ItemId           == trans.ItemId
+                       && inventSum.InventLocationId == warehouse
+                       && inventSum.Closed           == NoYes::No;
+
+                writer.beginObject();
+                writer.writeString('warehouseId', warehouse);
+                writer.writeString('itemId', trans.ItemId);
+                writer.writeString('itemName', InventTable::find(trans.ItemId).defaultProductName());
+                writer.writeNumber('units', trans.Qty);
+                writer.writeNumber('amount', trans.LineAmountMST + trans.LineAmountTaxMST);
+                writer.writeNumber('available', inventSum.AvailPhysical);
+                writer.endObject();
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>stock</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Stock per item and warehouse. Low: sold lately and few left. Slow: in stock, not sold and not received lately.
+    /// </summary>
+    private void stock()
+    {
+        InventSum       inventSum;
+        SetEnumerator   warehouseEnum = warehouses.getEnumerator();
+        InventLocationId warehouse;
+        Map             sold, lastSales, received;
+        MapEnumerator   soldEnum;
+        Set             seen;
+
+        while (warehouseEnum.moveNext())
+        {
+            warehouse = warehouseEnum.current();
+            sold      = this.soldUnits(warehouse);
+            lastSales = this.lastSaleDates(warehouse);
+            received  = this.receivedItems(warehouse);
+            seen      = new Set(Types::String);
+
+            while select ItemId, sum(PhysicalInvent), sum(AvailPhysical) from inventSum
+                group by ItemId
+                where inventSum.InventLocationId == warehouse
+                   && inventSum.Closed           == NoYes::No
+            {
+                seen.add(inventSum.ItemId);
+                this.writeStock(warehouse, inventSum.ItemId, inventSum.PhysicalInvent, inventSum.AvailPhysical, sold, lastSales, received);
+            }
+
+            // Sold out: the stock records are closed. Services never had one.
+            soldEnum = sold.getEnumerator();
+            while (soldEnum.moveNext())
+            {
+                ItemId soldItem = soldEnum.currentKey();
+                if (seen.in(soldItem))
+                {
+                    continue;
+                }
+
+                select firstonly RecId from inventSum
+                    where inventSum.ItemId           == soldItem
+                       && inventSum.InventLocationId == warehouse;
+                if (inventSum.RecId)
+                {
+                    this.writeStock(warehouse, soldItem, 0, 0, sold, lastSales, received);
+                }
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeStock</Name>
+				<Source><![CDATA[
+    private void writeStock(InventLocationId _warehouse, ItemId _itemId, InventQty _onHand, InventQty _available, Map _sold, Map _lastSales, Map _received)
+    {
+        InventQty   soldQty  = _sold.exists(_itemId) ? _sold.lookup(_itemId) : 0;
+        TransDate   lastSale = _lastSales.exists(_itemId) ? _lastSales.lookup(_itemId) : dateNull();
+        boolean     low      = soldQty > 0 && _available <= lowStockQty;
+        boolean     slow     = _onHand > 0 && lastSale < today - slowDays && !_received.exists(_itemId);
+
+        if (_onHand == 0 && !low)
+        {
+            return;
+        }
+
+        writer.beginObject();
+        writer.writeString('warehouseId', _warehouse);
+        writer.writeString('itemId', _itemId);
+        writer.writeString('itemName', InventTable::find(_itemId).defaultProductName());
+        writer.writeNumber('onHand', _onHand);
+        writer.writeNumber('available', _available);
+        writer.writeNumber('sold', soldQty);
+        writer.writeString('lastSale', ETISStorePortalManagerReport::dateText(lastSale));
+        writer.writeString('flag', low ? 'Low' : (slow ? 'Slow' : ''));
+        writer.endObject();
+
+        this.addTotal('stockUnits', _onHand);
+        this.addTotal('stockLow', low ? 1 : 0);
+        this.addTotal('stockSlow', slow && !low ? 1 : 0);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>soldUnits</Name>
+				<Source><![CDATA[
+    private Map soldUnits(InventLocationId _warehouse)
+    {
+        CustInvoiceTrans trans;
+        InventDim        inventDim;
+        Map              units = new Map(Types::String, Types::Real);
+        TransDate        since = today - soldDays;
+
+        while select ItemId, sum(Qty) from trans
+            group by ItemId
+            where trans.InvoiceDate >= since
+               && trans.ItemId      != ''
+            exists join inventDim
+                where inventDim.inventDimId      == trans.InventDimId
+                   && inventDim.InventLocationId == _warehouse
+        {
+            units.insert(trans.ItemId, trans.Qty);
+        }
+
+        return units;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lastSaleDates</Name>
+				<Source><![CDATA[
+    private Map lastSaleDates(InventLocationId _warehouse)
+    {
+        CustInvoiceTrans trans;
+        InventDim        inventDim;
+        Map              dates = new Map(Types::String, Types::Date);
+
+        while select ItemId, maxof(InvoiceDate) from trans
+            group by ItemId
+            where trans.ItemId != ''
+               && trans.Qty    > 0
+            exists join inventDim
+                where inventDim.inventDimId      == trans.InventDimId
+                   && inventDim.InventLocationId == _warehouse
+        {
+            dates.insert(trans.ItemId, trans.InvoiceDate);
+        }
+
+        return dates;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>receivedItems</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Items received within the slow-moving period: too new to call slow.
+    /// </summary>
+    private Map receivedItems(InventLocationId _warehouse)
+    {
+        InventTrans inventTrans;
+        InventDim   inventDim;
+        Map         items = new Map(Types::String, Types::Date);
+        TransDate   since = today - slowDays;
+
+        while select ItemId, maxof(DatePhysical) from inventTrans
+            group by ItemId
+            where inventTrans.DatePhysical >= since
+               && (inventTrans.StatusReceipt == StatusReceipt::Purchased || inventTrans.StatusReceipt == StatusReceipt::Received)
+            exists join inventDim
+                where inventDim.inventDimId      == inventTrans.inventDimId
+                   && inventDim.InventLocationId == _warehouse
+        {
+            items.insert(inventTrans.ItemId, inventTrans.DatePhysical);
+        }
+
+        return items;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>courierReturns</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Orders the courier did not deliver that still wait for the storekeeper.
+    /// </summary>
+    private void courierReturns()
+    {
+        ETISCourierReturn courierReturn;
+        TransDate         reported;
+
+        this.addTotal('returnsWaiting', 0);
+
+        while select courierReturn
+            order by ReportedDateTime
+            where courierReturn.Status == ETISCourierReturnStatus::WaitingForReturn
+        {
+            if (!warehouses.in(courierReturn.InventLocationId))
+            {
+                continue;
+            }
+
+            reported = this.localDate(courierReturn.ReportedDateTime);
+            writer.beginObject();
+            writer.writeString('warehouseId', courierReturn.InventLocationId);
+            writer.writeString('salesId', courierReturn.SalesId);
+            writer.writeString('magentoOrder', courierReturn.MagentoOrderNumber);
+            writer.writeString('customer', courierReturn.CustomerName);
+            writer.writeString('courier', courierReturn.CourierCode);
+            writer.writeString('reason', courierReturn.ReasonText ? courierReturn.ReasonText : courierReturn.ReasonCode);
+            writer.writeString('reported', ETISStorePortalManagerReport::dateText(reported));
+            writer.writeNumber('days', today - reported);
+            writer.endObject();
+
+            this.addTotal('returnsWaiting', 1);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>statusText</Name>
+				<Source><![CDATA[
+    private static str statusText(SalesTable _salesTable)
+    {
+        if (_salesTable.ETISCourierReturnStatus == ETISCourierReturnStatus::WaitingForReturn)
+        {
+            return 'Waiting for return';
+        }
+
+        switch (_salesTable.SalesStatus)
+        {
+            case SalesStatus::Backorder:
+                return 'Open';
+            case SalesStatus::Delivered:
+                return 'Shipped, not invoiced';
+            case SalesStatus::Invoiced:
+                return 'Invoiced';
+            case SalesStatus::Canceled:
+                return 'Cancelled';
+        }
+        return '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>localDate</Name>
+				<Source><![CDATA[
+    private TransDate localDate(utcdatetime _dateTime)
+    {
+        return DateTimeUtil::date(DateTimeUtil::applyTimeZoneOffset(_dateTime, DateTimeUtil::getCompanyTimeZone()));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dateText</Name>
+				<Source><![CDATA[
+    private static str dateText(date _date)
+    {
+        return _date
+            ? date2Str(_date, 321, DateDay::Digits2, DateSeparator::Hyphen, DateMonth::Digits2, DateSeparator::Hyphen, DateYear::Digits4, DateFlags::None)
+            : '';
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

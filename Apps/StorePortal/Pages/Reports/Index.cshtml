@@ -1,0 +1,118 @@
+@page
+@model StorePortal.Pages.Reports.IndexModel
+@{
+    ViewData["Title"] = "Sales manager";
+    var month = Model.MonthStart.ToString("yyyy-MM-dd");
+    var today = Model.Today.ToString("yyyy-MM-dd");
+    var maxDay = Math.Max(1, Model.Days.Select(d => d.Amount).DefaultIfEmpty().Max());
+}
+<h1>Sales manager</h1>
+<partial name="_Messages" model="Model" />
+
+<form method="get" class="filters">
+    <label>Warehouse
+        <select asp-for="WarehouseId">
+            <option value="">All my warehouses</option>
+            @foreach (var w in Model.MyWarehouses)
+            {
+                <option value="@w.WarehouseId">@w.Display</option>
+            }
+        </select>
+    </label>
+    <button type="submit">Show</button>
+</form>
+
+@if (Model.Loaded)
+{
+    <div class="tiles">
+        <a class="tile" asp-page="/Reports/View" asp-route-report="sales" asp-route-warehouseId="@Model.WarehouseId" asp-route-from="@today" asp-route-to="@today">
+            <span class="tile-label">Sales today</span>
+            <strong>@Display.Money(Model["salesToday"])</strong>
+            <span class="muted">@(StorePortal.Pages.Reports.IndexModel.Change(Model["salesToday"], Model["salesYesterday"]) is { } d ? d + " yesterday" : "No sales yesterday")</span>
+        </a>
+        <a class="tile" asp-page="/Reports/View" asp-route-report="sales" asp-route-warehouseId="@Model.WarehouseId" asp-route-from="@month" asp-route-to="@today">
+            <span class="tile-label">Sales this month</span>
+            <strong>@Display.Money(Model["salesMonth"])</strong>
+            <span class="muted">@(StorePortal.Pages.Reports.IndexModel.Change(Model["salesMonth"], Model["salesPreviousMonth"]) is { } m ? m + " the same days last month" : "No sales in the same days last month")</span>
+        </a>
+        <a class="tile" asp-page="/Reports/View" asp-route-report="openOrders" asp-route-warehouseId="@Model.WarehouseId">
+            <span class="tile-label">Open sales orders</span>
+            <strong>@Display.Qty(Model["openOrders"])</strong>
+            <span class="muted">Worth @Display.Money(Model["openAmount"])</span>
+            @if (Model["lateOrders"] > 0) { <span class="status issue">@Display.Qty(Model["lateOrders"]) late</span> }
+        </a>
+        <a class="tile" asp-page="/Reports/View" asp-route-report="cod" asp-route-warehouseId="@Model.WarehouseId">
+            <span class="tile-label">Cash with couriers</span>
+            <strong>@Display.Money(Model["codAmount"])</strong>
+            <span class="muted">@Display.Qty(Model["codOrders"]) delivered orders</span>
+        </a>
+        <a class="tile" asp-page="/Reports/View" asp-route-report="stock" asp-route-warehouseId="@Model.WarehouseId">
+            <span class="tile-label">Stock on hand</span>
+            <strong>@Display.Qty(Model["stockUnits"])</strong>
+            <span class="muted">units</span>
+            <span>
+                @if (Model["stockLow"] > 0) { <span class="status issue">@Display.Qty(Model["stockLow"]) items low</span> }
+                @if (Model["stockSlow"] > 0) { <span class="status">@Display.Qty(Model["stockSlow"]) slow</span> }
+            </span>
+        </a>
+        <a class="tile" asp-page="/Transfers/Index" asp-route-direction="incoming" asp-route-status="shipped" asp-route-warehouseId="@Model.WarehouseId">
+            <span class="tile-label">Transfers on the way</span>
+            <strong>@Model.TransfersOnTheWay</strong>
+            <span class="muted">to your warehouses</span>
+            @if (Model.TransfersLate > 0) { <span class="status issue">@Model.TransfersLate late (over @StorePortal.Pages.Reports.IndexModel.LateTransferDays days)</span> }
+        </a>
+        <a class="tile" asp-page="/Reports/View" asp-route-report="returns" asp-route-warehouseId="@Model.WarehouseId">
+            <span class="tile-label">Courier returns to confirm</span>
+            <strong>@Display.Qty(Model["returnsWaiting"])</strong>
+            <span class="muted">waiting for the storekeeper</span>
+        </a>
+    </div>
+
+    <h2>Balance of each payment method</h2>
+    <div class="columns">
+        <section class="card">
+            <h3>Money collected this month</h3>
+            <partial name="_Methods" model="Model.Collected" view-data='new ViewDataDictionary(ViewData) { { "report", "payments" }, { "warehouse", Model.WarehouseId }, { "empty", "No payments this month." } }' />
+            @if (Model["collectedNotPosted"] > 0)
+            {
+                <p class="muted small">@Display.Money(Model["collectedNotPosted"]) of this is recorded but not posted by finance yet.</p>
+            }
+        </section>
+        <section class="card">
+            <h3>Money still owed now</h3>
+            <partial name="_Methods" model="Model.Owed" view-data='new ViewDataDictionary(ViewData) { { "report", "owed" }, { "warehouse", Model.WarehouseId }, { "empty", "Nothing is owed." } }' />
+            <p class="muted small">@Display.Money(Model["owedOpenOrders"]) on open orders and @Display.Money(Model["owedInvoices"]) on invoices.</p>
+        </section>
+    </div>
+
+    <div class="columns">
+        <section class="card">
+            <h3>Sales in the last 14 days</h3>
+            <div class="bars" role="img" aria-label="Sales per day in the last 14 days, highest @Display.Money(maxDay)">
+                @foreach (var day in Model.Days)
+                {
+                    <div class="bar" title="@day.Date.ToString("ddd d MMM"): @Display.Money(day.Amount)">
+                        <span class="bar-value">@(day.Amount == maxDay ? Display.Money(day.Amount) : "")</span>
+                        <span class="bar-fill" style="height:@(Math.Max(0, (int)(day.Amount / maxDay * 130)))px"></span>
+                        <span class="bar-label">@day.Date.Day</span>
+                    </div>
+                }
+            </div>
+            <p class="small"><a asp-page="/Reports/View" asp-route-report="sales" asp-route-warehouseId="@Model.WarehouseId">Sales by day</a></p>
+        </section>
+        <section class="card">
+            <h3>Best sellers this month</h3>
+            <table class="plain">
+                <thead><tr><th>Item</th><th class="num">Sold</th><th class="num">Left</th></tr></thead>
+                <tbody>
+                    @foreach (var r in Model.Best)
+                    {
+                        <tr><td>@r.Name</td><td class="num">@Display.Qty(r.Units)</td><td class="num">@Display.Qty(r.Available)</td></tr>
+                    }
+                </tbody>
+            </table>
+            <p class="small"><a asp-page="/Reports/View" asp-route-report="bestSellers" asp-route-warehouseId="@Model.WarehouseId">All items sold</a></p>
+        </section>
+    </div>
+    <p class="muted small">Amounts are in EGP and include VAT.</p>
+}

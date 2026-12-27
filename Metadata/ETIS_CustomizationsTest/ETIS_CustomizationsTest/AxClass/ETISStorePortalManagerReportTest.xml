@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISStorePortalManagerReportTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Sales manager reports of the store portal in company erc: permission, warehouse limit, every report,
+/// and the home page numbers against direct sums. Rolls back.
+/// </summary>
+[SysTestTarget(classStr(ETISStorePortalManagerReport), UtilElementType::Class),
+ SysTestCaseDataDependency('erc')]
+public class ETISStorePortalManagerReportTest extends SysTestCase
+{
+    public const str TestUser   = 'TEST.MANAGER';
+    public const str Password   = 'Start1234';
+    public const str Warehouse  = 'E-Commerce';
+    public const str OtherWh    = 'CR-ALX';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>login</Name>
+				<Source><![CDATA[
+    private str login(NoYes _managerReports)
+    {
+        ETISStorePortalUser          portalUser;
+        ETISStorePortalUserWarehouse userWarehouse;
+
+        ttsbegin;
+        delete_from userWarehouse where userWarehouse.UserId == TestUser;
+        delete_from portalUser where portalUser.UserId == TestUser;
+
+        portalUser.initValue();
+        portalUser.UserId             = TestUser;
+        portalUser.Name               = 'Test manager';
+        portalUser.MustChangePassword = NoYes::No;
+        portalUser.ManagerReports     = _managerReports;
+        portalUser.setPassword(Password);
+        portalUser.insert();
+
+        userWarehouse.UserId           = TestUser;
+        userWarehouse.InventLocationId = Warehouse;
+        userWarehouse.insert();
+        ttscommit;
+
+        return ETISStorePortalJson::construct(new ETISStorePortalService().login(
+            strFmt('{"userId":"%1","password":"%2"}', TestUser, Password))).getStr('data.token');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>report</Name>
+				<Source><![CDATA[
+    private ETISStorePortalJson report(str _token, str _report, str _warehouseId = '')
+    {
+        return ETISStorePortalJson::construct(new ETISStorePortalService().getManagerReport(
+            strFmt('{"token":"%1","report":"%2","warehouseId":"%3","fromDate":"2026-01-01"}', _token, _report, _warehouseId)));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testPermission</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testPermission()
+    {
+        changecompany('erc')
+        {
+            str token = this.login(NoYes::No);
+            this.assertEquals('FORBIDDEN', this.report(token, 'summary').getStr('code'), 'user without the permission');
+
+            token = this.login(NoYes::Yes);
+            this.assertEquals('FORBIDDEN', this.report(token, 'openOrders', OtherWh).getStr('code'), 'warehouse of somebody else');
+            this.assertFalse(this.report(token, 'nonsense').getBool('success'), 'unknown report');
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testReports</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testReports()
+    {
+        container   reports = ['openOrders', 'payments', 'owed', 'sales', 'bestSellers', 'cod', 'stock', 'returns'];
+        SalesTable  salesTable;
+        InventSum   inventSum;
+        ETISStorePortalJson result;
+
+        changecompany('erc')
+        {
+            str token = this.login(NoYes::Yes);
+
+            for (int i = 1; i <= conLen(reports); i++)
+            {
+                str name = conPeek(reports, i);
+                result = this.report(token, name);
+                this.assertTrue(result.getBool('success'), name + ': ' + result.getStr('message'));
+
+                int rows = result.countOf('data');
+                info(strFmt('%1: %2 rows', name, rows));
+                for (int j = 0; j < rows; j++)
+                {
+                    this.assertEquals(Warehouse, result.getStr(strFmt('data[%1].warehouseId', j)), name + ' only shows the assigned warehouse');
+                }
+            }
+
+            select count(RecId) from salesTable
+                where salesTable.InventLocationId == Warehouse
+                   && salesTable.SalesType        == SalesType::Sales
+                   && (salesTable.SalesStatus == SalesStatus::Backorder || salesTable.SalesStatus == SalesStatus::Delivered);
+            select sum(PhysicalInvent) from inventSum
+                where inventSum.InventLocationId == Warehouse
+                   && inventSum.Closed           == NoYes::No;
+
+            result = this.report(token, 'summary');
+            this.assertTrue(result.getBool('success'), 'summary: ' + result.getStr('message'));
+            this.assertEquals(any2Real(salesTable.RecId), result.getReal('data.openOrders'), 'open orders');
+            this.assertEquals(inventSum.PhysicalInvent, result.getReal('data.stockUnits'), 'stock units');
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -83,6 +83,9 @@ public class ETISStorePortalUser extends FormRun
 					<DataField>LockedUntil</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
+					<DataField>ManagerReports</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
 					<DataField>MustChangePassword</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
@@ -292,6 +295,15 @@ public class ETISStorePortalUser extends FormRun
 						<FormControlExtension
 							i:nil="true" />
 						<DataField>Active</DataField>
+						<DataSource>ETISStorePortalUser</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormCheckBoxControl">
+						<Name>Header_ManagerReports</Name>
+						<Type>CheckBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ManagerReports</DataField>
 						<DataSource>ETISStorePortalUser</DataSource>
 					</AxFormControl>
 				</Controls>

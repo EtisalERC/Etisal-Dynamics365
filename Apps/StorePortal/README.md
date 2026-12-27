@@ -104,6 +104,7 @@ D365 has its own session timeout in the parameters), `D365:TimeoutSeconds`.
 | Transfer | Lines with shipped, in-transit and received serial numbers; **Ship** (scan the serials; the count is checked) and **Receive everything**, or receive only what arrived (tick serials by scanning, count other items) and report the rest missing with a note. |
 | New transfer | From one of the user's warehouses to any warehouse; scan serials per line; ship now or later. Created and shipped in one D365 transaction, so nothing is saved if a serial is wrong. |
 | Stock | On hand, reserved and available per item; serial numbers behind the quantity. |
+| Sales manager | Only for portal users with *Sales manager reports* in D365. Sales, open orders, payment methods (collected and owed), cash with couriers, stock, transfers, returns and best sellers of the user's warehouses; each number opens its report, with an Excel download. D365 checks the permission and the warehouses on every call (`getManagerReport`). |
 
 ## 4. Develop
 

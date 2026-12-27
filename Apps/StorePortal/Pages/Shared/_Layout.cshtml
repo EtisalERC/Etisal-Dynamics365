@@ -57,6 +57,10 @@
         else if (signedIn && !User.MustChangePassword())
         {
             <nav class="nav">
+                @if (User.CanSeeManagerReports())
+                {
+                    <a class="@Active("/Reports")" asp-page="/Reports/Index">Sales manager</a>
+                }
                 <a class="@(current == "/Index" ? "active" : "")" asp-page="/Index">My warehouses</a>
                 <a class="@Active("/Transfers/Index")" asp-page="/Transfers/Index" asp-route-direction="incoming">Incoming</a>
                 <a class="@Active("/Transfers/Index")" asp-page="/Transfers/Index" asp-route-direction="outgoing">Outgoing</a>

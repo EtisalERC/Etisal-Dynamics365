@@ -1,0 +1,20 @@
+@model List<StorePortal.Pages.Reports.IndexModel.MethodTotal>
+@if (Model.Count == 0)
+{
+    <p class="muted">@ViewData["empty"]</p>
+}
+else
+{
+    <table class="plain">
+        <tbody>
+            @foreach (var m in Model)
+            {
+                <tr>
+                    <td><a asp-page="/Reports/View" asp-route-report="@ViewData["report"]" asp-route-warehouseId="@ViewData["warehouse"]" asp-route-filter="@m.Method">@m.Method</a></td>
+                    <td class="num">@Display.Money(m.Amount)</td>
+                </tr>
+            }
+        </tbody>
+        <tfoot><tr><th>Total</th><th class="num">@Display.Money(Model.Sum(m => m.Amount))</th></tr></tfoot>
+    </table>
+}

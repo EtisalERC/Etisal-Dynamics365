@@ -186,6 +186,53 @@ public class ETISStorePortalService
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>getManagerReport</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A sales manager report of the user's warehouses:
+    /// {"token","report":"summary|openOrders|payments|owed|sales|bestSellers|cod|stock|returns","warehouseId"?,"fromDate"?,"toDate"?,"soldDays"?,"slowDays"?,"lowStockQty"?}.
+    /// Dates are yyyy-mm-dd; the default period is the current month.
+    /// </summary>
+    public str getManagerReport(str _request)
+    {
+        return this.run(_request, methodStr(ETISStorePortalService, doManagerReport), ETISStorePortalService::AuthSession);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>doManagerReport</Name>
+				<Source><![CDATA[
+    public str doManagerReport()
+    {
+        str warehouseId = req.getStr('warehouseId');
+        Set scope       = assignedWarehouses;
+        ETISStorePortalManagerReport report;
+
+        if (!portalUser.ManagerReports)
+        {
+            this.fail('FORBIDDEN', "Your user cannot open the sales manager reports.");
+        }
+
+        if (warehouseId)
+        {
+            this.checkAssigned(warehouseId);
+            scope = new Set(Types::String);
+            scope.add(warehouseId);
+        }
+
+        report = ETISStorePortalManagerReport::construct(
+            scope,
+            ETISSalesOrderService::isoDate(req.getStr('fromDate'), 'fromDate'),
+            ETISSalesOrderService::isoDate(req.getStr('toDate'), 'toDate'));
+        report.parmStockRules(real2int(req.getReal('soldDays')), real2int(req.getReal('slowDays')), real2int(req.getReal('lowStockQty')));
+
+        return report.run(req.getStr('report'));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>run</Name>
 				<Source><![CDATA[
     /// <summary>
@@ -454,6 +501,7 @@ public class ETISStorePortalService
         writer.writeString('userId', portalUser.UserId);
         writer.writeString('name', portalUser.Name);
         writer.writeBoolean('mustChangePassword', portalUser.MustChangePassword == NoYes::Yes);
+        writer.writeBoolean('managerReports', portalUser.ManagerReports == NoYes::Yes);
         writer.writeString('company', curExt());
 
         writer.beginArray('warehouses');

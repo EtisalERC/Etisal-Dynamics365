@@ -336,6 +336,9 @@ public class ETISStorePortalUser extends common
 				<AxTableFieldGroupField>
 					<DataField>Active</DataField>
 				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ManagerReports</DataField>
+				</AxTableFieldGroupField>
 			</Fields>
 		</AxTableFieldGroup>
 		<AxTableFieldGroup>
@@ -384,6 +387,15 @@ public class ETISStorePortalUser extends common
 			<ExtendedDataType>NoYesId</ExtendedDataType>
 			<HelpText>@ETISStorePortal:ETISStorePortalActiveHelp</HelpText>
 			<Label>@ETISStorePortal:ETISStorePortalActive</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ManagerReports</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>NoYesId</ExtendedDataType>
+			<HelpText>@ETISStorePortal:ETISStorePortalManagerReportsHelp</HelpText>
+			<Label>@ETISStorePortal:ETISStorePortalManagerReports</Label>
 			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""

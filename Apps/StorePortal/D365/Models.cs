@@ -8,6 +8,7 @@ public sealed class SessionInfo
     public string Name { get; set; } = "";
     public bool MustChangePassword { get; set; }
     public string Company { get; set; } = "";
+    public bool ManagerReports { get; set; }
     public List<WarehouseInfo> Warehouses { get; set; } = new();
 }
 

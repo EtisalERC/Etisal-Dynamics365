@@ -1,0 +1,102 @@
+@page "/Reports/{report}"
+@using StorePortal.Reports
+@model StorePortal.Pages.Reports.ViewModel
+@{
+    var def = Model.Definition;
+    ViewData["Title"] = def.Title;
+}
+<p class="small"><a asp-page="/Reports/Index" asp-route-warehouseId="@Model.WarehouseId">Sales manager</a></p>
+<h1>@def.Title</h1>
+<p class="muted">@def.Explanation</p>
+<partial name="_Messages" model="Model" />
+
+<form method="get" class="filters">
+    <label>Warehouse
+        <select asp-for="WarehouseId">
+            <option value="">All my warehouses</option>
+            @foreach (var w in Model.MyWarehouses)
+            {
+                <option value="@w.WarehouseId">@w.Display</option>
+            }
+        </select>
+    </label>
+    @if (def.HasPeriod)
+    {
+        <label>From <input type="date" name="from" value="@Model.From?.ToString("yyyy-MM-dd")" /></label>
+        <label>To <input type="date" name="to" value="@Model.To?.ToString("yyyy-MM-dd")" /></label>
+    }
+    @if (def.FilterKey is not null)
+    {
+        <label>@def.FilterLabel
+            <select name="filter">
+                <option value="">All</option>
+                @foreach (var v in Model.FilterValues)
+                {
+                    <option value="@v" selected="@(v == Model.Filter)">@v</option>
+                }
+            </select>
+        </label>
+    }
+    <button type="submit">Show</button>
+    <button type="submit" name="handler" value="Excel">Download Excel</button>
+</form>
+
+@if (Model.Rows.Count == 0)
+{
+    if (Model.Error is null)
+    {
+        <p class="muted">Nothing to show.</p>
+    }
+}
+else
+{
+    <div class="scroll">
+        <table class="grid">
+            <thead>
+                <tr>@foreach (var c in def.Columns) { <th class="@(c.IsNumber ? "num" : "")">@c.Label</th> }</tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Model.Rows.Take(StorePortal.Pages.Reports.ViewModel.MaxRowsShown))
+                {
+                    <tr>
+                        @foreach (var c in def.Columns)
+                        {
+                            var text = r.Text(c.Key);
+                            switch (c.Kind)
+                            {
+                                case ColumnKind.Money:
+                                    <td class="num">@Display.Money(r.Number(c.Key))</td>
+                                    break;
+                                case ColumnKind.Quantity:
+                                    <td class="num @(c.Key == "daysLate" && r.Number(c.Key) > 0 ? "late" : "")">@Display.Qty(r.Number(c.Key))</td>
+                                    break;
+                                case ColumnKind.Flag:
+                                    <td>@if (text != "") { <span class="status @(text is "Low" or "Waiting for return" ? "issue" : text == "Invoiced" ? "received" : text.StartsWith("Shipped") ? "shipped" : "")">@text</span> }</td>
+                                    break;
+                                case ColumnKind.Date:
+                                    <td class="nowrap">@text</td>
+                                    break;
+                                default:
+                                    <td class="@(c.Key is "customer" or "itemName" or "reason" ? "" : "nowrap")">@text</td>
+                                    break;
+                            }
+                        }
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    @for (var i = 0; i < def.Columns.Length; i++)
+                    {
+                        var c = def.Columns[i];
+                        <td class="@(c.IsNumber ? "num" : "nowrap")">@(i == 0 ? $"{Model.Rows.Count:N0} rows" : !c.Total ? "" : c.Kind == ColumnKind.Money ? Display.Money(Model.Rows.Sum(r => r.Number(c.Key))) : Display.Qty(Model.Rows.Sum(r => r.Number(c.Key))))</td>
+                    }
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    @if (Model.Rows.Count > StorePortal.Pages.Reports.ViewModel.MaxRowsShown)
+    {
+        <p class="muted">Showing the first @StorePortal.Pages.Reports.ViewModel.MaxRowsShown rows. The totals and the Excel file include all of them.</p>
+    }
+}
