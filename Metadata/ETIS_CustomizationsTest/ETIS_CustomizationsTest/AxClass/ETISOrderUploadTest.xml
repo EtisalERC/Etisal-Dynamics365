@@ -783,6 +783,118 @@ public class ETISOrderUploadTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>formatAsPercent</Name>
+				<Source><![CDATA[
+    private System.IO.MemoryStream formatAsPercent(System.IO.Stream _file, int _row)
+    {
+        System.IO.MemoryStream ret = new System.IO.MemoryStream();
+        int                    column;
+        str                    heading;
+
+        using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage(_file))
+        {
+            OfficeOpenXml.ExcelWorksheet worksheet = package.get_Workbook().get_Worksheets().get_Item(ETISOrderUploadColumns::SheetOrders);
+            var cells = worksheet.get_Cells();
+
+            for (column = 1; column <= 12; column++)
+            {
+                var headerCell = cells.get_Item(1, column);
+                heading = headerCell.get_Text();
+
+                if (heading == ETISOrderUploadColumns::Discount)
+                {
+                    var target = cells.get_Item(_row, column);
+                    target.get_Style().get_Numberformat().set_Format('0.00%');
+                }
+            }
+
+            package.SaveAs(ret);
+        }
+
+        ret.set_Position(0);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSalesDiscount</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSalesDiscount()
+    {
+        container         headings = [ETISOrderUploadColumns::OrderReference, ETISOrderUploadColumns::CustomerAccount, ETISOrderUploadColumns::Warehouse,
+            ETISOrderUploadColumns::ItemNumber, ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::UnitPrice, ETISOrderUploadColumns::Discount];
+        CustTable         custTable;
+        InventTableModule module;
+        System.IO.Stream  goodFile;
+        ListEnumerator    idEnum;
+        SalesLine         salesLine;
+        SalesId           salesId;
+        SalesFormLetter   salesFormLetter;
+        CustInvoiceJour   invoice;
+        CustInvoiceTrans  invoiceTrans;
+
+        changecompany('erc')
+        {
+            this.findData();
+            select firstonly custTable where custTable.CustGroup == 'CUST-B2B';
+
+            this.assertSalesRefused(this.fill('Sales', headings, [
+                ['', custTable.AccountNum, StoreWh, plainItem, 1, 100, 101],
+                ['', custTable.AccountNum, StoreWh, plainItem, 1, 100, 0.1],
+                ['', custTable.AccountNum, StoreWh, plainItem, 1, 100, 'ten'],
+                ['', custTable.AccountNum, StoreWh, plainItem, 1, 100, -5]], 'SalesDiscountBad.xlsx'), 'bad discounts');
+
+            goodFile = this.fill('Sales', headings, [
+                ['1', custTable.AccountNum, StoreWh, plainItem, 2, 114, 50],
+                ['2', custTable.AccountNum, StoreWh, plainItem, 1, '',  '10%'],
+                ['3', custTable.AccountNum, StoreWh, plainItem, 1, 200, 0.125]], 'SalesDiscount.xlsx');
+            goodFile = this.formatAsPercent(goodFile, 4);
+
+            ttsbegin;
+            select firstonly forupdate module
+                where module.ItemId     == plainItem
+                   && module.ModuleType == ModuleInventPurchSales::Sales;
+            module.Price     = 777;
+            module.PriceUnit = 1;
+            module.doUpdate();
+
+            idEnum = new ETISSalesOrderUpload().upload(goodFile).getEnumerator();
+            idEnum.moveNext();
+            salesId = idEnum.current();
+            select firstonly salesLine where salesLine.SalesId == salesId;
+            this.assertRealEquals(114, salesLine.SalesPrice);
+            this.assertRealEquals(50, salesLine.LinePercent);
+            this.assertRealEquals(114, salesLine.LineAmount);
+
+            salesFormLetter = SalesFormLetter::construct(DocumentStatus::Invoice);
+            salesFormLetter.update(SalesTable::find(salesId), DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone()),
+                SalesUpdate::All, AccountOrder::None, NoYes::No, NoYes::No);
+            select firstonly invoice where invoice.SalesId == salesId;
+            select firstonly invoiceTrans where invoiceTrans.SalesId == salesId;
+            info(strFmt('invoice %1, VAT %2; line: price %3, discount percent %4, amount %5, tax %6', invoice.InvoiceAmount, invoice.SumTax,
+                invoiceTrans.SalesPrice, invoiceTrans.LinePercent, invoiceTrans.LineAmount, invoiceTrans.LineAmountTax));
+            this.assertRealEquals(114, invoice.InvoiceAmount);
+
+            idEnum.moveNext();
+            select firstonly salesLine where salesLine.SalesId == idEnum.current();
+            this.assertRealEquals(777, salesLine.SalesPrice);
+            this.assertRealEquals(699.3, salesLine.LineAmount);
+
+            // 12.5% typed in Excel is the number 0.125 with a percent format.
+            idEnum.moveNext();
+            select firstonly salesLine where salesLine.SalesId == idEnum.current();
+            this.assertRealEquals(12.5, salesLine.LinePercent);
+            this.assertRealEquals(175, salesLine.LineAmount);
+            ttsabort;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>sharedPhone</Name>
 				<Source><![CDATA[
     /// <summary>
@@ -974,7 +1086,7 @@ public class ETISOrderUploadTest extends SysTestCase
             }
         }
 
-        this.assertEquals(_templateType == 'Transfer' ? 7 : (_templateType == 'Sales' ? 10 : 8), descriptions, 'every column is explained');
+        this.assertEquals(_templateType == 'Transfer' ? 7 : (_templateType == 'Sales' ? 11 : 8), descriptions, 'every column is explained');
     }
 
 ]]></Source>

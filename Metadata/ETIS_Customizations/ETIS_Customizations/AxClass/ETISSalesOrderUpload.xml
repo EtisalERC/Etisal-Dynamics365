@@ -85,6 +85,7 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
         str             custAccount  = this.readCustomer(_row);
         str             priceText    = sheet.getStr(_row, ETISOrderUploadColumns::UnitPrice);
         SalesPrice      price;
+        SalesLinePercent discount    = this.readDiscount(_row);
         boolean         valid;
         str             orderKey;
         container       firstLine;
@@ -110,7 +111,32 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
         }
 
         return [orderKey, [_row, custAccount, warehouse.InventLocationId, location, itemId, qty,
-            priceText != '', price, deliveryDate, sheet.getStr(_row, ETISOrderUploadColumns::CustomerReference)]];
+            priceText != '', price, deliveryDate, sheet.getStr(_row, ETISOrderUploadColumns::CustomerReference), discount]];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readDiscount</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The discount percentage of a row, 10 for 10%. Zero when it is empty.
+    /// </summary>
+    private SalesLinePercent readDiscount(int _row)
+    {
+        boolean          valid;
+        SalesLinePercent ret;
+
+        [valid, ret] = sheet.getPercent(_row, ETISOrderUploadColumns::Discount);
+
+        // Excel stores 10% as 0.1. When the cell lost its percent format, 0.1 would silently be a discount of 0.1%.
+        if (!valid || ret < 0 || ret > 100 || (ret > 0 && ret < 1 && !sheet.isPercent(_row, ETISOrderUploadColumns::Discount)))
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorDiscount", sheet.getStr(_row, ETISOrderUploadColumns::Discount)));
+            ret = 0;
+        }
+
+        return ret;
     }
 
 ]]></Source>
@@ -472,8 +498,10 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
         boolean           hasPrice;
         SalesPrice        price;
         TransDate         deliveryDate;
+        CustRef           customerReference;
+        SalesLinePercent  discount;
 
-        [row, custAccount, warehouseId, location, itemId, qty, hasPrice, price, deliveryDate] = _line;
+        [row, custAccount, warehouseId, location, itemId, qty, hasPrice, price, deliveryDate, customerReference, discount] = _line;
 
         setPrefix(strFmt("@ETISOrderUpload:Row", row));
 
@@ -522,6 +550,16 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
                 ok = checkFailed(strFmt("@ETISOrderUpload:ErrorNoSalesPrice", itemId));
                 return;
             }
+        }
+
+        if (discount)
+        {
+            // The discount in the file is final: it replaces the discounts found by D365.
+            salesLine.LineDisc       = 0;
+            salesLine.LinePercent    = discount;
+            salesLine.MultiLnDisc    = 0;
+            salesLine.MultiLnPercent = 0;
+            salesLine.setPriceDiscChangePolicy(PriceDiscSystemSource::ManualEntry, fieldNum(SalesLine, LinePercent));
         }
 
         salesLine.LineAmount = salesLine.calcLineAmount();

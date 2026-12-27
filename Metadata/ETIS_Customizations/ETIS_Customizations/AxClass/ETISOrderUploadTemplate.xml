@@ -162,6 +162,10 @@ public final class ETISOrderUploadTemplate
                 case 'N':
                     format = '0.00';
                     break;
+                case 'P':
+                    // Excel then keeps the percent sign of a typed 10%, which the upload needs to tell it from 0.1.
+                    format = 'General';
+                    break;
                 case 'D':
                     format = 'yyyy-mm-dd';
                     break;

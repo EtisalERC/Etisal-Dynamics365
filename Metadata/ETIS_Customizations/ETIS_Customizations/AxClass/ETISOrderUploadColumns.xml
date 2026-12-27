@@ -26,6 +26,7 @@ public static class ETISOrderUploadColumns
     public const str ItemNumber      = 'Item number';
     public const str Quantity        = 'Quantity';
     public const str UnitPrice       = 'Unit price';
+    public const str Discount        = 'Discount %';
     public const str DeliveryDate    = 'Delivery date';
     public const str ShipDate        = 'Ship date';
     public const str ReceiptDate     = 'Receipt date';
@@ -85,7 +86,7 @@ public static class ETISOrderUploadColumns
     /// <summary>
     /// The columns of the sales order template.
     /// </summary>
-    /// <returns>A container of [heading, required, type (S text, N number, D date), explanation, example].</returns>
+    /// <returns>A container of [heading, required, type (S text, N number, D date, P percentage), explanation, example].</returns>
     public static container salesColumns()
     {
         return [
@@ -97,6 +98,7 @@ public static class ETISOrderUploadColumns
             [ETISOrderUploadColumns::ItemNumber,        true,  'S', "@ETISOrderUpload:ColItemNumber",          'TCLSPT766UG'],
             [ETISOrderUploadColumns::Quantity,          true,  'N', "@ETISOrderUpload:ColQuantitySales",       '2'],
             [ETISOrderUploadColumns::UnitPrice,         false, 'N', "@ETISOrderUpload:ColUnitPriceSales",      '5000'],
+            [ETISOrderUploadColumns::Discount,          false, 'P', "@ETISOrderUpload:ColDiscount",            '10'],
             [ETISOrderUploadColumns::DeliveryDate,      false, 'D', "@ETISOrderUpload:ColDeliveryDate",        '2027-01-15'],
             [ETISOrderUploadColumns::CustomerReference, false, 'S', "@ETISOrderUpload:ColCustomerReference",   'PO-4471']
         ];

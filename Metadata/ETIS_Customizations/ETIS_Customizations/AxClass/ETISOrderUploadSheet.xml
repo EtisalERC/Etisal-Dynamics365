@@ -210,6 +210,60 @@ public final class ETISOrderUploadSheet
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>isPercent</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether a filled cell shows a percent sign, as text or through its Excel format.
+    /// </summary>
+    public boolean isPercent(int _row, str _heading)
+    {
+        var cells  = worksheet.get_Cells();
+        var range  = cells.get_Item(_row, columns.lookup(strUpr(_heading)));
+        str format = range.get_Style().get_Numberformat().get_Format();
+
+        return strEndsWith(this.getStr(_row, _heading), '%') || strContains(format, '%');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getPercent</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads a percentage: 10, or 10% as text or as an Excel percentage (which Excel stores as 0.1).
+    /// </summary>
+    /// <returns>A container: whether the cell is a valid number (an empty cell is valid), and the percentage, 10 for 10%.</returns>
+    public container getPercent(int _row, str _heading)
+    {
+        str             value = this.getStr(_row, _heading);
+        boolean         percentText = strEndsWith(value, '%');
+        System.Decimal  number;
+        real            ret;
+
+        if (!value)
+        {
+            return [true, 0.0];
+        }
+
+        if (percentText)
+        {
+            value = strLRTrim(subStr(value, 1, strLen(value) - 1));
+        }
+
+        if (!System.Decimal::TryParse(value, System.Globalization.NumberStyles::Number,
+                System.Globalization.CultureInfo::get_InvariantCulture(), byref number))
+        {
+            return [false, 0.0];
+        }
+
+        ret = number;
+
+        return [true, !percentText && this.isPercent(_row, _heading) ? ret * 100 : ret];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>getDate</Name>
 				<Source><![CDATA[
     /// <summary>
