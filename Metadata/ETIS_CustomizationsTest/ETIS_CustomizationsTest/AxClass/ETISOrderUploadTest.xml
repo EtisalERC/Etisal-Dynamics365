@@ -895,6 +895,67 @@ public class ETISOrderUploadTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>testTaxDiscount</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The discount in the tax JSON of real invoices with prices including VAT. Nothing is sent, and all is rolled back.
+    /// </summary>
+    [SysTestMethod]
+    public void testTaxDiscount()
+    {
+        container         headings = [ETISOrderUploadColumns::OrderReference, ETISOrderUploadColumns::CustomerAccount, ETISOrderUploadColumns::Warehouse,
+            ETISOrderUploadColumns::ItemNumber, ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::UnitPrice, ETISOrderUploadColumns::Discount];
+        container         expected = ['"amount":100,"description":"*","discount":100,', '"amount":4385.08772,"description":"*","discount":0,'];
+        container         rows;
+        CustTable         custTable;
+        System.IO.Stream  goodFile;
+        ListEnumerator    idEnum;
+        SalesTable        salesTable;
+        SalesFormLetter   salesFormLetter;
+        CustInvoiceJour   invoice;
+        CustInvoiceTrans  invoiceTrans;
+        str               json;
+        int               i;
+
+        changecompany('erc')
+        {
+            this.findData();
+            select firstonly custTable where custTable.CustGroup == 'CUST-B2C';
+
+            rows = [
+                ['', custTable.AccountNum, StoreWh, plainItem, 2, 114,  50],
+                ['', custTable.AccountNum, StoreWh, plainItem, 1, 4999, '']];
+
+            for (i = 1; i <= conLen(rows); i++)
+            {
+                goodFile = this.fill('Sales', headings, [conPeek(rows, i)], 'SalesTax.xlsx');
+
+                // One transaction per invoice: the stock on dev is just enough for one.
+                ttsbegin;
+                idEnum = new ETISSalesOrderUpload().upload(goodFile).getEnumerator();
+                idEnum.moveNext();
+
+                salesFormLetter = SalesFormLetter::construct(DocumentStatus::Invoice);
+                salesFormLetter.update(SalesTable::find(idEnum.current()), DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone()),
+                    SalesUpdate::All, AccountOrder::None, NoYes::No, NoYes::No);
+                select firstonly invoice where invoice.SalesId == idEnum.current();
+                select firstonly invoiceTrans where invoiceTrans.SalesId == idEnum.current();
+
+                ETISTaxDocumentEnqueue::enqueue(invoice, true);
+                json = new ETISTaxReceiptBuilder().build(ETISTaxDocumentLog::findByInvoice(invoice.RecId));
+                info(strFmt('invoice %1, VAT %2, end discount %3, line amount %4, line tax %5', invoice.InvoiceAmount, invoice.SumTax,
+                    invoice.EndDisc, invoiceTrans.LineAmount, invoiceTrans.LineAmountTax));
+                info(subStr(json, strScan(json, '"extraDiscountAmount"', 1, strLen(json)), 30) + ' ' + subStr(json, strScan(json, '"lines"', 1, strLen(json)), 200));
+
+                this.assertTrue(json like '*' + conPeek(expected, i) + '*', strFmt('tax JSON of invoice %1', i));
+                ttsabort;
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>sharedPhone</Name>
 				<Source><![CDATA[
     /// <summary>

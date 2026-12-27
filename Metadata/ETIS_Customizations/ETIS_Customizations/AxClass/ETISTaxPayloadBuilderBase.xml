@@ -417,17 +417,17 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
         real                quantity    = abs(_trans.Qty);
         real                priceUnit   = _trans.PriceUnit ? _trans.PriceUnit : 1;
         real                unitPrice   = abs(_trans.SalesPrice) / priceUnit;
-        real                lineNet     = abs(_trans.LineAmount);
+        real                lineNet     = abs(_trans.LineAmount);     // never includes VAT, also when the prices do
         real                discount;
 
         if (custInvoiceJour.InclTax)
         {
             // Prices include VAT: the provider gets amounts excluding VAT.
             unitPrice = unitPrice / (1 + taxRate / 100);
-            lineNet   = abs(_trans.LineAmount) - abs(_trans.LineAmountTax);
         }
 
-        discount = max(0, quantity * unitPrice - lineNet);
+        // Rounded: the price excluding VAT has more decimals than the line amount, and that difference is no discount.
+        discount = max(0, decRound(quantity * unitPrice - lineNet, 2));
 
         writer.beginObject();
         writer.writeNumber('amount', unitPrice);
