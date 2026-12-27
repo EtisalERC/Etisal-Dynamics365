@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTransferRegistrationAction</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The bulk registration buttons of the transfer order screen: asks for the location or the file, and registers.
+/// </summary>
+/// <remarks>
+/// Menu item parameters: the enum parameter is the direction (Issue or Receipt); the parameter is Items for the items without
+/// serial numbers, Serials for the Excel upload, Shipped for all shipped serial numbers
+/// (receipt only), or Template for the Excel file to fill in.
+/// </remarks>
+public final class ETISTransferRegistrationAction
+{
+    public const str ActionItems    = 'Items';
+    public const str ActionSerials  = 'Serials';
+    public const str ActionTemplate = 'Template';
+    public const str ActionShipped  = 'Shipped';
+
+    ETISTransferRegistration registration;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISTransferRegistrationAction action = new ETISTransferRegistrationAction();
+        InventTransferTable            header;
+
+        if (_args.dataset() != tableNum(InventTransferTable) || _args.parmEnumType() != enumNum(InventDirection))
+        {
+            throw error(Error::missingRecord(classStr(ETISTransferRegistrationAction)));
+        }
+
+        header = _args.record();
+
+        if (action.run(ETISTransferRegistration::newOrder(header.TransferId, _args.parmEnum()), _args.parm()))
+        {
+            FormRun caller = _args.caller() as FormRun;
+
+            if (caller && caller.dataSource())
+            {
+                caller.dataSource().research(true);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <returns>true if something was registered.</returns>
+    private boolean run(ETISTransferRegistration _registration, str _action)
+    {
+        registration = _registration;
+        registration.checkOrder();
+
+        switch (_action)
+        {
+            case ETISTransferRegistrationAction::ActionTemplate:
+                File::SendFileToUser(ETISTransferSerialFile::buildTemplate(registration), ETISTransferSerialFile::fileName(registration));
+                return false;
+
+            case ETISTransferRegistrationAction::ActionSerials:
+                return this.runSerials();
+
+            case ETISTransferRegistrationAction::ActionItems:
+                return this.runItems();
+
+            case ETISTransferRegistrationAction::ActionShipped:
+                return this.runShippedSerials();
+        }
+
+        throw error(Error::wrongUseOfFunction(funcName()));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runItems</Name>
+				<Source><![CDATA[
+    private boolean runItems()
+    {
+        boolean       confirmed;
+        WMSLocationId location;
+        InventQty     qty;
+
+        if (!registration.openQtyOfOrder(false))
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorOnlySerials", registration.parmTransferId()));
+        }
+
+        [confirmed, location] = this.askLocation();
+
+        if (!confirmed)
+        {
+            return false;
+        }
+
+        qty = registration.registerItems(location);
+        info(strFmt(registration.isIssue() ? "@ETISTransferRegistration:ItemsPicked" : "@ETISTransferRegistration:ItemsRegistered",
+            qty, registration.parmTransferId(), location));
+
+        this.reportOpen();
+
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runSerials</Name>
+				<Source><![CDATA[
+    private boolean runSerials()
+    {
+        boolean       confirmed = true;
+        WMSLocationId location;
+        int           serialCount;
+
+        if (!registration.openQtyOfOrder(true))
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorNoSerialsOpen", registration.parmTransferId()));
+        }
+
+        // Issued serial numbers are taken from the location where they are.
+        if (!registration.isIssue())
+        {
+            [confirmed, location] = this.askLocation();
+        }
+
+        if (!confirmed)
+        {
+            return false;
+        }
+
+        FileUploadTemporaryStorageResult uploadResult = File::GetFileFromUser(classStr(ETISOrderUploadStrategy)) as FileUploadTemporaryStorageResult;
+
+        if (!uploadResult || !uploadResult.getUploadStatus())
+        {
+            return false;
+        }
+
+        try
+        {
+            serialCount = ETISTransferSerialFile::register(registration, uploadResult.openResult(), location);
+        }
+        finally
+        {
+            uploadResult.deleteResult();
+        }
+
+        info(strFmt(registration.isIssue() ? "@ETISTransferRegistration:SerialsPicked" : "@ETISTransferRegistration:SerialsRegistered",
+            serialCount, registration.parmTransferId()));
+
+        this.reportOpen();
+
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runShippedSerials</Name>
+				<Source><![CDATA[
+    private boolean runShippedSerials()
+    {
+        boolean       confirmed;
+        WMSLocationId location;
+        int           serialCount;
+
+        if (!registration.openQtyOfOrder(true))
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorNoSerialsOpen", registration.parmTransferId()));
+        }
+
+        [confirmed, location] = this.askLocation();
+
+        if (!confirmed)
+        {
+            return false;
+        }
+
+        serialCount = registration.registerShippedSerials(location);
+        info(strFmt("@ETISTransferRegistration:SerialsRegistered", serialCount, registration.parmTransferId()));
+
+        this.reportOpen();
+
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>reportOpen</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Tells the user what is still not registered on the order.
+    /// </summary>
+    private void reportOpen()
+    {
+        InventQty openSerials = registration.openQtyOfOrder(true);
+        InventQty openItems   = registration.openQtyOfOrder(false);
+
+        if (openSerials || openItems)
+        {
+            warning(strFmt("@ETISTransferRegistration:StillOpen", registration.parmTransferId(), openSerials, openItems));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>askLocation</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Asks the user for a location of the warehouse, with the default filled in.
+    /// </summary>
+    /// <returns>A container: whether the user confirmed, and the location.</returns>
+    private container askLocation()
+    {
+        Dialog      dialog = new Dialog(registration.isIssue() ? "@ETISTransferRegistration:DialogIssue" : "@ETISTransferRegistration:DialogReceipt");
+        DialogField warehouseField;
+        DialogField locationField;
+
+        dialog.addText(strFmt("@ETISTransferRegistration:DialogOrder", registration.parmTransferId()));
+
+        warehouseField = dialog.addFieldValue(extendedTypeStr(InventLocationId), registration.warehouse().InventLocationId);
+        warehouseField.enabled(false);
+
+        locationField = dialog.addFieldValue(extendedTypeStr(WMSLocationId), registration.defaultLocation());
+        locationField.registerOverrideMethod(methodStr(FormStringControl, lookup), methodStr(ETISTransferRegistrationAction, lookupLocation), this);
+
+        dialog.run();
+
+        if (!dialog.closedOk())
+        {
+            return [false, ''];
+        }
+
+        if (!locationField.value())
+        {
+            throw error("@ETISTransferRegistration:ErrorLocationRequired");
+        }
+
+        return [true, locationField.value()];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lookupLocation</Name>
+				<Source><![CDATA[
+    public void lookupLocation(FormStringControl _control)
+    {
+        WMSLocation::lookupLocationId(_control, registration.warehouse().InventLocationId);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

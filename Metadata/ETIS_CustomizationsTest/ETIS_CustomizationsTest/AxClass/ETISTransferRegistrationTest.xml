@@ -1,0 +1,520 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTransferRegistrationTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the bulk registration of transfer orders in company erc, with files built from the real templates. Everything is rolled back.
+/// The files are saved in C:\Temp\ETISTransferRegistrationTest.
+/// </summary>
+[SysTestTarget(classStr(ETISTransferRegistration), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISTransferRegistrationTest extends SysTestCase
+{
+    public const str OutputFolder = @'C:\Temp\ETISTransferRegistrationTest';
+    public const str FromWh       = 'RET-Alex';
+    public const str ToWh         = 'E-Commerce';
+    public const str TestLocation = 'ETISREGTST';
+    public const str SerialItem   = 'A3959H61';
+    public const str PlainItem    = 'TCLSPT766UG';
+
+    InventTransferId transferId;
+    List             serials;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>freeSerials</Name>
+				<Source><![CDATA[
+    private List freeSerials(InventLocationId _warehouse, int _count)
+    {
+        InventSum inventSum;
+        InventDim inventDim;
+        List      ret = new List(Types::String);
+
+        while select inventSerialId from inventDim
+            where inventDim.InventLocationId == _warehouse
+               && inventDim.inventSerialId   != ''
+            exists join inventSum
+                where inventSum.InventDimId   == inventDim.inventDimId
+                   && inventSum.ItemId        == SerialItem
+                   && inventSum.Closed        == NoYes::No
+                   && inventSum.AvailPhysical >= 1
+        {
+            if (ret.elements() < _count)
+            {
+                ret.addEnd(inventDim.inventSerialId);
+            }
+        }
+
+        this.assertEquals(_count, ret.elements(), 'free serial numbers in ' + _warehouse);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>at</Name>
+				<Source><![CDATA[
+    private str at(List _list, int _index)
+    {
+        ListEnumerator listEnum = _list.getEnumerator();
+        int            i;
+
+        for (i = 1; i <= _index; i++)
+        {
+            listEnum.moveNext();
+        }
+
+        return listEnum.current();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// An order with 3 serialized pieces on two lines, and 1 piece without serial number.
+    /// </summary>
+    private void createOrder()
+    {
+        ETISStorePortalTransfer transfer = ETISStorePortalTransfer::construct('');
+        InventTransferTable     header   = transfer.createHeader(FromWh, ToWh);
+
+        transfer.addLine(header, SerialItem, 2, 1);
+        transfer.addLine(header, PlainItem, 1, 2, FromWh);
+        transfer.addLine(header, SerialItem, 1, 3, FromWh);
+
+        transferId = header.TransferId;
+        serials    = this.freeSerials(FromWh, 4);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createLocation</Name>
+				<Source><![CDATA[
+    private void createLocation(InventLocationId _warehouse)
+    {
+        WMSLocation location;
+        WMSLocation template;
+
+        select firstonly template where template.inventLocationId == _warehouse;
+        location.data(template);
+        location.wMSLocationId = TestLocation;
+        location.checkText     = '';
+        location.doInsert();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>registration</Name>
+				<Source><![CDATA[
+    private ETISTransferRegistration registration(boolean _issue)
+    {
+        return ETISTransferRegistration::newOrder(transferId, _issue ? InventDirection::Issue : InventDirection::Receipt);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>file</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The real template of the order, with values set in the given cells.
+    /// </summary>
+    /// <param name = "_cells">Containers of [row, column, value].</param>
+    private System.IO.Stream file(boolean _issue, container _cells, str _fileName)
+    {
+        ETISTransferRegistration registration = this.registration(_issue);
+        System.IO.MemoryStream   template = ETISTransferSerialFile::buildTemplate(registration);
+        System.IO.MemoryStream   ret = new System.IO.MemoryStream();
+        int i;
+        int row;
+        int column;
+        str value;
+
+        System.IO.Directory::CreateDirectory(OutputFolder);
+        System.IO.File::WriteAllBytes(OutputFolder + @'\' + ETISTransferSerialFile::fileName(registration), template.ToArray());
+        template.set_Position(0);
+
+        using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage(template))
+        {
+            OfficeOpenXml.ExcelWorksheet worksheet = package.get_Workbook().get_Worksheets().get_Item(ETISTransferSerialFile::SheetSerials);
+            var cells = worksheet.get_Cells();
+
+            for (i = 1; i <= conLen(_cells); i++)
+            {
+                [row, column, value] = conPeek(_cells, i);
+                var cell = cells.get_Item(row, column);
+                cell.set_Value(value);
+            }
+
+            package.SaveAs(ret);
+        }
+
+        System.IO.File::WriteAllBytes(OutputFolder + @'\' + _fileName, ret.ToArray());
+        ret.set_Position(0);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>upload</Name>
+				<Source><![CDATA[
+    private int upload(boolean _issue, container _cells, str _fileName, WMSLocationId _location = '')
+    {
+        return ETISTransferSerialFile::register(this.registration(_issue), this.file(_issue, _cells, _fileName), _location);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>post</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Posts the shipment of what is picked or the receipt of what is registered, as the storekeeper does.
+    /// </summary>
+    private void post(boolean _issue)
+    {
+        InventTransferParmTable parm;
+
+        parm.initParmDefault();
+        parm.ParmId     = RunBaseMultiParm::getSysParmId();
+        parm.TransferId = transferId;
+        parm.TransDate  = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+
+        if (_issue)
+        {
+            parm.UpdateType    = InventTransferUpdateType::Shipment;
+            parm.ShipUpdateQty = InventTransferShipUpdateQty::PickedQty;
+            parm.EditLines     = NoYes::No;
+            parm.insert();
+            InventTransferMultiShip::construct().runUpdate(parm);
+        }
+        else
+        {
+            parm.UpdateType       = InventTransferUpdateType::Receive;
+            parm.ReceiveUpdateQty = InventTransferReceiveUpdateQty::All;
+            parm.EditLines        = NoYes::Yes;
+            parm.ExplodeLines     = NoYes::Yes;
+            parm.insert();
+            parm.createLines(NoYes::Yes);
+            InventTransferMultiReceive::construct().runUpdate(parm);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>qtyIn</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The quantity of the order in a status and location.
+    /// </summary>
+    private InventQty qtyIn(StatusReceipt _receipt, StatusIssue _issue, WMSLocationId _location)
+    {
+        InventTransferLine line;
+        InventTransOrigin  origin;
+        InventTrans        inventTrans;
+        InventDim          inventDim;
+        InventQty          ret;
+
+        while select InventTransId, InventTransIdReceive from line
+            where line.TransferId == transferId
+        {
+            InventTransId lotId = _issue == StatusIssue::None ? line.InventTransIdReceive : line.InventTransId;
+
+            select sum(Qty) from inventTrans
+                where inventTrans.StatusReceipt == _receipt
+                   && inventTrans.StatusIssue   == _issue
+                exists join origin
+                    where origin.RecId         == inventTrans.InventTransOrigin
+                       && origin.InventTransId == lotId
+                exists join inventDim
+                    where inventDim.inventDimId   == inventTrans.inventDimId
+                       && inventDim.wMSLocationId == _location;
+
+            ret += abs(inventTrans.Qty);
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>shipOrder</Name>
+				<Source><![CDATA[
+    private void shipOrder()
+    {
+        this.registration(true).registerItems(FromWh);
+        this.upload(true, [[2, 3, this.at(serials, 1)], [3, 3, this.at(serials, 2)], [4, 3, this.at(serials, 3)]], 'IssueAll.xlsx');
+        this.post(true);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testFullFlow</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testFullFlow()
+    {
+        changecompany('erc')
+        {
+            ttsbegin;
+            this.createOrder();
+            this.createLocation(ToWh);
+
+            // Issue
+            this.assertRealEquals(1, this.registration(true).registerItems(FromWh), 0.001, 'item without serial number');
+            this.assertRealEquals(1, this.qtyIn(StatusReceipt::None, StatusIssue::Picked, FromWh), 0.001, 'one piece picked');
+
+            this.assertEquals(2, this.upload(true, [[2, 3, this.at(serials, 1)], [4, 3, this.at(serials, 2)]], 'IssuePart.xlsx'), 'rows without serial skipped');
+            this.assertRealEquals(1, this.registration(true).openQtyOfOrder(true), 0.001, 'one serial open');
+            this.assertRealEquals(3, this.qtyIn(StatusReceipt::None, StatusIssue::Picked, FromWh), 0.001, 'three pieces picked');
+
+            this.assertEquals(1, this.upload(true, [[2, 3, strLwr(this.at(serials, 3))]], 'IssueRest.xlsx'), 'lower case, second upload');
+            this.assertRealEquals(4, this.qtyIn(StatusReceipt::None, StatusIssue::Picked, FromWh), 0.001, 'all picked');
+            this.assertEquals(enum2Str(InventTransferStatus::Created), enum2Str(InventTransferTable::find(transferId).TransferStatus), 'not posted');
+
+            this.post(true);
+            this.assertEquals(enum2Str(InventTransferStatus::Shipped), enum2Str(InventTransferTable::find(transferId).TransferStatus), 'shipped');
+
+            // Receipt
+            this.assertEquals(1, this.upload(false, [[2, 3, this.at(serials, 2)], [2, 4, TestLocation]], 'ReceivePart.xlsx', ToWh), 'location of the row');
+            this.assertRealEquals(1, this.qtyIn(StatusReceipt::Registered, StatusIssue::None, TestLocation), 0.001, 'registered in the row location');
+            this.assertEquals(2, this.registration(false).registerShippedSerials(ToWh), 'the other shipped serials');
+            this.assertRealEquals(1, this.registration(false).registerItems(TestLocation), 0.001, 'item without serial number');
+            this.assertRealEquals(2, this.qtyIn(StatusReceipt::Registered, StatusIssue::None, ToWh), 0.001, 'serials registered');
+            this.assertRealEquals(2, this.qtyIn(StatusReceipt::Registered, StatusIssue::None, TestLocation), 0.001, 'item registered');
+            this.assertEquals(enum2Str(InventTransferStatus::Shipped), enum2Str(InventTransferTable::find(transferId).TransferStatus), 'receipt not posted');
+
+            this.post(false);
+            this.assertEquals(enum2Str(InventTransferStatus::Received), enum2Str(InventTransferTable::find(transferId).TransferStatus), 'received');
+            this.assertRealEquals(2, this.qtyIn(StatusReceipt::Purchased, StatusIssue::None, TestLocation), 0.001, 'received in the registered location');
+            this.assertRealEquals(2, this.qtyIn(StatusReceipt::Purchased, StatusIssue::None, ToWh), 0.001, 'serials received');
+
+            this.checkOtherLocation();
+            ttsabort;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkOtherLocation</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Issues from another location than the one on the order line.
+    /// </summary>
+    private void checkOtherLocation()
+    {
+        ETISStorePortalTransfer transfer = ETISStorePortalTransfer::construct('');
+        InventTransferTable     header   = transfer.createHeader(ToWh, FromWh);
+
+        transfer.addLine(header, PlainItem, 1, 1, ToWh);
+        transferId = header.TransferId;
+
+        this.registration(true).registerItems(TestLocation);
+        this.assertRealEquals(1, this.qtyIn(StatusReceipt::None, StatusIssue::Picked, TestLocation), 0.001, 'picked in the chosen location');
+        this.post(true);
+        this.assertEquals(enum2Str(InventTransferStatus::Shipped), enum2Str(InventTransferTable::find(transferId).TransferStatus), 'shipped from the chosen location');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertRefused</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Runs a case that must be refused with a message that contains the given text.
+    /// </summary>
+    private void assertRefused(int _case, str _text)
+    {
+        boolean refused;
+        int     line = infologLine();
+        str     messages;
+
+        try
+        {
+            ttsbegin;
+            this.createOrder();
+            this.runCase(_case);
+            ttsabort;
+        }
+        catch
+        {
+            refused = true;
+        }
+
+        for (line = line + 1; line <= infologLine(); line++)
+        {
+            messages += infolog.text(line) + '\n';
+        }
+
+        info(strFmt('case %1: %2', _case, messages));
+        this.assertTrue(refused, strFmt('case %1 must be refused', _case));
+        this.assertTrue(strScan(messages, _text, 1, strLen(messages)) != 0, strFmt('case %1 must say: %2', _case, _text));
+        this.assertFalse(InventTransferTable::exist(transferId), 'rolled back');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addAllStock</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Adds a second line for all the stock of the item, so that both lines together need more than there is.
+    /// </summary>
+    private void addAllStock()
+    {
+        InventDim     inventDim;
+        InventDimParm inventDimParm;
+
+        inventDim.InventLocationId = FromWh;
+        inventDim.wMSLocationId    = FromWh;
+        inventDimParm.initFromInventDim(inventDim);
+
+        ETISStorePortalTransfer::construct('').addLine(InventTransferTable::find(transferId), PlainItem,
+            InventOnhand::newParameters(PlainItem, inventDim, inventDimParm).availPhysical(), 4, FromWh);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runCase</Name>
+				<Source><![CDATA[
+    private void runCase(int _case)
+    {
+        str s1 = this.at(serials, 1);
+        str s2 = this.at(serials, 2);
+        str s3 = this.at(serials, 3);
+        str s4 = this.at(serials, 4);
+
+        switch (_case)
+        {
+            case 1:
+                this.upload(true, [[2, 3, s1], [3, 3, 'NOSUCHSERIAL']], 'BadUnknown.xlsx');
+                break;
+            case 2:
+                this.upload(true, [[2, 3, s1], [3, 3, s1]], 'BadTwice.xlsx');
+                break;
+            case 3:
+                this.upload(true, [[2, 3, s1], [3, 3, s2], [4, 3, s3], [5, 2, SerialItem], [5, 3, s4]], 'BadTooMany.xlsx');
+                break;
+            case 4:
+                this.upload(true, [[2, 1, 'OTHER'], [2, 3, s1]], 'BadOrder.xlsx');
+                break;
+            case 5:
+                this.upload(true, [[2, 2, PlainItem], [2, 3, s1]], 'BadItem.xlsx');
+                break;
+            case 6:
+                this.upload(true, conNull(), 'BadEmpty.xlsx');
+                break;
+            case 7:
+                this.upload(true, [[2, 3, s1]], 'IssueOne.xlsx');
+                this.upload(true, [[2, 3, s1]], 'BadAgain.xlsx');
+                break;
+            case 8:
+                this.registration(true).registerItems('NOLOCATION');
+                break;
+            case 9:
+                this.createLocation(FromWh);
+                this.registration(true).registerItems(TestLocation);
+                break;
+            case 10:
+                this.registration(false).registerItems(ToWh);
+                break;
+            case 11:
+                this.shipOrder();
+                this.upload(false, [[2, 3, s1], [3, 3, s4]], 'BadNotShipped.xlsx', ToWh);
+                break;
+            case 12:
+                this.shipOrder();
+                this.registration(false).registerShippedSerials(ToWh);
+                this.registration(false).registerShippedSerials(ToWh);
+                break;
+            case 13:
+                this.registration(true).registerItems(FromWh);
+                this.registration(true).registerItems(FromWh);
+                break;
+            case 14:
+                this.addAllStock();
+                this.registration(true).registerItems(FromWh);
+                break;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testRefused</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testRefused()
+    {
+        changecompany('erc')
+        {
+            this.assertRefused(1, 'NOSUCHSERIAL of item A3959H61 is not available in warehouse');
+            this.assertRefused(2, 'is in the file twice');
+            this.assertRefused(3, 'is more than the transfer order needs');
+            this.assertRefused(4, 'the file is for transfer order OTHER');
+            this.assertRefused(5, 'has no serial numbers');
+            this.assertRefused(6, 'The file has no serial numbers');
+            this.assertRefused(7, 'is already registered');
+            this.assertRefused(8, 'Location NOLOCATION does not exist');
+            this.assertRefused(9, 'needed in location ETISREGTST');
+            this.assertRefused(10, 'must be shipped first');
+            this.assertRefused(11, 'is not in transit');
+            this.assertRefused(12, 'no serialized items left');
+            this.assertRefused(13, 'no items without serial numbers left');
+            this.assertRefused(14, 'needed in location RET-Alex');
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testButtons</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testButtons()
+    {
+        container names = [menuItemActionStr(ETISTransferIssueItems), menuItemActionStr(ETISTransferIssueSerials), menuItemActionStr(ETISTransferIssueTemplate),
+            menuItemActionStr(ETISTransferReceiptItems), menuItemActionStr(ETISTransferReceiptShipped), menuItemActionStr(ETISTransferReceiptSerials),
+            menuItemActionStr(ETISTransferReceiptTemplate)];
+        int       i;
+
+        changecompany('erc')
+        {
+            Args    args    = new Args(formStr(InventTransferOrders));
+            FormRun formRun = classFactory.formRunClass(args);
+
+            formRun.init();
+            formRun.run();
+
+            for (i = 1; i <= conLen(names); i++)
+            {
+                FormFunctionButtonControl button = formRun.design().controlName(conPeek(names, i) + 'Button') as FormFunctionButtonControl;
+                this.assertTrue(button != null, 'no button ' + conPeek(names, i));
+                info(strFmt('%1 (%2), visible %3', button.labelText(), button.menuItemName(), button.visible()));
+                this.assertTrue(button.visible(), conPeek(names, i));
+            }
+
+            formRun.close();
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

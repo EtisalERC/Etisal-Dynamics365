@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxMenuItemAction xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V1">
+	<Name>ETISTransferIssueItems</Name>
+	<EnumParameter>Issue</EnumParameter>
+	<EnumTypeParameter>InventDirection</EnumTypeParameter>
+	<HelpText>@ETISTransferRegistration:IssueItemsHelp</HelpText>
+	<Label>@ETISTransferRegistration:IssueItems</Label>
+	<Object>ETISTransferRegistrationAction</Object>
+	<ObjectType>Class</ObjectType>
+	<Parameters>Items</Parameters>
+</AxMenuItemAction>

@@ -5,6 +5,9 @@
 		<AxSecurityPrivilegeReference>
 			<Name>ETISTransferOrderUploadRun</Name>
 		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISTransferRegistrationRun</Name>
+		</AxSecurityPrivilegeReference>
 	</Privileges>
 	<PropertyModifications />
 </AxSecurityDutyExtension>

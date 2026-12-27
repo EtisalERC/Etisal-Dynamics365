@@ -1217,6 +1217,66 @@
       <Name>ETISOrderUpload_en-US</Name>
       <Link>Label Files\ETISOrderUpload_en-US</Link>
     </Content>
+    <Content Include="AxClass\ETISTransferRegistration">
+      <SubType>Content</SubType>
+      <Name>ETISTransferRegistration</Name>
+      <Link>Classes\ETISTransferRegistration</Link>
+    </Content>
+    <Content Include="AxClass\ETISTransferRegistrationAction">
+      <SubType>Content</SubType>
+      <Name>ETISTransferRegistrationAction</Name>
+      <Link>Classes\ETISTransferRegistrationAction</Link>
+    </Content>
+    <Content Include="AxClass\ETISTransferSerialFile">
+      <SubType>Content</SubType>
+      <Name>ETISTransferSerialFile</Name>
+      <Link>Classes\ETISTransferSerialFile</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTransferIssueItems">
+      <SubType>Content</SubType>
+      <Name>ETISTransferIssueItems</Name>
+      <Link>Action Menu Items\ETISTransferIssueItems</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTransferIssueSerials">
+      <SubType>Content</SubType>
+      <Name>ETISTransferIssueSerials</Name>
+      <Link>Action Menu Items\ETISTransferIssueSerials</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTransferIssueTemplate">
+      <SubType>Content</SubType>
+      <Name>ETISTransferIssueTemplate</Name>
+      <Link>Action Menu Items\ETISTransferIssueTemplate</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTransferReceiptItems">
+      <SubType>Content</SubType>
+      <Name>ETISTransferReceiptItems</Name>
+      <Link>Action Menu Items\ETISTransferReceiptItems</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTransferReceiptSerials">
+      <SubType>Content</SubType>
+      <Name>ETISTransferReceiptSerials</Name>
+      <Link>Action Menu Items\ETISTransferReceiptSerials</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTransferReceiptShipped">
+      <SubType>Content</SubType>
+      <Name>ETISTransferReceiptShipped</Name>
+      <Link>Action Menu Items\ETISTransferReceiptShipped</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISTransferReceiptTemplate">
+      <SubType>Content</SubType>
+      <Name>ETISTransferReceiptTemplate</Name>
+      <Link>Action Menu Items\ETISTransferReceiptTemplate</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISTransferRegistrationRun">
+      <SubType>Content</SubType>
+      <Name>ETISTransferRegistrationRun</Name>
+      <Link>Security Privileges\ETISTransferRegistrationRun</Link>
+    </Content>
+    <Content Include="AxLabelFile\ETISTransferRegistration_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISTransferRegistration_en-US</Name>
+      <Link>Label Files\ETISTransferRegistration_en-US</Link>
+    </Content>
     <Content Include="AxClass\ETISPriceUploadColumns">
       <SubType>Content</SubType>
       <Name>ETISPriceUploadColumns</Name>

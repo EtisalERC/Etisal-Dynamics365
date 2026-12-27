@@ -1,0 +1,301 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTransferSerialFile</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The Excel file with the serial numbers of a transfer order: builds the file to fill in, and reads it.
+/// </summary>
+public static class ETISTransferSerialFile
+{
+    public const str SheetSerials  = 'Serials';
+    public const str TransferOrder = 'Transfer order';
+    public const str SerialNumber  = 'Serial number';
+    public const str Location      = 'Location';
+
+    private const int MaxTemplateRows = 5000;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>fileName</Name>
+				<Source><![CDATA[
+    public static str fileName(ETISTransferRegistration _registration)
+    {
+        return strFmt('%1_%2.xlsx', _registration.isIssue() ? 'IssueSerials' : 'ReceiveSerials', _registration.parmTransferId());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>columns</Name>
+				<Source><![CDATA[
+    /// <returns>A container of [heading, required, explanation].</returns>
+    public static container columns(boolean _issue)
+    {
+        container ret = [
+            [ETISTransferSerialFile::TransferOrder, false, "@ETISTransferRegistration:ColTransferOrder"],
+            [ETISOrderUploadColumns::ItemNumber,    true,  "@ETISTransferRegistration:ColItem"],
+            [ETISTransferSerialFile::SerialNumber,  true,  _issue ? "@ETISTransferRegistration:ColSerialIssue" : "@ETISTransferRegistration:ColSerialReceipt"]];
+
+        if (!_issue)
+        {
+            ret += [[ETISTransferSerialFile::Location, false, "@ETISTransferRegistration:ColLocation"]];
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>buildTemplate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Builds the file to fill in: one row for every serial number that is still open on the order.
+    /// </summary>
+    public static System.IO.MemoryStream buildTemplate(ETISTransferRegistration _registration)
+    {
+        System.IO.MemoryStream stream = new System.IO.MemoryStream();
+
+        if (!_registration.openQtyOfOrder(true))
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorNoSerialsOpen", _registration.parmTransferId()));
+        }
+
+        using (OfficeOpenXml.ExcelPackage package = new OfficeOpenXml.ExcelPackage())
+        {
+            OfficeOpenXml.ExcelWorksheets worksheets = package.get_Workbook().get_Worksheets();
+
+            ETISTransferSerialFile::addSerials(worksheets.Add(ETISTransferSerialFile::SheetSerials), _registration);
+            ETISTransferSerialFile::addInstructions(worksheets.Add(ETISOrderUploadColumns::SheetHelp), _registration.isIssue());
+
+            package.SaveAs(stream);
+        }
+
+        stream.set_Position(0);
+
+        return stream;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setCell</Name>
+				<Source><![CDATA[
+    private static void setCell(OfficeOpenXml.ExcelWorksheet _worksheet, int _row, int _column, str _value, boolean _bold = false)
+    {
+        var cells = _worksheet.get_Cells();
+        var cell  = cells.get_Item(_row, _column);
+
+        cell.set_Value(_value);
+
+        if (_bold)
+        {
+            cell.get_Style().get_Font().set_Bold(true);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addSerials</Name>
+				<Source><![CDATA[
+    private static void addSerials(OfficeOpenXml.ExcelWorksheet _worksheet, ETISTransferRegistration _registration)
+    {
+        container          definitions = ETISTransferSerialFile::columns(_registration.isIssue());
+        InventTransferLine line;
+        InventTransferId   transferId = _registration.parmTransferId();
+        str                heading;
+        boolean            required;
+        int                column;
+        int                row = 1;
+        int                open;
+        int                i;
+        var                cells = _worksheet.get_Cells();
+
+        for (column = 1; column <= conLen(definitions); column++)
+        {
+            [heading, required] = conPeek(definitions, column);
+            ETISTransferSerialFile::setCell(_worksheet, 1, column, required ? heading + ' *' : heading, true);
+            _worksheet.Column(column).set_Width(26);
+
+            // Text format keeps leading zeros and long serial numbers as typed.
+            var body = cells.get_Item(2, column, MaxTemplateRows + 1, column);
+            body.get_Style().get_Numberformat().set_Format('@');
+        }
+
+        while select line
+            order by LineNum
+            where line.TransferId == transferId
+        {
+            if (!ETISStorePortalTransfer::isSerialTracked(line.ItemId))
+            {
+                continue;
+            }
+
+            open = real2int(_registration.openQty(line));
+
+            for (i = 1; i <= open && row <= MaxTemplateRows; i++)
+            {
+                row++;
+                ETISTransferSerialFile::setCell(_worksheet, row, 1, transferId);
+                ETISTransferSerialFile::setCell(_worksheet, row, 2, line.ItemId);
+            }
+        }
+
+        _worksheet.get_View().FreezePanes(2, 1);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addInstructions</Name>
+				<Source><![CDATA[
+    private static void addInstructions(OfficeOpenXml.ExcelWorksheet _worksheet, boolean _issue)
+    {
+        container definitions = ETISTransferSerialFile::columns(_issue);
+        container notes = ["@ETISTransferRegistration:HelpFill", "@ETISTransferRegistration:HelpAllOrNothing",
+            _issue ? "@ETISTransferRegistration:HelpNotShipped" : "@ETISTransferRegistration:HelpNotReceived"];
+        str       heading;
+        boolean   required;
+        str       description;
+        int       row;
+        int       i;
+
+        for (i = 1; i <= conLen(notes); i++)
+        {
+            row++;
+            ETISTransferSerialFile::setCell(_worksheet, row, 1, conPeek(notes, i));
+        }
+
+        row += 2;
+        ETISTransferSerialFile::setCell(_worksheet, row, 1, "@ETISOrderUpload:HelpColumn", true);
+        ETISTransferSerialFile::setCell(_worksheet, row, 2, "@ETISOrderUpload:HelpRequired", true);
+        ETISTransferSerialFile::setCell(_worksheet, row, 3, "@ETISOrderUpload:HelpDescription", true);
+
+        for (i = 1; i <= conLen(definitions); i++)
+        {
+            [heading, required, description] = conPeek(definitions, i);
+            row++;
+            ETISTransferSerialFile::setCell(_worksheet, row, 1, heading);
+            ETISTransferSerialFile::setCell(_worksheet, row, 2, required ? "@ETISOrderUpload:HelpYes" : "@ETISOrderUpload:HelpNo");
+            ETISTransferSerialFile::setCell(_worksheet, row, 3, description);
+        }
+
+        _worksheet.Column(1).set_Width(20);
+        _worksheet.Column(2).set_Width(12);
+        _worksheet.Column(3).set_Width(100);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>register</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Registers the serial numbers of a file on the order.
+    /// </summary>
+    /// <param name = "_location">Receipt only: the location of the rows without one.</param>
+    /// <returns>The number of registered serial numbers.</returns>
+    public static int register(ETISTransferRegistration _registration, System.IO.Stream _stream, WMSLocationId _location = '')
+    {
+        System.IO.MemoryStream memoryStream = new System.IO.MemoryStream();
+        List                   rows;
+
+        _stream.CopyTo(memoryStream);
+        memoryStream.set_Position(0);
+
+        using (OfficeOpenXml.ExcelPackage package = ETISOrderUpload::openPackage(memoryStream))
+        {
+            rows = ETISTransferSerialFile::readRows(ETISOrderUploadSheet::construct(package, ETISTransferSerialFile::SheetSerials), _registration, _location);
+        }
+
+        return _registration.registerSerials(rows);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readRows</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads the rows with a serial number. Rows of the template that were left without one are not registered.
+    /// </summary>
+    private static List readRows(ETISOrderUploadSheet _sheet, ETISTransferRegistration _registration, WMSLocationId _location)
+    {
+        container definitions = ETISTransferSerialFile::columns(_registration.isIssue());
+        container definition;
+        List      rows = new List(Types::Container);
+        boolean   ok   = true;
+        str       transferId;
+        str       itemId;
+        str       serialId;
+        str       rowLocation;
+        int       i;
+        int       row;
+
+        for (i = 1; i <= conLen(definitions); i++)
+        {
+            definition = conPeek(definitions, i);
+
+            if (conPeek(definition, 2) && !_sheet.hasColumn(conPeek(definition, 1)))
+            {
+                ok = checkFailed(strFmt("@ETISOrderUpload:ErrorColumnMissing", conPeek(definition, 1)));
+            }
+        }
+
+        for (row = 2; ok && row <= _sheet.parmLastRow(); row++)
+        {
+            serialId = _sheet.getStr(row, ETISTransferSerialFile::SerialNumber);
+
+            if (serialId)
+            {
+                rows.addEnd([row, _sheet.getStr(row, ETISOrderUploadColumns::ItemNumber), serialId, _sheet.getStr(row, ETISTransferSerialFile::Location)]);
+            }
+        }
+
+        if (ok && !rows.elements())
+        {
+            ok = checkFailed("@ETISTransferRegistration:ErrorNoSerials");
+        }
+
+        ListEnumerator rowEnum = rows.getEnumerator();
+        List           ret     = new List(Types::Container);
+
+        while (rowEnum.moveNext())
+        {
+            [row, itemId, serialId, rowLocation] = rowEnum.current();
+            transferId = _sheet.getStr(row, ETISTransferSerialFile::TransferOrder);
+
+            if (transferId && strUpr(transferId) != strUpr(_registration.parmTransferId()))
+            {
+                ok = checkFailed(strFmt("@ETISOrderUpload:ErrorRow", row, strFmt("@ETISTransferRegistration:ErrorOtherOrder", transferId, _registration.parmTransferId())));
+            }
+
+            if (!itemId)
+            {
+                ok = checkFailed(strFmt("@ETISOrderUpload:ErrorRow", row, strFmt("@ETISOrderUpload:ErrorRequired", ETISOrderUploadColumns::ItemNumber)));
+            }
+
+            if (strLen(serialId) > new SysDictType(extendedTypeNum(InventSerialId)).stringLen())
+            {
+                ok = checkFailed(strFmt("@ETISOrderUpload:ErrorRow", row, strFmt("@ETISTransferRegistration:ErrorSerialLength", serialId)));
+            }
+
+            ret.addEnd([row, itemId, serialId, rowLocation ? rowLocation : _location]);
+        }
+
+        if (!ok)
+        {
+            throw error("@ETISTransferRegistration:ErrorNothingRegistered");
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

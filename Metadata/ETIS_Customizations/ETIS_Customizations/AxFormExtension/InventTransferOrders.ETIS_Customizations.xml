@@ -39,6 +39,115 @@
 			<PositionType>AfterItem</PositionType>
 			<PreviousSibling>FunctionsButtonGroup</PreviousSibling>
 		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISIssueRegistrationExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormButtonGroupControl">
+				<Name>ETISIssueRegistrationGroup</Name>
+				<Type>ButtonGroup</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISTransferIssueItemsButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataSource>InventTransferTable</DataSource>
+						<MenuItemName>ETISTransferIssueItems</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>Yes</NeedsRecord>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISTransferIssueSerialsButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataSource>InventTransferTable</DataSource>
+						<MenuItemName>ETISTransferIssueSerials</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>Yes</NeedsRecord>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISTransferIssueTemplateButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataSource>InventTransferTable</DataSource>
+						<MenuItemName>ETISTransferIssueTemplate</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>Yes</NeedsRecord>
+					</AxFormControl>
+				</Controls>
+				<Caption>@ETISTransferRegistration:GroupIssue</Caption>
+			</FormControl>
+			<Parent>ShipmentTab</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>ShipmentOperations</PreviousSibling>
+		</AxFormExtensionControl>
+		<AxFormExtensionControl xmlns="">
+			<Name>ETISReceiptRegistrationExt</Name>
+			<FormControl xmlns=""
+				i:type="AxFormButtonGroupControl">
+				<Name>ETISReceiptRegistrationGroup</Name>
+				<Type>ButtonGroup</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISTransferReceiptItemsButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataSource>InventTransferTable</DataSource>
+						<MenuItemName>ETISTransferReceiptItems</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>Yes</NeedsRecord>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISTransferReceiptShippedButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataSource>InventTransferTable</DataSource>
+						<MenuItemName>ETISTransferReceiptShipped</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>Yes</NeedsRecord>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISTransferReceiptSerialsButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataSource>InventTransferTable</DataSource>
+						<MenuItemName>ETISTransferReceiptSerials</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>Yes</NeedsRecord>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormMenuFunctionButtonControl">
+						<Name>ETISTransferReceiptTemplateButton</Name>
+						<Type>MenuFunctionButton</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataSource>InventTransferTable</DataSource>
+						<MenuItemName>ETISTransferReceiptTemplate</MenuItemName>
+						<MenuItemType>Action</MenuItemType>
+						<NeedsRecord>Yes</NeedsRecord>
+					</AxFormControl>
+				</Controls>
+				<Caption>@ETISTransferRegistration:GroupReceipt</Caption>
+			</FormControl>
+			<Parent>ReceiveTab</Parent>
+			<PositionType>AfterItem</PositionType>
+			<PreviousSibling>ReceiveOperations</PreviousSibling>
+		</AxFormExtensionControl>
 	</Controls>
 	<DataSourceModifications />
 	<DataSourceReferences />

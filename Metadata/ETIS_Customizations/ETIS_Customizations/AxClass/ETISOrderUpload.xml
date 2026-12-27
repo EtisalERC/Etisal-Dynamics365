@@ -166,7 +166,7 @@ public abstract class ETISOrderUpload
 			<Method>
 				<Name>openPackage</Name>
 				<Source><![CDATA[
-    private static OfficeOpenXml.ExcelPackage openPackage(System.IO.Stream _stream)
+    public static OfficeOpenXml.ExcelPackage openPackage(System.IO.Stream _stream)
     {
         OfficeOpenXml.ExcelPackage package;
 

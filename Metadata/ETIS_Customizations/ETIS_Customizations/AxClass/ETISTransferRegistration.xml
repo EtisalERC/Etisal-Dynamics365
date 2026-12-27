@@ -1,0 +1,885 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTransferRegistration</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Registers the items of one transfer order in bulk: picks them for the shipment, or registers them for the receipt.
+/// </summary>
+/// <remarks>
+/// Does what the standard Pick and Registration forms of an order line do, for all lines at once. It never posts the
+/// shipment or the receipt. Everything is registered in one transaction: if anything is wrong, every problem is reported
+/// and nothing is registered.
+/// </remarks>
+public final class ETISTransferRegistration
+{
+    InventTransferId transferId;
+    boolean          issue;
+    boolean          ok;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newOrder</Name>
+				<Source><![CDATA[
+    /// <param name = "_transferId">The transfer order.</param>
+    /// <param name = "_direction">Issue: pick for the shipment. Receipt: register for the receipt.</param>
+    public static ETISTransferRegistration newOrder(InventTransferId _transferId, InventDirection _direction)
+    {
+        ETISTransferRegistration registration = new ETISTransferRegistration();
+
+        registration.init(_transferId, _direction);
+
+        return registration;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(InventTransferId _transferId, InventDirection _direction)
+    {
+        if (_direction != InventDirection::Issue && _direction != InventDirection::Receipt)
+        {
+            throw error(Error::wrongUseOfFunction(funcName()));
+        }
+
+        transferId = _transferId;
+        issue      = _direction == InventDirection::Issue;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isIssue</Name>
+				<Source><![CDATA[
+    public boolean isIssue()
+    {
+        return issue;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmTransferId</Name>
+				<Source><![CDATA[
+    public InventTransferId parmTransferId()
+    {
+        return transferId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>warehouse</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The warehouse where the items are registered: the from warehouse for an issue, the to warehouse for a receipt.
+    /// </summary>
+    public InventLocation warehouse()
+    {
+        InventTransferTable header = InventTransferTable::find(transferId);
+
+        return InventLocation::find(issue ? header.InventLocationIdFrom : header.InventLocationIdTo);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultLocation</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The location to propose: the default of the store mapping, else of the warehouse. Can be empty.
+    /// </summary>
+    public WMSLocationId defaultLocation()
+    {
+        return new ETISOrderUploadLocation().defaultLocation(this.warehouse(), issue);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks that the order has something left to register. Throws an error when it has not.
+    /// </summary>
+    public void checkOrder()
+    {
+        InventTransferLine line;
+        InventLocation     warehouse = this.warehouse();
+
+        if (!warehouse.RecId)
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorOrder", transferId));
+        }
+
+        if (warehouse.WHSEnabled)
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorWarehouseManagement", warehouse.InventLocationId));
+        }
+
+        while select line
+            where line.TransferId == transferId
+        {
+            if (this.openQty(line) > 0)
+            {
+                return;
+            }
+        }
+
+        throw error(strFmt(issue ? "@ETISTransferRegistration:ErrorNothingToIssue" : "@ETISTransferRegistration:ErrorNothingToReceive", transferId));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>originId</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The inventory transactions of a line that are registered: of the shipment, or of the receipt.
+    /// </summary>
+    private InventTransOriginId originId(InventTransferLine _line)
+    {
+        return issue
+            ? InventTransOriginTransferShip::findInventTransOriginId(_line.DataAreaId, _line.TransferId, _line.LineNum)
+            : InventTransOriginTransferReceive::findInventTransOriginId(_line.DataAreaId, _line.TransferId, _line.LineNum);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openQty</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The quantity of a line that can still be registered. For a receipt, only what was shipped counts.
+    /// </summary>
+    public InventQty openQty(InventTransferLine _line)
+    {
+        InventTrans         inventTrans;
+        InventTransOriginId lineOriginId = this.originId(_line);
+
+        if (issue)
+        {
+            select sum(Qty) from inventTrans
+                where inventTrans.InventTransOrigin == lineOriginId
+                   && inventTrans.StatusIssue       == StatusIssue::Picked;
+
+            return max(0, _line.QtyRemainShip + inventTrans.Qty);
+        }
+
+        select sum(Qty) from inventTrans
+            where inventTrans.InventTransOrigin == lineOriginId
+               && inventTrans.StatusReceipt     == StatusReceipt::Registered;
+
+        return max(0, _line.QtyShipped - _line.QtyReceived - inventTrans.Qty);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openQtyOfOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The quantity of the order that can still be registered.
+    /// </summary>
+    /// <param name = "_serial">true: items with serial numbers; false: the other items.</param>
+    public InventQty openQtyOfOrder(boolean _serial)
+    {
+        InventTransferLine line;
+        InventQty          ret;
+
+        while select line
+            where line.TransferId == transferId
+        {
+            if (ETISStorePortalTransfer::isSerialTracked(line.ItemId) == _serial)
+            {
+                ret += this.openQty(line);
+            }
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>problem</Name>
+				<Source><![CDATA[
+    private void problem(str _message)
+    {
+        ok = checkFailed(_message);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>start</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Locks the order and checks it. Must run in the transaction of the registration.
+    /// </summary>
+    private void start()
+    {
+        InventTransferTable::find(transferId, true);
+        this.checkOrder();
+        ok = true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>throwIfFailed</Name>
+				<Source><![CDATA[
+    private void throwIfFailed()
+    {
+        if (!ok)
+        {
+            throw error("@ETISTransferRegistration:ErrorNothingRegistered");
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>registerItems</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Registers everything that is open of the items without serial numbers, in one location.
+    /// </summary>
+    /// <returns>The registered quantity.</returns>
+    public InventQty registerItems(WMSLocationId _location)
+    {
+        InventTransferLine line;
+        InventLocationId   warehouseId = this.warehouse().InventLocationId;
+        InventQty          qty;
+        InventQty          ret;
+
+        ttsbegin;
+
+        this.start();
+
+        if (!WMSLocation::exist(_location, warehouseId))
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorLocation", _location, warehouseId));
+        }
+
+        while select line
+            order by LineNum
+            where line.TransferId == transferId
+        {
+            qty = this.openQty(line);
+
+            if (qty <= 0 || ETISStorePortalTransfer::isSerialTracked(line.ItemId))
+            {
+                continue;
+            }
+
+            if (issue)
+            {
+                this.pickItem(line, qty, _location);
+            }
+            else
+            {
+                this.receiveItem(line, qty, _location);
+            }
+
+            ret += qty;
+        }
+
+        this.throwIfFailed();
+
+        if (!ret)
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorOnlySerials", transferId));
+        }
+
+        ttscommit;
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>dimAtLocation</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The given inventory dimensions, with another location when the item has locations.
+    /// </summary>
+    private InventDim dimAtLocation(ItemId _itemId, InventDim _inventDim, WMSLocationId _location)
+    {
+        InventDim inventDim = _inventDim.data();
+
+        if (EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_itemId, fieldNum(InventDim, wMSLocationId)))
+        {
+            inventDim.wMSLocationId = _location;
+        }
+
+        return InventDim::findOrCreate(inventDim);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pickItem</Name>
+				<Source><![CDATA[
+    private void pickItem(InventTransferLine _line, InventQty _qty, WMSLocationId _location)
+    {
+        InventDim inventDim = this.dimAtLocation(_line.ItemId, _line.inventDim(), _location);
+        InventQty available = this.availableQty(_line, inventDim);
+        List      picks     = new List(Types::Container);
+
+        if (available < _qty)
+        {
+            this.problem(strFmt("@ETISTransferRegistration:ErrorStock", real2int(_line.LineNum), _line.ItemId, _qty, _location, max(0, available)));
+            return;
+        }
+
+        picks.addEnd([inventDim.inventDimId, _qty]);
+        this.pick(_line, picks);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>availableQty</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The stock a line can take from the given dimensions: what is free, and what is reserved there for the line itself.
+    /// </summary>
+    private InventQty availableQty(InventTransferLine _line, InventDim _inventDim)
+    {
+        InventDimParm       inventDimParm;
+        InventTrans         inventTrans;
+        InventTransOriginId lineOriginId = this.originId(_line);
+
+        inventDimParm.initFromInventDim(_inventDim);
+
+        select sum(Qty) from inventTrans
+            where inventTrans.InventTransOrigin == lineOriginId
+               && inventTrans.StatusIssue       == StatusIssue::ReservPhysical
+               && inventTrans.inventDimId       == _inventDim.inventDimId;
+
+        return InventOnhand::newParameters(_line.ItemId, _inventDim, inventDimParm).availPhysical() - inventTrans.Qty;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pick</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Picks stock on a line, as the standard Pick form does.
+    /// </summary>
+    /// <param name = "_picks">Containers of [inventory dimension ID, quantity].</param>
+    private void pick(InventTransferLine _line, List _picks)
+    {
+        InventTransOriginId  lineOriginId = this.originId(_line);
+        InventQty            openBefore   = this.openQty(_line);
+        InventQty            total;
+        ListEnumerator       pickEnum     = _picks.getEnumerator();
+        TmpInventTransWMS    tmpInventTransWMS;
+        InventTransWMS_Pick  inventTransWMS_Pick;
+        InventTrans          inventTrans;
+        InventDimId          inventDimId;
+        InventQty            qty;
+        Query                query = new Query();
+        QueryBuildDataSource qbds  = query.addDataSource(tableNum(InventTrans));
+        QueryBuildDataSource qbdsJoin;
+
+        setPrefix(strFmt("@ETISTransferRegistration:LinePrefix", real2int(_line.LineNum), _line.ItemId));
+
+        qbds.addRange(fieldNum(InventTrans, InventTransOrigin)).value(queryValue(lineOriginId));
+        qbds.addRange(fieldNum(InventTrans, StatusReceipt)).value(queryValue(StatusReceipt::None));
+        qbds.addRange(fieldNum(InventTrans, StatusIssue)).value(SysQuery::range(StatusIssue::Picked, StatusIssue::OnOrder));
+
+        // The pick engine adds its own ranges on the origin and the dimensions, so both must be in the query.
+        qbdsJoin = qbds.addDataSource(tableNum(InventDim));
+        qbdsJoin.joinMode(JoinMode::InnerJoin);
+        qbdsJoin.addLink(fieldNum(InventTrans, inventDimId), fieldNum(InventDim, inventDimId));
+        qbdsJoin = qbds.addDataSource(tableNum(InventTransOrigin));
+        qbdsJoin.joinMode(JoinMode::InnerJoin);
+        qbdsJoin.addLink(fieldNum(InventTrans, InventTransOrigin), fieldNum(InventTransOrigin, RecId));
+
+        inventTransWMS_Pick = InventTransWMS_Pick::newStandard(tmpInventTransWMS, query);
+
+        select firstonly inventTrans
+            where inventTrans.InventTransOrigin == lineOriginId
+               && inventTrans.StatusReceipt     == StatusReceipt::None
+               && inventTrans.StatusIssue       >= StatusIssue::ReservPhysical
+               && inventTrans.StatusIssue       <= StatusIssue::OnOrder;
+
+        while (pickEnum.moveNext())
+        {
+            [inventDimId, qty] = pickEnum.current();
+
+            tmpInventTransWMS.clear();
+            tmpInventTransWMS.initFromInventTrans(inventTrans);
+            tmpInventTransWMS.ItemId    = inventTrans.ItemId;
+            tmpInventTransWMS.InventQty = qty;
+            tmpInventTransWMS.initFromInventTransOrigin(InventTransOrigin::find(lineOriginId));
+            tmpInventTransWMS.InventDimId = inventDimId;
+
+            if (!inventTransWMS_Pick.writeTmpInventTransWMS(tmpInventTransWMS))
+            {
+                throw error(strFmt("@ETISTransferRegistration:ErrorLine", real2int(_line.LineNum), _line.ItemId));
+            }
+
+            total += qty;
+        }
+
+        if (!inventTransWMS_Pick.updateInvent() || this.openQty(_line) != openBefore - total)
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorLine", real2int(_line.LineNum), _line.ItemId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>receiveItem</Name>
+				<Source><![CDATA[
+    private void receiveItem(InventTransferLine _line, InventQty _qty, WMSLocationId _location)
+    {
+        InventTransOriginId lineOriginId = this.originId(_line);
+        InventTrans         inventTrans;
+        InventQty           left = _qty;
+        InventQty           qty;
+        List                receipts = new List(Types::Container);
+
+        while select inventTrans
+            where inventTrans.InventTransOrigin == lineOriginId
+               && inventTrans.StatusReceipt     == StatusReceipt::Ordered
+        {
+            if (left <= 0)
+            {
+                break;
+            }
+
+            qty   = min(left, inventTrans.Qty);
+            left -= qty;
+            receipts.addEnd([inventTrans.RecId, qty, _location]);
+        }
+
+        this.receive(_line, receipts);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>receive</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Registers a receipt on a line, as the standard Registration form does.
+    /// </summary>
+    /// <param name = "_receipts">Containers of [record ID of the ordered inventory transaction, quantity, location].</param>
+    private void receive(InventTransferLine _line, List _receipts)
+    {
+        InventQty               openBefore  = this.openQty(_line);
+        InventQty               total;
+        ListEnumerator          receiptEnum = _receipts.getEnumerator();
+        TmpInventTransWMS       tmpInventTransWMS;
+        InventTransWMS_Register inventTransWMS_Register = InventTransWMS_Register::newStandard(tmpInventTransWMS);
+        InventTrans             inventTrans;
+        InventDim               inventDim;
+        RefRecId                inventTransRecId;
+        InventQty               qty;
+        WMSLocationId           location;
+
+        setPrefix(strFmt("@ETISTransferRegistration:LinePrefix", real2int(_line.LineNum), _line.ItemId));
+
+        while (receiptEnum.moveNext())
+        {
+            [inventTransRecId, qty, location] = receiptEnum.current();
+
+            inventTrans = InventTrans::findRecId(inventTransRecId);
+            inventDim   = this.dimAtLocation(_line.ItemId, inventTrans.inventDim(), location);
+
+            tmpInventTransWMS.clear();
+            tmpInventTransWMS.initFromInventTrans(inventTrans);
+            tmpInventTransWMS.InventQty = qty;
+            tmpInventTransWMS.initFromInventTransOrigin(inventTrans.inventTransOrigin());
+            tmpInventTransWMS.InventDimId = inventDim.inventDimId;
+
+            if (!inventTransWMS_Register.writeTmpInventTransWMS(tmpInventTransWMS, inventTrans, inventDim))
+            {
+                throw error(strFmt("@ETISTransferRegistration:ErrorLine", real2int(_line.LineNum), _line.ItemId));
+            }
+
+            total += qty;
+        }
+
+        if (!inventTransWMS_Register.updateInvent(_line) || this.openQty(_line) != openBefore - total)
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorLine", real2int(_line.LineNum), _line.ItemId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>registerSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Registers serial numbers.
+    /// </summary>
+    /// <param name = "_rows">Containers of [row number, item, serial number, location]. The location is used for a receipt only.</param>
+    /// <returns>The number of registered serial numbers.</returns>
+    public int registerSerials(List _rows)
+    {
+        ListEnumerator rowEnum = _rows.getEnumerator();
+        Set            used    = new Set(Types::String);
+        Map            byLine  = new Map(Types::Int64, Types::Class);   // transfer line -> List for pick or receive
+        MapEnumerator  lineEnum;
+        int            row;
+        ItemId         itemId;
+        InventSerialId serialId;
+        WMSLocationId  location;
+        str            serialKey;
+
+        ttsbegin;
+
+        this.start();
+
+        while (rowEnum.moveNext())
+        {
+            [row, itemId, serialId, location] = rowEnum.current();
+            serialKey = strUpr(itemId) + '|' + strUpr(serialId);
+
+            if (used.in(serialKey))
+            {
+                this.rowProblem(row, strFmt("@ETISTransferRegistration:ErrorTwice", serialId, itemId));
+                continue;
+            }
+            used.add(serialKey);
+
+            if (!this.checkItem(row, itemId))
+            {
+                continue;
+            }
+
+            if (issue)
+            {
+                this.addSerialIssue(row, itemId, serialId, byLine);
+            }
+            else
+            {
+                this.addSerialReceipt(row, itemId, serialId, location, byLine);
+            }
+        }
+
+        this.throwIfFailed();
+
+        lineEnum = byLine.getEnumerator();
+        while (lineEnum.moveNext())
+        {
+            InventTransferLine line = InventTransferLine::findRecId(lineEnum.currentKey());
+
+            if (issue)
+            {
+                this.pick(line, lineEnum.currentValue());
+            }
+            else
+            {
+                this.receive(line, lineEnum.currentValue());
+            }
+        }
+
+        ttscommit;
+
+        return _rows.elements();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>rowProblem</Name>
+				<Source><![CDATA[
+    private void rowProblem(int _row, str _message)
+    {
+        this.problem(strFmt("@ETISOrderUpload:ErrorRow", _row, _message));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkItem</Name>
+				<Source><![CDATA[
+    private boolean checkItem(int _row, ItemId _itemId)
+    {
+        InventTransferLine line;
+
+        select firstonly RecId from line
+            where line.TransferId == transferId
+               && line.ItemId     == _itemId;
+
+        if (!line.RecId)
+        {
+            this.rowProblem(_row, strFmt("@ETISTransferRegistration:ErrorItemNotOnOrder", _itemId, transferId));
+            return false;
+        }
+
+        if (!ETISStorePortalTransfer::isSerialTracked(_itemId))
+        {
+            this.rowProblem(_row, strFmt("@ETISTransferRegistration:ErrorNoSerialItem", _itemId));
+            return false;
+        }
+
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addToLine</Name>
+				<Source><![CDATA[
+    private static void addToLine(Map _byLine, InventTransferLine _line, container _value)
+    {
+        List values;
+
+        if (!_byLine.exists(_line.RecId))
+        {
+            _byLine.insert(_line.RecId, new List(Types::Container));
+        }
+
+        values = _byLine.lookup(_line.RecId);
+        values.addEnd(_value);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addSerialIssue</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks a serial number to issue, and gives it to the first line of the item that is not complete yet.
+    /// </summary>
+    private void addSerialIssue(int _row, ItemId _itemId, InventSerialId _serialId, Map _byLine)
+    {
+        InventTransferLine line;
+        InventLocationId   warehouseId = this.warehouse().InventLocationId;
+        InventDim          serialDim;
+        InventQty          open;
+        List               values;
+
+        if (this.findSerialTrans(_itemId, _serialId, StatusReceipt::None, StatusIssue::Picked).RecId)
+        {
+            this.rowProblem(_row, strFmt("@ETISTransferRegistration:ErrorAlreadyRegistered", _serialId, _itemId));
+            return;
+        }
+
+        serialDim = ETISStorePortalTransfer::onHandSerialDim(_itemId, warehouseId, _serialId);
+
+        if (!serialDim.inventDimId)
+        {
+            this.rowProblem(_row, strFmt("@ETISTransferRegistration:ErrorNotInStock", _serialId, _itemId, warehouseId));
+            return;
+        }
+
+        while select line
+            order by LineNum
+            where line.TransferId == transferId
+               && line.ItemId     == _itemId
+        {
+            open = this.openQty(line);
+
+            if (_byLine.exists(line.RecId))
+            {
+                values = _byLine.lookup(line.RecId);
+                open  -= values.elements();
+            }
+
+            if (open >= 1)
+            {
+                ETISTransferRegistration::addToLine(_byLine, line, [serialDim.inventDimId, 1]);
+                return;
+            }
+        }
+
+        this.rowProblem(_row, strFmt("@ETISTransferRegistration:ErrorTooMany", _serialId, _itemId));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addSerialReceipt</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks a serial number to receive: it must have been shipped on this order. The shipment tells the line.
+    /// </summary>
+    private void addSerialReceipt(int _row, ItemId _itemId, InventSerialId _serialId, WMSLocationId _location, Map _byLine)
+    {
+        InventLocationId   warehouseId = this.warehouse().InventLocationId;
+        InventTrans        inventTrans = this.findSerialTrans(_itemId, _serialId, StatusReceipt::Ordered, StatusIssue::None);
+        InventTransferLine line;
+
+        if (!inventTrans.RecId)
+        {
+            if (this.findSerialTrans(_itemId, _serialId, StatusReceipt::Registered, StatusIssue::None).RecId)
+            {
+                this.rowProblem(_row, strFmt("@ETISTransferRegistration:ErrorAlreadyRegistered", _serialId, _itemId));
+            }
+            else
+            {
+                this.rowProblem(_row, strFmt("@ETISTransferRegistration:ErrorNotShipped", _serialId, _itemId, transferId));
+            }
+            return;
+        }
+
+        if (!WMSLocation::exist(_location, warehouseId))
+        {
+            this.rowProblem(_row, strFmt("@ETISTransferRegistration:ErrorLocation", _location, warehouseId));
+            return;
+        }
+
+        while select line
+            where line.TransferId == transferId
+               && line.ItemId     == _itemId
+        {
+            if (this.originId(line) == inventTrans.InventTransOrigin)
+            {
+                ETISTransferRegistration::addToLine(_byLine, line, [inventTrans.RecId, 1, _location]);
+                return;
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findSerialTrans</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The inventory transaction of a serial number on the registered side of this order, in the given status.
+    /// </summary>
+    private InventTrans findSerialTrans(ItemId _itemId, InventSerialId _serialId, StatusReceipt _statusReceipt, StatusIssue _statusIssue)
+    {
+        InventTransferLine line;
+        InventTrans        inventTrans;
+        InventDim          inventDim;
+
+        while select line
+            where line.TransferId == transferId
+               && line.ItemId     == _itemId
+        {
+            InventTransOriginId lineOriginId = this.originId(line);
+
+            select firstonly inventTrans
+                where inventTrans.InventTransOrigin == lineOriginId
+                   && inventTrans.StatusReceipt     == _statusReceipt
+                   && inventTrans.StatusIssue       == _statusIssue
+                exists join inventDim
+                    where inventDim.inventDimId    == inventTrans.inventDimId
+                       && inventDim.inventSerialId == _serialId;
+
+            if (inventTrans.RecId)
+            {
+                break;
+            }
+        }
+
+        return inventTrans;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>registerShippedSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Registers every serial number that was shipped on the order and is not registered yet, in one location. Receipt only.
+    /// </summary>
+    /// <returns>The number of registered serial numbers.</returns>
+    public int registerShippedSerials(WMSLocationId _location)
+    {
+        InventTransferLine line;
+        InventLocationId   warehouseId = this.warehouse().InventLocationId;
+        List               receipts;
+        InventQty          open;
+        int                ret;
+
+        if (issue)
+        {
+            throw error(Error::wrongUseOfFunction(funcName()));
+        }
+
+        ttsbegin;
+
+        this.start();
+
+        if (!WMSLocation::exist(_location, warehouseId))
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorLocation", _location, warehouseId));
+        }
+
+        while select line
+            order by LineNum
+            where line.TransferId == transferId
+        {
+            open = this.openQty(line);
+
+            if (open <= 0 || !ETISStorePortalTransfer::isSerialTracked(line.ItemId))
+            {
+                continue;
+            }
+
+            receipts = this.shippedSerials(line, _location);
+
+            if (receipts.elements() != open)
+            {
+                this.problem(strFmt("@ETISTransferRegistration:ErrorShippedSerials", real2int(line.LineNum), line.ItemId, open, receipts.elements()));
+                continue;
+            }
+
+            this.receive(line, receipts);
+            ret += receipts.elements();
+        }
+
+        this.throwIfFailed();
+
+        if (!ret)
+        {
+            throw error(strFmt("@ETISTransferRegistration:ErrorNoSerialsOpen", transferId));
+        }
+
+        ttscommit;
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>shippedSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The shipped serial numbers of a line that are not registered yet, as input for <c>receive</c>.
+    /// </summary>
+    private List shippedSerials(InventTransferLine _line, WMSLocationId _location)
+    {
+        InventTransOriginId lineOriginId = this.originId(_line);
+        InventTrans         inventTrans;
+        InventDim           inventDim;
+        List                ret = new List(Types::Container);
+
+        // The shipment puts its serial numbers on the ordered receipt transactions.
+        while select RecId, Qty from inventTrans
+            where inventTrans.InventTransOrigin == lineOriginId
+               && inventTrans.StatusReceipt     == StatusReceipt::Ordered
+            exists join inventDim
+                where inventDim.inventDimId    == inventTrans.inventDimId
+                   && inventDim.inventSerialId != ''
+        {
+            ret.addEnd([inventTrans.RecId, inventTrans.Qty, _location]);
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
