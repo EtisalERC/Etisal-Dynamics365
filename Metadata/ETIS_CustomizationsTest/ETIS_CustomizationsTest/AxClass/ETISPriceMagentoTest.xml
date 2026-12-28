@@ -252,12 +252,18 @@ public class ETISPriceMagentoTest extends SysTestCase
 
         parameters.PriceEndpointUrl = System.Char::ConvertFromUtf32(8203) + ' `' + url + '` ';
         this.assertFalse(parameters.checkPriceSettings(), 'pasted with extra characters');
-        parameters.modifiedField(fieldNum(ETISMagentoOutboundParameters, PriceEndpointUrl));
+        this.assertTrue(parameters.validateField(fieldNum(ETISMagentoOutboundParameters, PriceEndpointUrl)), 'accepted when it is entered');
         this.assertEquals(url, parameters.PriceEndpointUrl, 'cleaned when it is entered');
         this.assertTrue(parameters.checkPriceSettings(), 'cleaned URL');
 
         parameters.PriceTokenUrl = 'http://manage.etisalstore.com/token';
         this.assertFalse(parameters.checkPriceSettings(), 'not encrypted');
+
+        parameters.PriceTokenUrl = 'token-typed-in-the-wrong-field';
+        this.assertFalse(parameters.validateField(fieldNum(ETISMagentoOutboundParameters, PriceTokenUrl)), 'a token is not a URL');
+
+        SysDictField enabledField = new SysDictField(tableNum(ETISMagentoOutboundParameters), fieldNum(ETISMagentoOutboundParameters, PriceEnabled));
+        this.assertEquals("@ETISPriceUpload:SetEnabled", enabledField.label(), 'label of the switch');
     }
 
 ]]></Source>

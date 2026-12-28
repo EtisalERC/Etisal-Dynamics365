@@ -174,39 +174,55 @@ public class ETISMagentoOutboundParameters extends common
             ret = checkFailed("@ETISPriceUpload:SetIncomplete");
         }
 
-        // Each URL is checked and shown on its own, so that the user sees which one is wrong and what D365 read.
-        if (!ETISMagentoOutboundParameters::isSafeUrl(this.PriceEndpointUrl))
-        {
-            ret = checkFailed(strFmt("@ETISPriceUpload:SetHttps", "@ETISPriceUpload:SetUrl", this.PriceEndpointUrl));
-        }
-
-        if (!ETISMagentoOutboundParameters::isSafeUrl(this.PriceTokenUrl))
-        {
-            ret = checkFailed(strFmt("@ETISPriceUpload:SetHttps", "@ETISPriceUpload:SetTokenUrl", this.PriceTokenUrl));
-        }
-
-        return ret;
+        return this.checkPriceUrl() && this.checkPriceTokenUrl() && ret;
     }
 
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>modifiedField</Name>
+				<Name>checkPriceUrl</Name>
 				<Source><![CDATA[
-    public void modifiedField(FieldId _fieldId)
+    private boolean checkPriceUrl()
     {
-        super(_fieldId);
+        // The value is not shown, because it can be a token or password typed in the wrong field.
+        return ETISMagentoOutboundParameters::isSafeUrl(this.PriceEndpointUrl) || checkFailed("@ETISPriceUpload:SetHttps");
+    }
 
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkPriceTokenUrl</Name>
+				<Source><![CDATA[
+    private boolean checkPriceTokenUrl()
+    {
+        // The value is not shown, because it can be a token or password typed in the wrong field.
+        return ETISMagentoOutboundParameters::isSafeUrl(this.PriceTokenUrl) || checkFailed("@ETISPriceUpload:SetTokenHttps");
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validateField</Name>
+				<Source><![CDATA[
+    public boolean validateField(FieldId _fieldId)
+    {
+        boolean ret = super(_fieldId);
+
+        // A pasted URL is cleaned first, then checked at once, also while sending is off.
         switch (_fieldId)
         {
             case fieldNum(ETISMagentoOutboundParameters, PriceEndpointUrl):
                 this.PriceEndpointUrl = ETISMagentoOutboundParameters::cleanUrl(this.PriceEndpointUrl);
+                ret = this.checkPriceUrl() && ret;
                 break;
 
             case fieldNum(ETISMagentoOutboundParameters, PriceTokenUrl):
                 this.PriceTokenUrl = ETISMagentoOutboundParameters::cleanUrl(this.PriceTokenUrl);
+                ret = this.checkPriceTokenUrl() && ret;
                 break;
         }
+
+        return ret;
     }
 
 ]]></Source>
@@ -376,9 +392,9 @@ public class ETISMagentoOutboundParameters extends common
 			i:type="AxTableFieldEnum">
 			<Name>Enabled</Name>
 			<AssetClassification>System Metadata</AssetClassification>
-			<EnumType>NoYes</EnumType>
 			<HelpText>@ETISMagentoOutbound:ETISMagentoOutboundEnabledHelp</HelpText>
 			<Label>@ETISMagentoOutbound:ETISMagentoOutboundEnabled</Label>
+			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldString">
@@ -444,9 +460,9 @@ public class ETISMagentoOutboundParameters extends common
 			i:type="AxTableFieldEnum">
 			<Name>PriceEnabled</Name>
 			<AssetClassification>System Metadata</AssetClassification>
-			<EnumType>NoYes</EnumType>
 			<HelpText>@ETISPriceUpload:SetEnabledHelp</HelpText>
 			<Label>@ETISPriceUpload:SetEnabled</Label>
+			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldString">
