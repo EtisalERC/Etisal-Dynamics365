@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceMagentoTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests sending uploaded prices to Magento in company erc against a local stand-in (Scripts\magento-price-stub.js on http://localhost:8765/).
+/// The settings exist only in memory, so the real Magento settings are neither read nor changed. The log records are deleted at the end.
+/// The stand-in refuses the SKU TEST-MAG-REFUSED, and leaves TEST-MAG-SILENT out of its answer.
+/// </summary>
+[SysTestTarget(classStr(ETISPriceMagentoSender), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISPriceMagentoTest extends SysTestCase
+{
+    public const str StubUrl = 'http://localhost:8765/';
+
+    TransDate today;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>settings</Name>
+				<Source><![CDATA[
+    private ETISMagentoOutboundParameters settings(str _password = 'stub-password', str _path = 'graphql')
+    {
+        ETISMagentoOutboundParameters parameters;
+
+        parameters.PriceEnabled     = NoYes::Yes;
+        parameters.PriceEndpointUrl = StubUrl + _path;
+        parameters.PriceTokenUrl    = StubUrl + 'token';
+        parameters.PriceUserName    = 'stub-user';
+        parameters.editPriceSecret(true, _password);
+        parameters.TimeoutSeconds   = 10;
+        parameters.MaxRetries       = 3;
+
+        return parameters;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>newLog</Name>
+				<Source><![CDATA[
+    private ETISPriceUploadLog newLog(container _rows)
+    {
+        ETISPriceUploadLog     log;
+        ETISPriceUploadLogLine line;
+
+        ttsbegin;
+        log.FileName = 'TEST-MAG.xlsx';
+        log.Status   = ETISPriceUploadStatus::Posted;
+        log.insert();
+
+        for (int i = 1; i <= conLen(_rows); i++)
+        {
+            line.clear();
+            line.PriceUploadLog = log.RecId;
+            line.ExcelRow       = i + 1;
+            line.UnitId         = 'Pcs';
+            line.Currency       = Ledger::accountingCurrency();
+            [line.ItemId, line.NewPrice, line.FromDate, line.ToDate, line.Result] = conPeek(_rows, i);
+            line.insert();
+        }
+        ttscommit;
+
+        return log;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertLine</Name>
+				<Source><![CDATA[
+    private void assertLine(ETISPriceUploadLog _log, ItemId _itemId, ETISPriceMagentoStatus _status, str _message)
+    {
+        ETISPriceUploadLogLine line;
+
+        select firstonly line
+            where line.PriceUploadLog == _log.RecId
+               && line.ItemId         == _itemId;
+
+        info(strFmt('%1: %2, attempts %3, %4', _itemId, line.MagentoStatus, line.MagentoAttempts, line.MagentoMessage));
+        this.assertEquals(_status, line.MagentoStatus, _itemId + ' status');
+        this.assertTrue(strScan(line.MagentoMessage, _message, 1, strLen(line.MagentoMessage)) > 0 || !_message, _itemId + ' message');
+        this.assertEquals(_status == ETISPriceMagentoStatus::Sent, line.MagentoDateTime != utcDateTimeNull(), _itemId + ' sent at');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cleanUp</Name>
+				<Source><![CDATA[
+    private void cleanUp()
+    {
+        ETISPriceUploadLog     log;
+        ETISPriceUploadLogLine line;
+
+        ttsbegin;
+        while select forupdate log
+            where log.FileName == 'TEST-MAG.xlsx'
+        {
+            delete_from line
+                where line.PriceUploadLog == log.RecId;
+            log.doDelete();
+        }
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runSends</Name>
+				<Source><![CDATA[
+    private void runSends()
+    {
+        ETISPriceUploadLog log;
+        ETISPriceUploadLog newer;
+        TransDate          noEnd = dateNull();
+
+        log = this.newLog([
+            ['TEST-MAG-OK',        2009.5, today,     noEnd,     ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-REFUSED',   100,    today,     noEnd,     ETISPriceUploadResult::Changed],
+            ['TEST-MAG-SILENT',    100,    today,     noEnd,     ETISPriceUploadResult::Changed],
+            ['TEST-MAG-PROMO',     90,     today,     today + 7, ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-FUTURE',    100,    today + 5, noEnd,     ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-LATER',     80,     today,     today + 4, ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-LATER-2',   100,    today + 5, today + 9, ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-ENDED',     100,    today - 9, today - 1, ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-UNCHANGED', 100,    today,     noEnd,     ETISPriceUploadResult::Unchanged]]);
+
+        // Wrong password: nothing is sent and everything that is due can be tried again.
+        ETISPriceMagentoSender::newFromParameters(this.settings('wrong')).sendUpload(log);
+        this.assertLine(log, 'TEST-MAG-OK', ETISPriceMagentoStatus::Failed, '401');
+
+        // An error of the whole call comes with HTTP 200.
+        ETISPriceMagentoSender::newFromParameters(this.settings('stub-password', 'graphql-error')).sendUpload(log);
+        this.assertLine(log, 'TEST-MAG-OK', ETISPriceMagentoStatus::Failed, 'stub schema error');
+
+        // Not JSON.
+        ETISPriceMagentoSender::newFromParameters(this.settings('stub-password', 'html')).sendUpload(log);
+        this.assertLine(log, 'TEST-MAG-OK', ETISPriceMagentoStatus::Failed, 'html');
+
+        // Every product has its own result.
+        ETISPriceMagentoSender::newFromParameters(this.settings()).sendUpload(log);
+        this.assertLine(log, 'TEST-MAG-OK',        ETISPriceMagentoStatus::Sent,     'Price saved');
+        this.assertLine(log, 'TEST-MAG-REFUSED',   ETISPriceMagentoStatus::Refused,  'not found');
+        this.assertLine(log, 'TEST-MAG-SILENT',    ETISPriceMagentoStatus::Failed,   '');
+        this.assertLine(log, 'TEST-MAG-PROMO',     ETISPriceMagentoStatus::Sent,     '');
+        this.assertLine(log, 'TEST-MAG-FUTURE',    ETISPriceMagentoStatus::Sent,     'Price saved');
+        this.assertLine(log, 'TEST-MAG-LATER-2',   ETISPriceMagentoStatus::Waiting,  '');
+        this.assertLine(log, 'TEST-MAG-ENDED',     ETISPriceMagentoStatus::Outdated, '');
+        this.assertLine(log, 'TEST-MAG-UNCHANGED', ETISPriceMagentoStatus::NotSent,  '');
+
+        // A normal price that starts after an offer waits, because it would end the offer in Magento.
+        newer = this.newLog([['TEST-MAG-LATER', 100, today + 5, noEnd, ETISPriceUploadResult::NewPrice]]);
+        ETISPriceMagentoSender::newFromParameters(this.settings()).sendUpload(newer);
+        this.assertLine(newer, 'TEST-MAG-LATER', ETISPriceMagentoStatus::Waiting, '');
+
+        // A resend of the old upload does not bring back a price that a newer upload replaced.
+        newer = this.newLog([['TEST-MAG-REFUSED', 120, today, noEnd, ETISPriceUploadResult::Changed]]);
+        ETISPriceMagentoSender::newFromParameters(this.settings()).sendUpload(log);
+        this.assertLine(log, 'TEST-MAG-REFUSED', ETISPriceMagentoStatus::Outdated, '');
+        this.assertLine(newer, 'TEST-MAG-REFUSED', ETISPriceMagentoStatus::NotSent, '');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testManyProducts</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testManyProducts()
+    {
+        container              rows;
+        ETISPriceUploadLog     log;
+        ETISPriceUploadLogLine line;
+
+        changecompany('erc')
+        {
+            today = DateTimeUtil::getToday(DateTimeUtil::getCompanyTimeZone());
+
+            for (int i = 1; i <= ETISPriceMagentoSender::MaxItemsPerCall * 2 + 1; i++)
+            {
+                rows += [[strFmt('TEST-MAG-%1', i), 100 + i, today, dateNull(), ETISPriceUploadResult::NewPrice]];
+            }
+
+            try
+            {
+                log = this.newLog(rows);
+                ETISPriceMagentoSender::newFromParameters(this.settings()).sendUpload(log);
+
+                select count(RecId) from line
+                    where line.PriceUploadLog == log.RecId
+                       && line.MagentoStatus  == ETISPriceMagentoStatus::Sent;
+                this.assertEquals(conLen(rows), line.RecId, 'all products of three calls are sent');
+            }
+            catch
+            {
+                this.cleanUp();
+                throw Exception::Error;
+            }
+
+            this.cleanUp();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSending</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSending()
+    {
+        changecompany('erc')
+        {
+            today = DateTimeUtil::getToday(DateTimeUtil::getCompanyTimeZone());
+
+            try
+            {
+                this.runSends();
+            }
+            catch
+            {
+                this.cleanUp();
+                throw Exception::Error;
+            }
+
+            this.cleanUp();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSettings</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks the settings that a user pastes. Nothing is saved and nothing is called.
+    /// </summary>
+    [SysTestMethod]
+    public void testSettings()
+    {
+        ETISMagentoOutboundParameters parameters = this.settings();
+        str                           url        = 'https://manage.etisalstore.com/graphql';
+        str                           tokenUrl   = 'https://manage.etisalstore.com/rest/V1/integration/admin/token';
+
+        parameters.PriceEndpointUrl = url;
+        parameters.PriceTokenUrl    = tokenUrl;
+        this.assertTrue(parameters.checkPriceSettings(), 'clean URLs');
+
+        parameters.PriceEndpointUrl = System.Char::ConvertFromUtf32(8203) + ' `' + url + '` ';
+        this.assertFalse(parameters.checkPriceSettings(), 'pasted with extra characters');
+        this.assertTrue(parameters.validateField(fieldNum(ETISMagentoOutboundParameters, PriceEndpointUrl)), 'accepted when it is entered');
+        this.assertEquals(url, parameters.PriceEndpointUrl, 'cleaned when it is entered');
+        this.assertTrue(parameters.checkPriceSettings(), 'cleaned URL');
+
+        parameters.PriceTokenUrl = 'http://manage.etisalstore.com/token';
+        this.assertFalse(parameters.checkPriceSettings(), 'not encrypted');
+
+        parameters.PriceTokenUrl = 'token-typed-in-the-wrong-field';
+        this.assertFalse(parameters.validateField(fieldNum(ETISMagentoOutboundParameters, PriceTokenUrl)), 'a token is not a URL');
+
+        SysDictField enabledField = new SysDictField(tableNum(ETISMagentoOutboundParameters), fieldNum(ETISMagentoOutboundParameters, PriceEnabled));
+        this.assertEquals("@ETISPriceUpload:SetEnabled", enabledField.label(), 'label of the switch');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testMapping</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testMapping()
+    {
+        ETISPriceUploadLogLine line;
+
+        changecompany('erc')
+        {
+            line.ItemId   = 'TEST-MAG-"1';
+            line.UnitId   = 'Pcs';
+            line.Currency = Ledger::accountingCurrency();
+            line.NewPrice = 2009;
+            line.FromDate = mkDate(10, 1, 2027);
+
+            this.assertEquals(
+                '{"sku":"TEST-MAG-\\"1","price":2009.00,"special_price":2009.00,"special_from_date":"2026-12-27","special_to_date":"2027-12-27"}',
+                ETISPriceMagentoMapping::newFromLine(line, mkDate(27, 12, 2026)).toJson(line.ItemId),
+                'as in the example of Magento, from today');
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

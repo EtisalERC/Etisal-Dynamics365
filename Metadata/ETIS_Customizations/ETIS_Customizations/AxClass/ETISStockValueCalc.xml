@@ -8,8 +8,10 @@
 /// </summary>
 /// <remarks>
 /// Units are the physical on-hand inventory, including reserved units, because their cost is still in stock.
-/// The unit cost divides the financial cost by the financially posted quantity, not by the units on hand: the two
-/// quantities differ while a packing slip or product receipt is not invoiced yet.
+/// All warehouses of a site share one unit cost, as in D365 costing: the financial cost of the item in the site divided
+/// by its financially posted quantity. The cost of a warehouse is its own posted quantity at that unit cost, so the
+/// total per item and site equals the inventory value in D365. The posted quantity differs from the units on hand while
+/// a packing slip or product receipt is not invoiced yet.
 /// </remarks>
 public final class ETISStockValueCalc
 {
@@ -18,6 +20,7 @@ public final class ETISStockValueCalc
     private const int SubCategoryLevel = 3;
 
     ETISStockValueTmp result;
+    Map               siteUnitCosts = new Map(Types::Container, Types::Real);
 }
 ]]></Declaration>
 		<Methods>
@@ -40,16 +43,34 @@ public final class ETISStockValueCalc
     /// <returns>The filled temporary table.</returns>
     public ETISStockValueTmp run()
     {
-        InventSum inventSum;
-        ItemId    detailsItemId;
-        container details;
+        InventSum  inventSum;
+        ItemId     detailsItemId;
+        container  details;
+        CostPrice  unitCost;
+        CostAmount financialCost;
+
+        this.initSiteUnitCosts();
 
         while select sum(PhysicalInvent), sum(PostedQty), sum(PostedValue) from inventSum
-            group by ItemId, InventLocationId
+            group by ItemId, InventSiteId, InventLocationId
             where inventSum.Closed == NoYes::No
         {
+            container siteKey = [inventSum.ItemId, inventSum.InventSiteId];
+
+            if (siteUnitCosts.exists(siteKey))
+            {
+                unitCost = siteUnitCosts.lookup(siteKey);
+                financialCost = inventSum.PostedQty * unitCost;
+            }
+            else
+            {
+                // No posted quantity in the site, so no unit cost: show the cost that is left in the warehouse.
+                unitCost = 0;
+                financialCost = inventSum.PostedValue;
+            }
+
             // A row without units stays when it still has cost, so that the total cost is complete.
-            if (!inventSum.PhysicalInvent && !inventSum.PostedValue)
+            if (!inventSum.PhysicalInvent && !financialCost)
             {
                 continue;
             }
@@ -64,13 +85,36 @@ public final class ETISStockValueCalc
             result.ItemId            = inventSum.ItemId;
             [result.ItemName, result.Category, result.SubCategory, result.Brand] = details;
             result.AvailableUnits    = inventSum.PhysicalInvent;
-            result.FinancialCost     = inventSum.PostedValue;
-            result.UnitCost          = inventSum.PostedQty ? inventSum.PostedValue / inventSum.PostedQty : 0;
+            result.FinancialCost     = financialCost;
+            result.UnitCost          = unitCost;
             result.InventLocationId  = inventSum.InventLocationId;
             result.insert();
         }
 
         return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initSiteUnitCosts</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Calculates the unit cost of every item in every site. Items without a posted quantity in the site are left out.
+    /// </summary>
+    private void initSiteUnitCosts()
+    {
+        InventSum inventSum;
+
+        while select sum(PostedQty), sum(PostedValue) from inventSum
+            group by ItemId, InventSiteId
+            where inventSum.Closed == NoYes::No
+        {
+            if (inventSum.PostedQty)
+            {
+                siteUnitCosts.insert([inventSum.ItemId, inventSum.InventSiteId], inventSum.PostedValue / inventSum.PostedQty);
+            }
+        }
     }
 
 ]]></Source>

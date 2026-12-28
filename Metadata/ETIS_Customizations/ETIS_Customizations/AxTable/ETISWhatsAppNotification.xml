@@ -403,9 +403,9 @@ public class ETISWhatsAppNotification extends common
 			<Name>TestMessage</Name>
 			<AllowEdit>No</AllowEdit>
 			<AssetClassification>Customer Content</AssetClassification>
-			<EnumType>NoYes</EnumType>
 			<HelpText>@ETISWhatsApp:TestMessageHelp</HelpText>
 			<Label>@ETISWhatsApp:TestMessage</Label>
+			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">

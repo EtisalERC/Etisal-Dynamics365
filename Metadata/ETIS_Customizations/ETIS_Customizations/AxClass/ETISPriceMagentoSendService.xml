@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceMagentoSendService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Sends the uploaded prices of the current company that are due: waiting prices whose first day has come, and failed prices.
+/// </summary>
+public class ETISPriceMagentoSendService extends SysOperationServiceBase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>send</Name>
+				<Source><![CDATA[
+    public void send()
+    {
+        ETISMagentoOutboundParameters parameters = ETISMagentoOutboundParameters::find();
+        ETISPriceMagentoSender        sender;
+
+        if (!parameters.PriceEnabled)
+        {
+            info("@ETISPriceUpload:MagentoTurnedOff");
+            return;
+        }
+
+        sender = ETISPriceMagentoSender::newFromParameters(parameters);
+        sender.sendDue();
+        sender.showResult();
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

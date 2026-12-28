@@ -363,9 +363,9 @@ public class ETISTaxDocumentLog extends common
 			<Name>IsReturn</Name>
 			<AllowEdit>No</AllowEdit>
 			<AssetClassification>Customer Content</AssetClassification>
-			<EnumType>NoYes</EnumType>
 			<HelpText>@ETISTax:ETISTaxIsReturnHelp</HelpText>
 			<Label>@ETISTax:ETISTaxIsReturn</Label>
+			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">

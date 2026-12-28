@@ -213,6 +213,35 @@ public final class ETISMagentoHttpSender
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>testAdminToken</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Signs in to Magento with the user name and password of the settings, without sending anything else, and shows the outcome.
+    /// </summary>
+    /// <returns>true if Magento gave a token.</returns>
+    public boolean testAdminToken()
+    {
+        try
+        {
+            this.fetchAdminToken(parameters.secret());
+        }
+        catch (Exception::CLRError)
+        {
+            return checkFailed(ETISMagentoHttpSender::clrErrorMessage());
+        }
+        catch (Exception::Error)
+        {
+            // The reason is already on the screen.
+            return false;
+        }
+
+        info("@ETISPriceUpload:MagentoSignInOk");
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testConnection</Name>
 				<Source><![CDATA[
     /// <summary>

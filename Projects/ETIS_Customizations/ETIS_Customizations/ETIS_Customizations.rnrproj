@@ -1277,6 +1277,51 @@
       <Name>ETISTransferRegistration_en-US</Name>
       <Link>Label Files\ETISTransferRegistration_en-US</Link>
     </Content>
+    <Content Include="AxClass\ETISPriceMagentoMapping">
+      <SubType>Content</SubType>
+      <Name>ETISPriceMagentoMapping</Name>
+      <Link>Classes\ETISPriceMagentoMapping</Link>
+    </Content>
+    <Content Include="AxClass\ETISPriceMagentoResponse">
+      <SubType>Content</SubType>
+      <Name>ETISPriceMagentoResponse</Name>
+      <Link>Classes\ETISPriceMagentoResponse</Link>
+    </Content>
+    <Content Include="AxClass\ETISPriceMagentoSender">
+      <SubType>Content</SubType>
+      <Name>ETISPriceMagentoSender</Name>
+      <Link>Classes\ETISPriceMagentoSender</Link>
+    </Content>
+    <Content Include="AxClass\ETISPriceMagentoResend">
+      <SubType>Content</SubType>
+      <Name>ETISPriceMagentoResend</Name>
+      <Link>Classes\ETISPriceMagentoResend</Link>
+    </Content>
+    <Content Include="AxClass\ETISPriceMagentoSendService">
+      <SubType>Content</SubType>
+      <Name>ETISPriceMagentoSendService</Name>
+      <Link>Classes\ETISPriceMagentoSendService</Link>
+    </Content>
+    <Content Include="AxClass\ETISPriceMagentoSendController">
+      <SubType>Content</SubType>
+      <Name>ETISPriceMagentoSendController</Name>
+      <Link>Classes\ETISPriceMagentoSendController</Link>
+    </Content>
+    <Content Include="AxEnum\ETISPriceMagentoStatus">
+      <SubType>Content</SubType>
+      <Name>ETISPriceMagentoStatus</Name>
+      <Link>Base Enums\ETISPriceMagentoStatus</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISPriceMagentoResend">
+      <SubType>Content</SubType>
+      <Name>ETISPriceMagentoResend</Name>
+      <Link>Action Menu Items\ETISPriceMagentoResend</Link>
+    </Content>
+    <Content Include="AxMenuItemAction\ETISPriceMagentoSend">
+      <SubType>Content</SubType>
+      <Name>ETISPriceMagentoSend</Name>
+      <Link>Action Menu Items\ETISPriceMagentoSend</Link>
+    </Content>
     <Content Include="AxClass\ETISPriceUploadColumns">
       <SubType>Content</SubType>
       <Name>ETISPriceUploadColumns</Name>

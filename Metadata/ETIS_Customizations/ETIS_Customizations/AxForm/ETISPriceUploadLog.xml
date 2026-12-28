@@ -44,6 +44,8 @@ public class ETISPriceUploadLog extends FormRun
 
             OpenJournalButton.enabled(ETISPriceUploadLog.JournalNum != '' && hasMenuItemAccess(menuItemDisplayStr(PriceDiscAdm), MenuItemType::Display));
 
+            ETISPriceMagentoResendButton.enabled(ETISPriceUploadLog.Status == ETISPriceUploadStatus::Posted);
+
             return ret;
         }
 
@@ -133,6 +135,18 @@ public class ETISPriceUploadLog extends FormRun
 					<DataField>ItemId</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
+					<DataField>MagentoAttempts</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>MagentoDateTime</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>MagentoMessage</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>MagentoStatus</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
 					<DataField>Message</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
@@ -215,6 +229,28 @@ public class ETISPriceUploadLog extends FormRun
 									</AxFormControl>
 								</Controls>
 								<Caption>@ETISPriceUpload:Group</Caption>
+							</AxFormControl>
+							<AxFormControl xmlns=""
+								i:type="AxFormButtonGroupControl">
+								<Name>ButtonGroupMagento</Name>
+								<Type>ButtonGroup</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormMenuFunctionButtonControl">
+	<Name>ETISPriceMagentoResendButton</Name>
+	<AutoDeclaration>Yes</AutoDeclaration>
+	<Type>MenuFunctionButton</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataSource>ETISPriceUploadLog</DataSource>
+	<MenuItemName>ETISPriceMagentoResend</MenuItemName>
+	<MenuItemType>Action</MenuItemType>
+</AxFormControl>
+								</Controls>
+								<Caption>@ETISPriceUpload:Magento</Caption>
+								<DataSource>ETISPriceUploadLog</DataSource>
 							</AxFormControl>
 							<AxFormControl xmlns=""
 								i:type="AxFormButtonGroupControl">
@@ -494,6 +530,34 @@ public class ETISPriceUploadLog extends FormRun
 	<DataField>Result</DataField>
 	<DataSource>ETISPriceUploadLogLine</DataSource>
 	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Rows_MagentoStatus</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>MagentoStatus</DataField>
+	<DataSource>ETISPriceUploadLogLine</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Rows_MagentoMessage</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>MagentoMessage</DataField>
+	<DataSource>ETISPriceUploadLogLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormDateTimeControl">
+	<Name>Rows_MagentoDateTime</Name>
+	<Type>DateTime</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>MagentoDateTime</DataField>
+	<DataSource>ETISPriceUploadLogLine</DataSource>
 </AxFormControl>
 <AxFormControl xmlns=""
 	i:type="AxFormStringControl">

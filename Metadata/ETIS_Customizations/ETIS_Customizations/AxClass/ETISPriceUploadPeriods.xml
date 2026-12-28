@@ -123,9 +123,39 @@ public final class ETISPriceUploadPeriods
 			<Method>
 				<Name>dateText</Name>
 				<Source><![CDATA[
-    private static str dateText(TransDate _date)
+    /// <summary>
+    /// A date as yyyy-mm-dd.
+    /// </summary>
+    public static str dateText(TransDate _date)
     {
         return date2Str(_date, 321, DateDay::Digits2, DateSeparator::Hyphen, DateMonth::Digits2, DateSeparator::Hyphen, DateYear::Digits4);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>priceOn</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The price on a day; 0 when there is none.
+    /// </summary>
+    public SalesPrice priceOn(TransDate _date)
+    {
+        RefRecId  priceRecId;
+        TransDate periodFrom;
+        TransDate periodTo;
+
+        for (int i = 1; i <= conLen(periods); i++)
+        {
+            [priceRecId, periodFrom, periodTo] = conPeek(periods, i);
+
+            if (periodFrom <= _date && periodTo >= _date)
+            {
+                return PriceDiscTable::findRecId(priceRecId).price();
+            }
+        }
+
+        return 0;
     }
 
 ]]></Source>

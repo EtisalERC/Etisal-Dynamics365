@@ -356,17 +356,17 @@ public class ETISTaxParameters extends common
 			i:type="AxTableFieldEnum">
 			<Name>ReceiptEnabled</Name>
 			<AssetClassification>System Metadata</AssetClassification>
-			<EnumType>NoYes</EnumType>
 			<HelpText>@ETISTax:ETISTaxReceiptEnabledHelp</HelpText>
 			<Label>@ETISTax:ETISTaxReceiptEnabled</Label>
+			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">
 			<Name>InvoiceEnabled</Name>
 			<AssetClassification>System Metadata</AssetClassification>
-			<EnumType>NoYes</EnumType>
 			<HelpText>@ETISTax:ETISTaxInvoiceEnabledHelp</HelpText>
 			<Label>@ETISTax:ETISTaxInvoiceEnabled</Label>
+			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">

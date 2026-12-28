@@ -1,0 +1,414 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceMagentoSender</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Sends uploaded sales prices to Magento and writes the result of every product in the upload log.
+/// </summary>
+/// <remarks>
+/// It works only on prices that D365 has already posted, outside the posting transaction, so a problem in Magento never undoes a price in D365.
+/// A price is sent at once, also when it starts later. Only a price that would overwrite an offer in Magento waits for its first day (see <c>ETISPriceMagentoMapping</c>).
+/// A price that a newer upload has replaced, or that has ended, is not sent.
+/// </remarks>
+public final class ETISPriceMagentoSender
+{
+    public const int MaxItemsPerCall = 50;
+    private const int MaxMessageLength = 500;
+    private const str Mutation = 'mutation UpdateProductPrices($input: [ProductPriceUpdateInput!]!) { updateProductPrices(input: $input) { updated_count failed_count items { sku success message } } }';
+
+    ETISMagentoOutboundParameters   parameters;
+    ETISMagentoHttpSender           httpSender;
+    TransDate                       today;
+
+    Map                             callLines;      // SKU -> RecId of the log line, for the next call
+    Map                             callNotes;      // SKU -> note for the user
+    str                             callInput;
+    str                             stopError;      // set when Magento cannot be reached: the other prices are not tried
+
+    int                             sent;
+    int                             notSent;
+    int                             waiting;
+    int                             outdated;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newFromParameters</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates a sender.
+    /// </summary>
+    /// <param name = "_parameters">The settings; a test passes its own, which are never saved.</param>
+    public static ETISPriceMagentoSender newFromParameters(ETISMagentoOutboundParameters _parameters)
+    {
+        ETISPriceMagentoSender ret = new ETISPriceMagentoSender();
+
+        ret.init(_parameters);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(ETISMagentoOutboundParameters _parameters)
+    {
+        parameters = _parameters;
+        httpSender = ETISMagentoHttpSender::construct(_parameters.priceConnection());
+        today      = DateTimeUtil::getToday(DateTimeUtil::getCompanyTimeZone());
+
+        this.clearCall();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendAfterUpload</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends the prices of an upload that was just posted, when sending is turned on. Never throws: the prices in D365 are already posted.
+    /// </summary>
+    public static void sendAfterUpload(ETISPriceUploadLog _log)
+    {
+        ETISMagentoOutboundParameters settings;
+
+        if (_log.Status != ETISPriceUploadStatus::Posted)
+        {
+            return;
+        }
+
+        try
+        {
+            settings = ETISMagentoOutboundParameters::find();
+
+            if (settings.PriceEnabled)
+            {
+                ETISPriceMagentoSender sender = ETISPriceMagentoSender::newFromParameters(settings);
+                sender.sendUpload(_log);
+                sender.showResult();
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            warning("@ETISPriceUpload:MagentoUnexpected");
+        }
+        catch
+        {
+            warning("@ETISPriceUpload:MagentoUnexpected");
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendUpload</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends all new and changed prices of an upload, also the ones that were sent before.
+    /// </summary>
+    public void sendUpload(ETISPriceUploadLog _log)
+    {
+        ETISPriceUploadLogLine line;
+        List                   recIds = new List(Types::Int64);
+
+        // First everything waits, so that the batch job continues when this session is interrupted.
+        ttsbegin;
+        update_recordset line
+            setting MagentoStatus   = ETISPriceMagentoStatus::Waiting,
+                    MagentoMessage  = '',
+                    MagentoAttempts = 0
+            where line.PriceUploadLog == _log.RecId
+               && (line.Result == ETISPriceUploadResult::NewPrice || line.Result == ETISPriceUploadResult::Changed);
+        ttscommit;
+
+        while select RecId from line
+            order by ExcelRow
+            where line.PriceUploadLog == _log.RecId
+               && line.MagentoStatus  == ETISPriceMagentoStatus::Waiting
+        {
+            recIds.addEnd(line.RecId);
+        }
+
+        this.sendLines(recIds);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendDue</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends the waiting prices whose first day has come, and tries failed prices again until the maximum number of attempts.
+    /// </summary>
+    public void sendDue()
+    {
+        ETISPriceUploadLogLine line;
+        List                   recIds = new List(Types::Int64);
+
+        while select RecId from line
+            order by RecId
+            where (line.MagentoStatus == ETISPriceMagentoStatus::Waiting && line.FromDate <= today)
+               || (line.MagentoStatus == ETISPriceMagentoStatus::Failed  && line.MagentoAttempts < parameters.MaxRetries)
+        {
+            recIds.addEnd(line.RecId);
+        }
+
+        this.sendLines(recIds);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendLines</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends log lines, at most <c>MaxItemsPerCall</c> products per call.
+    /// </summary>
+    public void sendLines(List _recIds)
+    {
+        ListEnumerator recIdEnum = _recIds.getEnumerator();
+
+        while (recIdEnum.moveNext())
+        {
+            this.addLine(recIdEnum.current());
+
+            if (callLines.elements() >= MaxItemsPerCall)
+            {
+                this.call();
+            }
+        }
+
+        this.call();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addLine</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Adds a price to the next call, unless it must not be sent today.
+    /// </summary>
+    private void addLine(RefRecId _recId)
+    {
+        ETISPriceUploadLogLine  line;
+        ETISPriceMagentoMapping mapping;
+        str                     sku;
+
+        select firstonly line
+            where line.RecId == _recId;
+
+        if (!line.RecId)
+        {
+            return;
+        }
+
+        if (line.ToDate && line.ToDate < today)
+        {
+            this.writeResult(_recId, ETISPriceMagentoStatus::Outdated, "@ETISPriceUpload:MagentoEnded", false);
+            return;
+        }
+
+        if (this.isReplaced(line))
+        {
+            this.writeResult(_recId, ETISPriceMagentoStatus::Outdated, "@ETISPriceUpload:MagentoReplaced", false);
+            return;
+        }
+
+        mapping = ETISPriceMagentoMapping::newFromLine(line, today);
+        if (!mapping.parmSendNow())
+        {
+            this.writeResult(_recId, ETISPriceMagentoStatus::Waiting,
+                strFmt("@ETISPriceUpload:MagentoWaitsFor", ETISPriceUploadPeriods::dateText(line.FromDate)), false);
+            return;
+        }
+
+        if (stopError)
+        {
+            this.writeResult(_recId, ETISPriceMagentoStatus::Failed, stopError, false);
+            return;
+        }
+
+        sku = strUpr(line.ItemId);
+        if (callLines.exists(sku))
+        {
+            // One product at most once per call, because Magento answers per SKU.
+            this.call();
+            this.addLine(_recId);
+            return;
+        }
+
+        callInput += (callInput ? ',' : '') + mapping.toJson(line.ItemId);
+        callLines.insert(sku, line.RecId);
+        callNotes.insert(sku, mapping.parmNote());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isReplaced</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether Magento already has, or gets, a price of a later upload for the item. Resending an old upload must not bring back old prices.
+    /// </summary>
+    private boolean isReplaced(ETISPriceUploadLogLine _line)
+    {
+        ETISPriceUploadLogLine newer;
+        TransDate              noEnd = dateNull();
+
+        select firstonly RecId from newer
+            where newer.ItemId         == _line.ItemId
+               && newer.PriceUploadLog  > _line.PriceUploadLog
+               && ((newer.FromDate <= today && (newer.ToDate == noEnd || newer.ToDate >= today))
+                || (newer.ToDate == noEnd && newer.MagentoStatus == ETISPriceMagentoStatus::Sent))
+               && (newer.Result == ETISPriceUploadResult::NewPrice || newer.Result == ETISPriceUploadResult::Changed);
+
+        return newer.RecId != 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>call</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sends the collected prices in one call and writes the result of every product.
+    /// </summary>
+    private void call()
+    {
+        ETISMagentoHttpResult    result;
+        ETISPriceMagentoResponse response;
+        MapEnumerator            lineEnum;
+        ETISPriceMagentoStatus   status;
+        str                      json;
+        str                      message;
+        str                      note;
+
+        if (!callLines.elements())
+        {
+            return;
+        }
+
+        json     = '{"query":"' + ETISMagentoHttpSender::jsonEscape(Mutation) + '","variables":{"input":[' + callInput + ']}}';
+        result   = httpSender.post(parameters.PriceEndpointUrl, json);
+        response = ETISPriceMagentoResponse::newFromResult(result);
+
+        if (result.isSuccess() && response.parmErrorText())
+        {
+            // The request log shows the error although the HTTP status is 200.
+            result.parmErrorMessage(response.parmErrorText());
+        }
+
+        ETISApiRequestLogger::logOutbound(ETISApiOperation::MagentoPriceUpdate, '', '', 0, '', json, result, 0);
+
+        lineEnum = callLines.getEnumerator();
+        while (lineEnum.moveNext())
+        {
+            [status, message] = response.resultFor(lineEnum.currentKey());
+            note              = callNotes.lookup(lineEnum.currentKey());
+
+            if (status == ETISPriceMagentoStatus::Sent && note)
+            {
+                message = note;
+            }
+
+            this.writeResult(lineEnum.currentValue(), status, message, true);
+        }
+
+        if (!result.isSuccess())
+        {
+            // Every other call would wait for the same timeout or be refused as well.
+            stopError = response.parmErrorText();
+        }
+
+        this.clearCall();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>clearCall</Name>
+				<Source><![CDATA[
+    private void clearCall()
+    {
+        callLines = new Map(Types::String, Types::Int64);
+        callNotes = new Map(Types::String, Types::String);
+        callInput = '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeResult</Name>
+				<Source><![CDATA[
+    private void writeResult(RefRecId _recId, ETISPriceMagentoStatus _status, str _message, boolean _called)
+    {
+        ETISPriceUploadLogLine line;
+
+        ttsbegin;
+        select firstonly forupdate line
+            where line.RecId == _recId;
+
+        line.MagentoStatus  = _status;
+        line.MagentoMessage = subStr(_message, 1, MaxMessageLength);
+        if (_called)
+        {
+            line.MagentoAttempts++;
+        }
+        if (_status == ETISPriceMagentoStatus::Sent)
+        {
+            line.MagentoDateTime = DateTimeUtil::utcNow();
+        }
+        line.update();
+        ttscommit;
+
+        switch (_status)
+        {
+            case ETISPriceMagentoStatus::Sent:
+                sent++;
+                break;
+
+            case ETISPriceMagentoStatus::Waiting:
+                waiting++;
+                break;
+
+            case ETISPriceMagentoStatus::Outdated:
+                outdated++;
+                break;
+
+            default:
+                notSent++;
+                break;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>showResult</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Shows how many prices Magento accepted.
+    /// </summary>
+    public void showResult()
+    {
+        str text = strFmt("@ETISPriceUpload:MagentoResult", sent, notSent, waiting, outdated);
+
+        if (notSent)
+        {
+            warning(text);
+        }
+        else
+        {
+            info(text);
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
