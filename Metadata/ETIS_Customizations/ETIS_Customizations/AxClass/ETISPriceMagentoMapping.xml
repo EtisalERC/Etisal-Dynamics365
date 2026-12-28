@@ -10,7 +10,8 @@
 /// This is the only place that decides how D365 prices and dates become Magento prices and dates.
 /// Magento has dates only for the special price, never for the price. So:
 /// a price without an end is sent at once as the price and as the special price, from today for one year as in Magento's example (after that year the same price stays);
-/// a price with an end (an offer) is sent as the special price with its own dates, and the price is the one D365 uses after the last day.
+/// a price with an end (an offer) is sent as the special price with its own dates. Magento's price must stay as it is, but Magento requires a price in every request,
+/// so the sender reads it from Magento and gives it to <c>useMagentoPrice</c>.
 /// </remarks>
 public final class ETISPriceMagentoMapping
 {
@@ -18,7 +19,7 @@ public final class ETISPriceMagentoMapping
     SalesPrice  specialPrice;
     TransDate   specialFrom;
     TransDate   specialTo;
-    str         note;
+    boolean     offer;
     boolean     sendNow;
 }
 ]]></Declaration>
@@ -45,43 +46,23 @@ public final class ETISPriceMagentoMapping
 				<Source><![CDATA[
     private void init(ETISPriceUploadLogLine _line, TransDate _today)
     {
-        boolean started = _line.FromDate <= _today;
-
-        price        = _line.NewPrice;
+        offer        = _line.ToDate != dateNull();
         specialPrice = _line.NewPrice;
 
-        if (!_line.ToDate)
+        if (offer)
         {
+            specialFrom = _line.FromDate;
+            specialTo   = _line.ToDate;
+        }
+        else
+        {
+            price       = _line.NewPrice;
             specialFrom = _today;
             specialTo   = nextYr(_today);
-            // This replaces the special price in Magento, so a running offer must end first.
-            sendNow     = started || !ETISPriceMagentoMapping::hasOfferBefore(_line, _today);
-            return;
         }
 
-        ETISPriceUploadPeriods periods    = ETISPriceUploadPeriods::newForItem(_line.ItemId, _line.UnitId, _line.Currency);
-        SalesPrice             priceAfter = periods.priceOn(_line.ToDate + 1);
-
-        specialFrom = _line.FromDate;
-        specialTo   = _line.ToDate;
-
-        if (priceAfter > _line.NewPrice)
-        {
-            price = priceAfter;
-            // Magento has room for one special price, so another price that is valid until this one starts must not be replaced yet.
-            sendNow = started || periods.priceOn(_today) == priceAfter;
-            return;
-        }
-
-        // Magento uses the lower of the two prices, so an offer above the normal price must be sent as the normal price, on its first day.
-        sendNow = started;
-
-        if (priceAfter < _line.NewPrice)
-        {
-            note = priceAfter
-                ? strFmt("@ETISPriceUpload:MagentoNoteLowerAfter", ETISPriceMagentoMapping::priceText(priceAfter))
-                : "@ETISPriceUpload:MagentoNoteNoPriceAfter";
-        }
+        // Magento has room for one special price, so an offer that is still running or planned must end first.
+        sendNow = _line.FromDate <= _today || !ETISPriceMagentoMapping::hasOfferBefore(_line, _today);
     }
 
 ]]></Source>
@@ -121,14 +102,63 @@ public final class ETISPriceMagentoMapping
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>parmNote</Name>
+				<Name>parmOffer</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// What the user must know about the price that was sent; empty when there is nothing special.
+    /// true for a price with an end date: it needs the normal price of Magento before it can be sent.
     /// </summary>
-    public str parmNote()
+    public boolean parmOffer()
     {
-        return note;
+        return offer;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmSpecialFrom</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The first day of the special price.
+    /// </summary>
+    public TransDate parmSpecialFrom()
+    {
+        return specialFrom;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>useMagentoPrice</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Sets the price that Magento has now, so that sending an offer does not change it.
+    /// </summary>
+    /// <param name = "_normalPrice">The normal price in Magento.</param>
+    /// <param name = "_specialPrice">The special price in Magento; 0 when there is none.</param>
+    /// <param name = "_specialFrom">Its first day.</param>
+    /// <param name = "_specialTo">Its last day; empty when it does not end.</param>
+    /// <param name = "_today">The date in the company.</param>
+    /// <returns>Why the offer cannot be sent; empty when it can.</returns>
+    public str useMagentoPrice(SalesPrice _normalPrice, SalesPrice _specialPrice, TransDate _specialFrom, TransDate _specialTo, TransDate _today)
+    {
+        price = _normalPrice;
+
+        if (specialFrom > _today && _specialPrice && _specialPrice < _normalPrice
+            && _specialFrom < specialFrom && (!_specialTo || _specialTo >= _today))
+        {
+            // Another offer, for example one entered in Magento, must not end before this one starts.
+            sendNow = false;
+        }
+
+        if (_normalPrice <= 0)
+        {
+            return "@ETISPriceUpload:MagentoNoNormalPrice";
+        }
+
+        // Magento uses the lower of the two prices.
+        return specialPrice < _normalPrice
+            ? ''
+            : strFmt("@ETISPriceUpload:MagentoOfferNotLower", ETISPriceMagentoMapping::priceText(_normalPrice));
     }
 
 ]]></Source>

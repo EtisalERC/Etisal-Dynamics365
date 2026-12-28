@@ -395,6 +395,9 @@ public class ETISPriceUploadTest extends SysTestCase
         }
 
         this.assertTrue(refused, _name + ' must be refused');
+        str lastMessage = infolog.text(infologLine());
+        info('LAST MESSAGE ' + lastMessage);
+        this.assertTrue(strLen(lastMessage) > 100, _name + ': the last message gives the reason');
         this.assertEquals(before, this.countPrices(), _name + ': no price changed');
 
         select firstonly log

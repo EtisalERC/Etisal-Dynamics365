@@ -89,6 +89,27 @@ public class ETISPriceMagentoTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>assertSentPrices</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks the prices of an item in the newest call that Magento answered per product.
+    /// </summary>
+    private void assertSentPrices(ItemId _itemId, str _prices)
+    {
+        ETISApiRequestLog requestLog;
+
+        select firstonly requestLog
+            order by RecId desc
+            where requestLog.ApiOperation == ETISApiOperation::MagentoPriceUpdate;
+
+        str expected = '{"sku":"' + _itemId + '",' + _prices;
+        info(expected);
+        this.assertEquals(_prices != '', strScan(requestLog.RequestPayload, expected, 1, strLen(requestLog.RequestPayload)) > 0, _itemId + ' prices sent');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>cleanUp</Name>
 				<Source><![CDATA[
     private void cleanUp()
@@ -123,15 +144,19 @@ public class ETISPriceMagentoTest extends SysTestCase
             ['TEST-MAG-REFUSED',   100,    today,     noEnd,     ETISPriceUploadResult::Changed],
             ['TEST-MAG-SILENT',    100,    today,     noEnd,     ETISPriceUploadResult::Changed],
             ['TEST-MAG-PROMO',     90,     today,     today + 7, ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-HIGH',      600,    today,     today + 7, ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-MISSING',   90,     today,     today + 7, ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-FUTURE',    100,    today + 5, noEnd,     ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-LATER',     80,     today,     today + 4, ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-LATER-2',   100,    today + 5, today + 9, ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-SPECIAL',   100,    today + 5, today + 9, ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-ENDED',     100,    today - 9, today - 1, ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-UNCHANGED', 100,    today,     noEnd,     ETISPriceUploadResult::Unchanged]]);
 
         // Wrong password: nothing is sent and everything that is due can be tried again.
         ETISPriceMagentoSender::newFromParameters(this.settings('wrong')).sendUpload(log);
         this.assertLine(log, 'TEST-MAG-OK', ETISPriceMagentoStatus::Failed, '401');
+        this.assertLine(log, 'TEST-MAG-PROMO', ETISPriceMagentoStatus::Failed, '401');
 
         // An error of the whole call comes with HTTP 200.
         ETISPriceMagentoSender::newFromParameters(this.settings('stub-password', 'graphql-error')).sendUpload(log);
@@ -146,9 +171,17 @@ public class ETISPriceMagentoTest extends SysTestCase
         this.assertLine(log, 'TEST-MAG-OK',        ETISPriceMagentoStatus::Sent,     'Price saved');
         this.assertLine(log, 'TEST-MAG-REFUSED',   ETISPriceMagentoStatus::Refused,  'not found');
         this.assertLine(log, 'TEST-MAG-SILENT',    ETISPriceMagentoStatus::Failed,   '');
-        this.assertLine(log, 'TEST-MAG-PROMO',     ETISPriceMagentoStatus::Sent,     '');
+        this.assertLine(log, 'TEST-MAG-PROMO',     ETISPriceMagentoStatus::Sent,     'Price saved');
+        this.assertLine(log, 'TEST-MAG-HIGH',      ETISPriceMagentoStatus::NotSent,  '500.00');
+        this.assertLine(log, 'TEST-MAG-MISSING',   ETISPriceMagentoStatus::NotSent,  'SKU');
+        this.assertSentPrices('TEST-MAG-PROMO',    '"price":500.50,"special_price":90.00');
+        this.assertSentPrices('TEST-MAG-OK',       '"price":2009.50,"special_price":2009.50');
+        this.assertSentPrices('TEST-MAG-HIGH',     '');
         this.assertLine(log, 'TEST-MAG-FUTURE',    ETISPriceMagentoStatus::Sent,     'Price saved');
-        this.assertLine(log, 'TEST-MAG-LATER-2',   ETISPriceMagentoStatus::Waiting,  '');
+        this.assertLine(log, 'TEST-MAG-LATER-2',   ETISPriceMagentoStatus::Sent,     'Price saved');
+        this.assertSentPrices('TEST-MAG-LATER-2',  '"price":500.50,"special_price":100.00');
+        // Magento has another special price for this item that has not ended.
+        this.assertLine(log, 'TEST-MAG-SPECIAL',   ETISPriceMagentoStatus::Waiting,  '');
         this.assertLine(log, 'TEST-MAG-ENDED',     ETISPriceMagentoStatus::Outdated, '');
         this.assertLine(log, 'TEST-MAG-UNCHANGED', ETISPriceMagentoStatus::NotSent,  '');
 
