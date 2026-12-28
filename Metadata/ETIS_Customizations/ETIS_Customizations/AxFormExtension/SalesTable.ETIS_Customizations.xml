@@ -200,14 +200,15 @@
 						<DataSource>SalesTable</DataSource>
 					</AxFormControl>
 					<AxFormControl xmlns=""
-						i:type="AxFormCheckBoxControl">
+						i:type="AxFormComboBoxControl">
 						<Name>SalesTable_ETISWhatsAppConsent</Name>
 						<AllowEdit>No</AllowEdit>
-						<Type>CheckBox</Type>
+						<Type>ComboBox</Type>
 						<FormControlExtension
 							i:nil="true" />
 						<DataField>ETISWhatsAppConsent</DataField>
 						<DataSource>SalesTable</DataSource>
+						<Items />
 					</AxFormControl>
 					<AxFormControl xmlns=""
 						i:type="AxFormComboBoxControl">

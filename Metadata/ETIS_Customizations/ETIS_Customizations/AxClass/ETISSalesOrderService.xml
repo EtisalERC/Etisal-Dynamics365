@@ -348,7 +348,8 @@ public class ETISSalesOrderService
         salesTable.ETISMagentoOrderNumber = strLRTrim(_contract.parmMagentoOrderNumber());
         _orderSource.initSalesTable(salesTable);
 
-        // Optional: a request without them creates the order as before, and the customer gets no WhatsApp message.
+        // Optional: a request without them creates the order as before. Whether the customer then gets WhatsApp messages is
+        // decided by the WhatsApp parameters.
         salesTable.ETISWhatsAppConsent  = ETISWhatsAppNotify::consentFromText(_contract.parmWhatsAppConsent());
         salesTable.ETISWhatsAppLanguage = ETISWhatsAppNotify::languageFromText(_contract.parmWhatsAppLanguage());
 

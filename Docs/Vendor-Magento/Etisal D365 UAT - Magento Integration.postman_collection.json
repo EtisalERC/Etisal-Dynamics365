@@ -800,7 +800,7 @@
               }
             ],
             "url": "{{resource_url}}/api/services/ETISSalesOrderServices/ETISSalesOrderService/createSalesOrder",
-            "description": "The customer agreed to WhatsApp messages, in Arabic. WhatsAppConsent is \"true\" or \"false\" and WhatsAppLanguage is \"ar\" or \"en\", both as text and both optional. Without consent the order is created and no WhatsApp message is sent. Expect Status = Created. Creates a real order. Not in UAT yet: do not send these fields until Etisal confirms it.",
+            "description": "The customer agreed to WhatsApp messages, in Arabic. WhatsAppConsent is \"true\" or \"false\" and WhatsAppLanguage is \"ar\" or \"en\", both as text and both optional. With \"false\" the order is created and no WhatsApp message is sent. Without the field a setting at Etisal decides. Expect Status = Created. Creates a real order. Not in UAT yet: do not send these fields until Etisal confirms it.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"_contract\": {\n    \"CustomerAccount\": \"{{customer_account}}\",\n    \"MagentoOrderNumber\": \"{{magento_order_number_other}}\",\n    \"OrderChannel\": \"Online\",\n    \"OrderType\": \"HomeDelivery\",\n    \"SourceStoreCode\": \"{{store_code}}\",\n    \"FulfillmentStoreCode\": \"{{fulfillment_store_code}}\",\n    \"CreatedByUser\": \"web.user\",\n    \"PostingOption\": \"Open\",\n    \"CourierCode\": \"{{courier_code}}\",\n    \"WhatsAppConsent\": \"true\",\n    \"WhatsAppLanguage\": \"ar\",\n    \"Lines\": [\n      {\n        \"ItemId\": \"{{item_1}}\",\n        \"Quantity\": 1,\n        \"SalesPrice\": 150\n      }\n    ]\n  }\n}",

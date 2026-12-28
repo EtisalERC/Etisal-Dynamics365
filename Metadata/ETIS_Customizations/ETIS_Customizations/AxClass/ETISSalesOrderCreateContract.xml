@@ -330,7 +330,7 @@ public final class ETISSalesOrderCreateContract
 			<Method>
 				<Name>parmWhatsAppConsent</Name>
 				<Source><![CDATA[
-    /// <summary>Whether the customer agreed to receive WhatsApp messages about the order: true or false. Optional: without it no message is sent.</summary>
+    /// <summary>Whether the customer agreed to receive WhatsApp messages about the order: true or false. Optional: without it the WhatsApp parameters decide.</summary>
     [DataMemberAttribute('WhatsAppConsent')]
     public str parmWhatsAppConsent(str _value = whatsAppConsent)
     {

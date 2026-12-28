@@ -9,8 +9,8 @@
 /// </summary>
 /// <remarks>
 /// testOrderReceived and testConnectionLost commit, because a timeout inside a transaction cannot be caught: they delete their orders and log rows and
-/// restore the settings; the customer "WhatsApp Test Customer" and rows of the API request log stay. testReceipt is rolled
-/// back and writes the sample PDFs to C:\Etisal Work\WhatsApp.
+/// restore the settings; the customer "WhatsApp Test Customer" and rows of the API request log stay. testReceipt and
+/// testConsentSetting are rolled back; testReceipt writes the sample PDFs to C:\Etisal Work\WhatsApp.
 /// </remarks>
 [SysTestTarget(classStr(ETISWhatsAppSendService), UtilElementType::Class),
  SysTestTransaction(TestTransactionMode::None),
@@ -97,6 +97,7 @@ public class ETISWhatsAppTest extends SysTestCase
         parameters.MaxAttempts          = 3;
         parameters.RetryDelayMinutes    = 5;
         parameters.TestMode             = NoYes::No;
+        parameters.MissingConsentAllowed = NoYes::No;
         parameters.editAccessToken(true, 'Bearer ' + FakeToken);
         this.assertTrue(parameters.validateWrite(), 'Settings');
         parameters.update();
@@ -389,7 +390,7 @@ public class ETISWhatsAppTest extends SysTestCase
         line.parmSerialNumbers(new List(Types::String));
         first = this.create(request);
         _orders.add(first.SalesId);
-        this.assertEquals(NoYes::Yes, first.ETISWhatsAppConsent, 'Consent stored');
+        this.assertEquals(ETISWhatsAppConsent::Agreed, first.ETISWhatsAppConsent, 'Consent stored');
         notification = this.row(first.SalesId);
         this.assertEquals(ETISWhatsAppStatus::Queued, notification.Status, notification.ErrorMessage);
         this.assertEquals(ETISWhatsAppLanguage::Arabic, notification.Language);
@@ -408,7 +409,7 @@ public class ETISWhatsAppTest extends SysTestCase
         other = this.openOrder(custAccount, '', '');
         _orders.add(other.SalesId);
         this.assertEquals(ETISWhatsAppStatus::Skipped, this.row(other.SalesId).Status);
-        this.assertEquals('No consent', this.row(other.SalesId).ErrorMessage);
+        this.assertEquals("@ETISWhatsApp:SkipNoConsent", this.row(other.SalesId).ErrorMessage);
 
         // English.
         second = this.openOrder(custAccount, 'true', 'en');
@@ -798,6 +799,32 @@ public class ETISWhatsAppTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>taxSetup</Name>
+				<Source><![CDATA[
+    /// What the invoice order PDF needs from the tax integration. The caller rolls it back.
+    private void taxSetup()
+    {
+        ETISTaxParameters   taxParameters;
+        ETISTaxCodeMapping  codeMapping;
+        InventTable         inventTable;
+
+        taxParameters = ETISTaxParameters::find(true);
+        taxParameters.IssuerRin = '000-000-000';
+        taxParameters.doUpdate();
+
+        codeMapping.TaxCode    = 'SVAT-14%';
+        codeMapping.EtaTaxType = 'T1';
+        codeMapping.EtaSubType = 'V009';
+        codeMapping.insert();
+
+        update_recordset inventTable
+            setting ETISEtaItemType = ETISEtaItemType::GS1, ETISEtaItemCode = '6220000000000'
+            where inventTable.ItemId == '8806097657538';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testReceipt</Name>
 				<Source><![CDATA[
     [SysTestMethod]
@@ -805,13 +832,10 @@ public class ETISWhatsAppTest extends SysTestCase
     {
         CustAccount                 custAccount;
         ETISWhatsAppParameters      parameters;
-        ETISTaxParameters           taxParameters;
-        ETISTaxCodeMapping          codeMapping;
         ETISPaymentMethodMapping    paymentMapping;
         ETISSalesOrderCreateContract request;
         SalesTable                  paidOrder, codOrder, openPaid, openCod;
         CustInvoiceJour             paidJour, codJour;
-        InventTable                 inventTable;
         ETISWhatsAppNotification    notification;
         real                        total = 12000 + 3 * 8999 + 600;
 
@@ -828,23 +852,12 @@ public class ETISWhatsAppTest extends SysTestCase
         parameters.PosSerialNumber    = 'SAMPLE-POS';
         parameters.doUpdate();
 
-        taxParameters = ETISTaxParameters::find(true);
-        taxParameters.IssuerRin = '000-000-000';
-        taxParameters.doUpdate();
-
-        codeMapping.TaxCode    = 'SVAT-14%';
-        codeMapping.EtaTaxType = 'T1';
-        codeMapping.EtaSubType = 'V009';
-        codeMapping.insert();
+        this.taxSetup();
 
         select firstonly paymentMapping where paymentMapping.MagentoPaymentMethod == 'CASH';
         paymentMapping.MagentoPaymentMethod = 'TESTCARD';
         paymentMapping.Description          = 'Card online (sample)';
         paymentMapping.insert();
-
-        update_recordset inventTable
-            setting ETISEtaItemType = ETISEtaItemType::GS1, ETISEtaItemCode = '6220000000000'
-            where inventTable.ItemId == '8806097657538';
 
         // Paid online and cash on delivery, both invoiced at once: no "Order received".
         request = this.invoiceRequest(custAccount, 'ar');
@@ -933,6 +946,188 @@ public class ETISWhatsAppTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>allowMissingConsent</Name>
+				<Source><![CDATA[
+    /// Sets "Send when Magento gives no consent" and since when it is on.
+    private void allowMissingConsent(boolean _allowed, utcdatetime _from = DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), -5))
+    {
+        ETISWhatsAppParameters parameters;
+
+        ttsbegin;
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.MissingConsentAllowed = _allowed;
+        parameters.MissingConsentFrom    = _from;
+        parameters.doUpdate();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkConsentRow</Name>
+				<Source><![CDATA[
+    /// One row, queued with the source of the consent, or skipped with the reason.
+    private void checkConsentRow(SalesId _salesId, ETISWhatsAppNotificationType _type, ETISWhatsAppConsentSource _source, str _reason, str _case)
+    {
+        ETISWhatsAppNotification    notification = this.row(_salesId, _type);
+        ETISWhatsAppStatus          waiting = _type == ETISWhatsAppNotificationType::Receipt ? ETISWhatsAppStatus::WaitingForTax : ETISWhatsAppStatus::Queued;
+
+        this.assertTrue(notification.RecId != 0, _case + ': row');
+        this.assertEquals(_reason ? ETISWhatsAppStatus::Skipped : waiting, notification.Status, _case + ': status');
+        this.assertEquals(_reason, notification.ErrorMessage, _case + ': reason');
+        this.assertEquals(_source, notification.ConsentSource, _case + ': consent from');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkReceiptConsent</Name>
+				<Source><![CDATA[
+    /// Queues the receipt of an invoiced order again, as if the order had come with this consent and type.
+    private void checkReceiptConsent(SalesId _salesId, ETISWhatsAppConsent _consent, ETISOrderType _orderType, ETISWhatsAppConsentSource _source, str _reason, str _case)
+    {
+        ETISWhatsAppNotification    notification;
+        SalesTable                  salesTable;
+
+        ttsbegin;
+        delete_from notification where notification.SalesId == _salesId;
+        salesTable = SalesTable::find(_salesId, true);
+        salesTable.ETISWhatsAppConsent = _consent;
+        salesTable.ETISOrderType       = _orderType;
+        salesTable.doUpdate();
+        ttscommit;
+
+        ETISWhatsAppNotify::queueReceipts();
+        this.checkConsentRow(_salesId, ETISWhatsAppNotificationType::Receipt, _source, _reason, _case);
+        ETISWhatsAppNotify::queueReceipts();
+        this.assertEquals(1, this.rowCount(_salesId), _case + ': queued once');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testConsentSetting</Name>
+				<Source><![CDATA[
+    /// "Send when Magento gives no consent": both messages, with every consent, the setting on and off. Rolled back.
+    [SysTestMethod]
+    public void testConsentSetting()
+    {
+        const ETISWhatsAppNotificationType  OrderReceived = ETISWhatsAppNotificationType::OrderReceived;
+        const ETISWhatsAppConsentSource     FromNone      = ETISWhatsAppConsentSource::None;
+        const ETISWhatsAppConsentSource     FromMagento   = ETISWhatsAppConsentSource::Magento;
+        const ETISWhatsAppConsentSource     FromSetting   = ETISWhatsAppConsentSource::Setting;
+        const ETISOrderType                 Home          = ETISOrderType::HomeDelivery;
+        CustAccount                         custAccount;
+        ETISWhatsAppParameters              parameters;
+        ETISSalesOrderCreateContract        request;
+        ETISSalesOrderCreateResponse        again;
+        SalesTable                          older, covered, other, invoiced;
+        utcdatetime                         tomorrow = DateTimeUtil::addDays(DateTimeUtil::utcNow(), 1);
+
+        ETISWhatsAppParameters::find();
+        custAccount = this.customer();
+
+        ttsbegin;
+
+        this.configure('ok');
+        this.taxSetup();
+
+        // Setting off: only true is consent.
+        older = this.openOrder(custAccount, '', '');
+        this.assertEquals(ETISWhatsAppConsent::NotSet, older.ETISWhatsAppConsent);
+        this.checkConsentRow(older.SalesId, OrderReceived, FromNone, "@ETISWhatsApp:SkipNoConsent", 'Off, missing');
+        other = this.openOrder(custAccount, 'false', '');
+        this.assertEquals(ETISWhatsAppConsent::Refused, other.ETISWhatsAppConsent);
+        this.checkConsentRow(other.SalesId, OrderReceived, FromNone, "@ETISWhatsApp:SkipRefused", 'Off, false');
+        other = this.openOrder(custAccount, 'true', '');
+        this.assertEquals(ETISWhatsAppConsent::Agreed, other.ETISWhatsAppConsent);
+        this.checkConsentRow(other.SalesId, OrderReceived, FromMagento, '', 'Off, true');
+
+        // Switching it on sets the time; saving other settings does not move it.
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.MissingConsentAllowed = NoYes::Yes;
+        parameters.update();
+        this.assertTrue(abs(DateTimeUtil::getDifference(DateTimeUtil::utcNow(), parameters.MissingConsentFrom)) < 60, 'Switched on now');
+        this.allowMissingConsent(true, tomorrow);
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.Hotline = '15599';
+        parameters.update();
+        this.assertEquals(tomorrow, ETISWhatsAppParameters::find().MissingConsentFrom, 'Not moved');
+
+        // Setting on, order created before it was switched on.
+        other = this.openOrder(custAccount, '', '');
+        this.checkConsentRow(other.SalesId, OrderReceived, FromNone, "@ETISWhatsApp:SkipOlderOrder", 'On, older order');
+
+        // Setting on.
+        this.allowMissingConsent(true);
+        request = this.withoutSerials(this.order(custAccount, '', ''));
+        covered = this.create(request);
+        this.checkConsentRow(covered.SalesId, OrderReceived, FromSetting, '', 'On, missing');
+        other = this.openOrder(custAccount, '   ', '');
+        this.checkConsentRow(other.SalesId, OrderReceived, FromSetting, '', 'On, blanks');
+        other = this.openOrder(custAccount, 'false', '');
+        this.checkConsentRow(other.SalesId, OrderReceived, FromNone, "@ETISWhatsApp:SkipRefused", 'On, false');
+        other = this.openOrder(custAccount, 'true', '');
+        this.checkConsentRow(other.SalesId, OrderReceived, FromMagento, '', 'On, true');
+
+        // Sent again by Magento: the first order and its one row stay.
+        request.parmWhatsAppConsent('true');
+        again = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(again.parmIsDuplicate(), 'Duplicate');
+        this.assertEquals(1, this.rowCount(covered.SalesId), 'One row for a duplicate order');
+        this.checkConsentRow(covered.SalesId, OrderReceived, FromSetting, '', 'Duplicate');
+
+        // Pickup: still no "Order received".
+        other = this.openOrder(custAccount, '', '', 'PickupSameStore');
+        this.assertEquals(0, this.rowCount(other.SalesId), 'Pickup');
+
+        // The batch job sends the covered order, also when the setting was switched off after it was queued. The order skipped
+        // earlier stays skipped.
+        this.allowMissingConsent(false);
+        this.sendRun();
+        this.assertEquals(ETISWhatsAppStatus::Accepted, this.row(covered.SalesId).Status, this.row(covered.SalesId).ErrorMessage);
+        this.allowMissingConsent(true);
+        this.sendRun();
+        this.checkConsentRow(older.SalesId, OrderReceived, FromNone, "@ETISWhatsApp:SkipNoConsent", 'Skipped stays skipped');
+
+        // The receipt, with one invoiced order.
+        parameters = ETISWhatsAppParameters::find(true);
+        parameters.ReceiptEnabledFrom = DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), -5);
+        parameters.doUpdate();
+        request = this.invoiceRequest(custAccount, '');
+        request.parmWhatsAppConsent('');
+        invoiced = this.create(request);
+        this.assertEquals(0, this.rowCount(invoiced.SalesId), 'No order received for an invoiced order');
+
+        this.allowMissingConsent(false);
+        this.checkReceiptConsent(invoiced.SalesId, ETISWhatsAppConsent::NotSet, Home, FromNone, "@ETISWhatsApp:SkipNoConsent", 'Receipt, off, missing');
+        this.checkReceiptConsent(invoiced.SalesId, ETISWhatsAppConsent::Refused, Home, FromNone, "@ETISWhatsApp:SkipRefused", 'Receipt, off, false');
+        this.checkReceiptConsent(invoiced.SalesId, ETISWhatsAppConsent::Agreed, Home, FromMagento, '', 'Receipt, off, true');
+        this.allowMissingConsent(true, tomorrow);
+        this.checkReceiptConsent(invoiced.SalesId, ETISWhatsAppConsent::NotSet, Home, FromNone, "@ETISWhatsApp:SkipOlderOrder", 'Receipt, on, older order');
+        this.checkReceiptConsent(invoiced.SalesId, ETISWhatsAppConsent::Agreed, Home, FromMagento, '', 'Receipt, on, older order, true');
+        this.allowMissingConsent(true);
+        this.checkReceiptConsent(invoiced.SalesId, ETISWhatsAppConsent::Refused, Home, FromNone, "@ETISWhatsApp:SkipRefused", 'Receipt, on, false');
+        this.checkReceiptConsent(invoiced.SalesId, ETISWhatsAppConsent::Agreed, Home, FromMagento, '', 'Receipt, on, true');
+        this.checkReceiptConsent(invoiced.SalesId, ETISWhatsAppConsent::NotSet, ETISOrderType::PickupSameStore, FromSetting, '', 'Receipt, on, pickup');
+        this.checkReceiptConsent(invoiced.SalesId, ETISWhatsAppConsent::NotSet, Home, FromSetting, '', 'Receipt, on, missing');
+
+        // Still only after the tax reply.
+        this.http('/reset');
+        this.sendRun();
+        this.assertEquals(0, this.calls('messages'), 'Nothing is sent before the tax reply');
+        this.taxRow(CustInvoiceJour::findFromSalesId(invoiced.SalesId), ETISTaxDocumentStatus::Submitted, 'SAMPLE-UUID-000000000000000000000003');
+        this.sendRun();
+        this.assertEquals(ETISWhatsAppStatus::Accepted, this.row(invoiced.SalesId, ETISWhatsAppNotificationType::Receipt).Status,
+            this.row(invoiced.SalesId, ETISWhatsAppNotificationType::Receipt).ErrorMessage);
+        this.assertEquals(1, this.calls('messages'), 'One receipt');
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>sampleName</Name>
 				<Source><![CDATA[
     private void sampleName(SalesTable _salesTable, str _name, str _orderNumber)
@@ -980,6 +1175,36 @@ public class ETISWhatsAppTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>fromRequest</Name>
+				<Source><![CDATA[
+    /// Reads the JSON of an order as the web service does, with the same platform method. FormJsonSerializer is not the
+    /// same: it leaves out the value false.
+    private ETISSalesOrderCreateContract fromRequest(str _json)
+    {
+        System.Reflection.Assembly  services = System.Reflection.Assembly::LoadFrom(@'C:\AOSService\webroot\bin\Microsoft.Dynamics.Platform.Integration.Services.Xpp.dll');
+        System.Type                 deserializer = services.GetType('Microsoft.Dynamics.Platform.Integration.Services.Xpp.Serialization.ParameterDeserializer');
+        System.Type                 json = System.Type::GetType('Newtonsoft.Json.Linq.JObject, Newtonsoft.Json');
+        System.Type                 contractType = System.Type::GetType('Dynamics.AX.Application.ETISSalesOrderCreateContract, Dynamics.AX.ETIS_Customizations');
+        System.Reflection.BindingFlags flags = CLRInterop::parseClrEnum('System.Reflection.BindingFlags', 'Static, Public, NonPublic, InvokeMethod');
+        System.Object[]             parseArguments = new System.Object[1]();
+        System.Object[]             arguments = new System.Object[2]();
+        System.Object               result;
+        ETISSalesOrderCreateContract contract;
+
+        parseArguments.SetValue(_json, 0);
+        arguments.SetValue(json.InvokeMember('Parse', flags, null, null, parseArguments), 0);
+        arguments.SetValue(contractType, 1);
+        result   = deserializer.InvokeMember('DeserializeClass', flags, null, null, arguments);
+        contract = result;
+        this.assertNotNull(contract, _json);
+        this.assertEquals('C1', contract.parmCustomerAccount(), _json);
+
+        return contract;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testText</Name>
 				<Source><![CDATA[
     [SysTestMethod]
@@ -997,17 +1222,30 @@ public class ETISWhatsAppTest extends SysTestCase
         this.assertEquals('', ETISWhatsAppNotify::normalizePhone('+971501234567'));
         this.assertEquals('', ETISWhatsAppNotify::normalizePhone(''));
 
-        this.assertEquals(NoYes::Yes, ETISWhatsAppNotify::consentFromText('True'));
-        this.assertEquals(NoYes::No, ETISWhatsAppNotify::consentFromText('false'));
-        this.assertEquals(NoYes::No, ETISWhatsAppNotify::consentFromText(''));
+        this.assertEquals(ETISWhatsAppConsent::Agreed, ETISWhatsAppNotify::consentFromText('True'));
+        this.assertEquals(ETISWhatsAppConsent::Refused, ETISWhatsAppNotify::consentFromText('false'));
+        this.assertEquals(ETISWhatsAppConsent::Refused, ETISWhatsAppNotify::consentFromText('0'));
+        this.assertEquals(ETISWhatsAppConsent::Refused, ETISWhatsAppNotify::consentFromText('maybe'), 'Not understood');
+        this.assertEquals(ETISWhatsAppConsent::NotSet, ETISWhatsAppNotify::consentFromText(''));
+        this.assertEquals(ETISWhatsAppConsent::NotSet, ETISWhatsAppNotify::consentFromText('  '));
         this.assertEquals(ETISWhatsAppLanguage::English, ETISWhatsAppNotify::languageFromText('en-US'));
         this.assertEquals(ETISWhatsAppLanguage::NotSet, ETISWhatsAppNotify::languageFromText('fr'));
 
         // JSON true and "true" are both read; other fields are untouched.
-        contract = FormJsonSerializer::deserializeObject(classNum(ETISSalesOrderCreateContract), '{"CustomerAccount":"C1","WhatsAppConsent":true,"WhatsAppLanguage":"en"}');
-        this.assertEquals(NoYes::Yes, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'JSON boolean');
-        contract = FormJsonSerializer::deserializeObject(classNum(ETISSalesOrderCreateContract), '{"CustomerAccount":"C1"}');
-        this.assertEquals(NoYes::No, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'Left out');
+        contract = this.fromRequest('{"CustomerAccount":"C1","WhatsAppConsent":true,"WhatsAppLanguage":"en"}');
+        this.assertEquals(ETISWhatsAppConsent::Agreed, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'JSON true');
+        contract = this.fromRequest('{"CustomerAccount":"C1","WhatsAppConsent":false}');
+        this.assertEquals(ETISWhatsAppConsent::Refused, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'JSON false');
+        contract = this.fromRequest('{"CustomerAccount":"C1","WhatsAppConsent":"true"}');
+        this.assertEquals(ETISWhatsAppConsent::Agreed, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'JSON text true');
+        contract = this.fromRequest('{"CustomerAccount":"C1","WhatsAppConsent":"false"}');
+        this.assertEquals(ETISWhatsAppConsent::Refused, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'JSON text false');
+        contract = this.fromRequest('{"CustomerAccount":"C1","WhatsAppConsent":""}');
+        this.assertEquals(ETISWhatsAppConsent::NotSet, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'Empty');
+        contract = this.fromRequest('{"CustomerAccount":"C1"}');
+        this.assertEquals(ETISWhatsAppConsent::NotSet, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'Left out');
+        contract = this.fromRequest('{"CustomerAccount":"C1","WhatsAppConsent":null}');
+        this.assertEquals(ETISWhatsAppConsent::NotSet, ETISWhatsAppNotify::consentFromText(contract.parmWhatsAppConsent()), 'JSON null');
 
         str json = ETISWhatsAppMessageBuilder::build('201000000001', 't', 'en', ['A "quoted"\nname\t x', '000000218', '1.00'], 'M1', 'f.pdf');
         this.assertEquals('A "quoted" name x', ETISTaxResponseParser::tokenText(json, 'template.components[1].parameters[0].text'));
@@ -1036,6 +1274,8 @@ public class ETISWhatsAppTest extends SysTestCase
         this.assertEquals(NoYes::No, parameters.OrderReceivedEnabled);
         this.assertEquals(NoYes::No, parameters.ReceiptEnabled);
         this.assertEquals(NoYes::Yes, parameters.TestMode, 'Test mode starts on');
+        this.assertEquals(NoYes::No, parameters.MissingConsentAllowed, 'Consent is needed by default');
+        this.assertFalse(parameters.coversMissingConsent(DateTimeUtil::utcNow()), 'Consent is needed by default');
         this.assertFalse(parameters.hasAccessToken());
         this.assertEquals('', parameters.editAccessToken(false, ''));
 

@@ -1627,6 +1627,16 @@
       <Name>ETISWhatsAppStatus</Name>
       <Link>Base Enums\ETISWhatsAppStatus</Link>
     </Content>
+    <Content Include="AxEnum\ETISWhatsAppConsent">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppConsent</Name>
+      <Link>Base Enums\ETISWhatsAppConsent</Link>
+    </Content>
+    <Content Include="AxEnum\ETISWhatsAppConsentSource">
+      <SubType>Content</SubType>
+      <Name>ETISWhatsAppConsentSource</Name>
+      <Link>Base Enums\ETISWhatsAppConsentSource</Link>
+    </Content>
     <Content Include="AxEnum\ETISWhatsAppLanguage">
       <SubType>Content</SubType>
       <Name>ETISWhatsAppLanguage</Name>

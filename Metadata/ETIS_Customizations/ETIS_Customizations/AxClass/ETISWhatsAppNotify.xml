@@ -130,8 +130,8 @@ public final class ETISWhatsAppNotify
 				<Name>insertRow</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Adds the row of a notification, once: Queued (Waiting for tax for a receipt), or Skipped with the reason when the
-    /// customer gave no consent or has no valid Egyptian mobile number.
+    /// Adds the row of a notification, once: Queued (Waiting for tax for a receipt), or Skipped with the reason when there
+    /// is no consent (see consentSource) or the customer has no valid Egyptian mobile number.
     /// </summary>
     private static boolean insertRow(ETISWhatsAppNotificationType _type, RefRecId _sourceRecId, SalesTable _salesTable, InvoiceId _invoiceId)
     {
@@ -164,10 +164,12 @@ public final class ETISWhatsAppNotify
             ? ETISWhatsAppStatus::WaitingForTax
             : ETISWhatsAppStatus::Queued;
 
-        if (!_salesTable.ETISWhatsAppConsent)
+        notification.ConsentSource       = ETISWhatsAppNotify::consentSource(_salesTable);
+
+        if (notification.ConsentSource == ETISWhatsAppConsentSource::None)
         {
             notification.Status       = ETISWhatsAppStatus::Skipped;
-            notification.ErrorMessage = "@ETISWhatsApp:SkipNoConsent";
+            notification.ErrorMessage = ETISWhatsAppNotify::noConsentReason(_salesTable);
         }
         else if (!phone)
         {
@@ -189,6 +191,54 @@ public final class ETISWhatsAppNotify
         }
 
         return inserted;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>consentSource</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// What allows the messages of an order: the consent Magento sent, or, when Magento sent none, the setting for that.
+    /// None means that no message may be sent. A refusal always wins over the setting.
+    /// </summary>
+    public static ETISWhatsAppConsentSource consentSource(SalesTable _salesTable)
+    {
+        switch (_salesTable.ETISWhatsAppConsent)
+        {
+            case ETISWhatsAppConsent::Agreed:
+                return ETISWhatsAppConsentSource::Magento;
+
+            case ETISWhatsAppConsent::NotSet:
+                if (_salesTable.ETISMagentoOrderNumber
+                    && ETISWhatsAppParameters::find().coversMissingConsent(_salesTable.CreatedDateTime))
+                {
+                    return ETISWhatsAppConsentSource::Setting;
+                }
+                break;
+        }
+
+        return ETISWhatsAppConsentSource::None;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>noConsentReason</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The reason written on a message that is skipped because there is no consent.
+    /// </summary>
+    public static str noConsentReason(SalesTable _salesTable)
+    {
+        if (_salesTable.ETISWhatsAppConsent == ETISWhatsAppConsent::Refused)
+        {
+            return "@ETISWhatsApp:SkipRefused";
+        }
+
+        return ETISWhatsAppParameters::find().MissingConsentAllowed
+            ? "@ETISWhatsApp:SkipOlderOrder"
+            : "@ETISWhatsApp:SkipNoConsent";
     }
 
 ]]></Source>
@@ -242,13 +292,21 @@ public final class ETISWhatsAppNotify
 				<Name>consentFromText</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Reads the consent of an API request. Only true, yes, y or 1 is consent.
+    /// Reads the consent of an API request: true, yes, y or 1 is consent, nothing or blanks is not sent. Anything else,
+    /// such as false, is a refusal: a value that is not understood never leads to a message.
     /// </summary>
-    public static NoYes consentFromText(str _text)
+    public static ETISWhatsAppConsent consentFromText(str _text)
     {
         str text = strLwr(strLRTrim(_text));
 
-        return text == 'true' || text == 'yes' || text == 'y' || text == '1' ? NoYes::Yes : NoYes::No;
+        if (!text)
+        {
+            return ETISWhatsAppConsent::NotSet;
+        }
+
+        return text == 'true' || text == 'yes' || text == 'y' || text == '1'
+            ? ETISWhatsAppConsent::Agreed
+            : ETISWhatsAppConsent::Refused;
     }
 
 ]]></Source>

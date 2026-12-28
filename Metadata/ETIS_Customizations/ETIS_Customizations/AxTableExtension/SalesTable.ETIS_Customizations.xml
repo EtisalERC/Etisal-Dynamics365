@@ -115,9 +115,7 @@
 			<Name>ETISWhatsAppConsent</Name>
 			<AllowEdit>No</AllowEdit>
 			<AssetClassification>Customer Content</AssetClassification>
-			<EnumType>NoYes</EnumType>
-			<HelpText>@ETISWhatsApp:ConsentHelp</HelpText>
-			<Label>@ETISWhatsApp:Consent</Label>
+			<EnumType>ETISWhatsAppConsent</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">

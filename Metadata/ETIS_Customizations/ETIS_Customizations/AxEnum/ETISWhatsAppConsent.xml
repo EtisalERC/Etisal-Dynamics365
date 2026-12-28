@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppConsent</Name>
+	<Help>@ETISWhatsApp:ETISWhatsAppConsentHelp</Help>
+	<Label>@ETISWhatsApp:ETISWhatsAppConsent</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>NotSet</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppConsentNotSet</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Agreed</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppConsentAgreed</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Refused</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppConsentRefused</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+	</EnumValues>
+</AxEnum>

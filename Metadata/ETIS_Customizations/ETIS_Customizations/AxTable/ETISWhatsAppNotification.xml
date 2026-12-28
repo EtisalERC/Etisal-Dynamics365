@@ -284,6 +284,9 @@ public class ETISWhatsAppNotification extends common
 					<DataField>Language</DataField>
 				</AxTableFieldGroupField>
 				<AxTableFieldGroupField>
+					<DataField>ConsentSource</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
 					<DataField>CreatedDateTime</DataField>
 				</AxTableFieldGroupField>
 			</Fields>
@@ -388,6 +391,13 @@ public class ETISWhatsAppNotification extends common
 			<AllowEdit>No</AllowEdit>
 			<AssetClassification>Customer Content</AssetClassification>
 			<EnumType>ETISWhatsAppLanguage</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ConsentSource</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISWhatsAppConsentSource</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldString">

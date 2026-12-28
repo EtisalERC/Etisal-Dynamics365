@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISWhatsAppConsentSource</Name>
+	<Help>@ETISWhatsApp:ETISWhatsAppConsentSourceHelp</Help>
+	<Label>@ETISWhatsApp:ETISWhatsAppConsentSource</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>None</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppConsentSourceNone</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Magento</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppConsentSourceMagento</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Setting</Name>
+			<Label>@ETISWhatsApp:ETISWhatsAppConsentSourceSetting</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+	</EnumValues>
+</AxEnum>

@@ -349,9 +349,12 @@ public class ETISWhatsAppSendService extends SysOperationServiceBase
             return "@ETISWhatsApp:SkipOrderNotFound";
         }
 
-        if (!salesTable.ETISWhatsAppConsent)
+        // The setting for orders without consent was applied when the row was queued. A refusal always counts.
+        if (salesTable.ETISWhatsAppConsent != ETISWhatsAppConsent::Agreed
+            && (salesTable.ETISWhatsAppConsent == ETISWhatsAppConsent::Refused
+                || _notification.ConsentSource != ETISWhatsAppConsentSource::Setting))
         {
-            return "@ETISWhatsApp:SkipNoConsent";
+            return ETISWhatsAppNotify::noConsentReason(salesTable);
         }
 
         if (!_phone)

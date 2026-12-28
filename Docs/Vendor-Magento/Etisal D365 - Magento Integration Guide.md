@@ -1,6 +1,6 @@
 # Etisal D365 and Magento integration guide
 
-Version 1.6 · Dec 26, 2026 · For the Magento development team
+Version 1.7 (draft) · Dec 28, 2026 · For the Magento development team
 
 ## 1. Overview
 
@@ -328,13 +328,13 @@ Pickup from another store, after the customer collected:
 
 ### WhatsApp consent and language
 
-D365 can send the customer two WhatsApp messages, each with a PDF: one when it receives the open order, and one with the receipt after the order is invoiced and the tax authority has accepted the invoice. It sends them only when Magento says that the customer agreed.
+D365 can send the customer two WhatsApp messages, each with a PDF: one when it receives the open order, and one with the receipt after the order is invoiced and the tax authority has accepted the invoice. Both fields are optional: orders without them are created as before.
 
 These fields are not in UAT yet. Do not send them until Etisal confirms it, because D365 can reject unknown fields.
 
 | Field | Required | Allowed values |
 | --- | --- | --- |
-| WhatsAppConsent | No | `"true"` when the customer agreed to WhatsApp messages about this order, otherwise `"false"`. Send it as text. |
+| WhatsAppConsent | No | `"true"` when the customer agreed to WhatsApp messages about this order, `"false"` when the customer refused. Leave it out when the customer was not asked. Send it as text. |
 | WhatsAppLanguage | No | `"ar"` for Arabic or `"en"` for English. If it is not sent or has another value, D365 uses Etisal's default, which is Arabic. |
 
 Put both fields directly inside `_contract`, next to `MagentoOrderNumber`, not inside `ShippingAddress` or `Payment`:
@@ -353,7 +353,8 @@ Put both fields directly inside `_contract`, next to `MagentoOrderNumber`, not i
 }
 ```
 
-- **No consent means no WhatsApp message.** If `WhatsAppConsent` is missing, empty or anything other than `"true"`, D365 still creates the order but sends the customer nothing.
+- **Without `WhatsAppConsent`, a setting at Etisal decides.** If the field is missing or empty, D365 sends the messages only when Etisal has switched on sending without it. Etisal does that only if customers already agreed in another way, for example in its terms.
+- **`"false"` always means no WhatsApp message.** So does any value other than `"true"`. D365 still creates the order. Do not send `"false"` as a default for customers who were not asked.
 - Send `"true"` only when the customer really agreed, for example with a checkbox at checkout.
 - The consent and language of the first successful call count. Sending the same `MagentoOrderNumber` again changes nothing and sends no second message.
 - The messages go to the customer's mobile number in D365, from API 1, not to `RecipientPhone`. It must be an Egyptian mobile number (010, 011, 012 or 015).

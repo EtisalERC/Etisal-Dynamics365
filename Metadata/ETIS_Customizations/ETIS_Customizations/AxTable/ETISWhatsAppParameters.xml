@@ -74,6 +74,11 @@ public class ETISWhatsAppParameters extends common
             this.ReceiptEnabledFrom = DateTimeUtil::utcNow();
         }
 
+        if (this.MissingConsentAllowed)
+        {
+            this.MissingConsentFrom = DateTimeUtil::utcNow();
+        }
+
         super();
     }
 
@@ -88,6 +93,12 @@ public class ETISWhatsAppParameters extends common
         if (this.ReceiptEnabled && !this.orig().ReceiptEnabled)
         {
             this.ReceiptEnabledFrom = DateTimeUtil::utcNow();
+        }
+
+        // Orders created before this was switched on are not covered: a refusal used to be stored as no consent.
+        if (this.MissingConsentAllowed && !this.orig().MissingConsentAllowed)
+        {
+            this.MissingConsentFrom = DateTimeUtil::utcNow();
         }
 
         super();
@@ -160,6 +171,22 @@ public class ETISWhatsAppParameters extends common
         return _type == ETISWhatsAppNotificationType::Receipt
             ? this.ReceiptEnabled == NoYes::Yes
             : this.OrderReceivedEnabled == NoYes::Yes;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>coversMissingConsent</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether an order without any consent from Magento may get messages: only when the setting is on, and only for an
+    /// order created since it was switched on.
+    /// </summary>
+    public boolean coversMissingConsent(utcdatetime _orderCreated)
+    {
+        return this.MissingConsentAllowed == NoYes::Yes
+            && this.MissingConsentFrom    != DateTimeUtil::minValue()
+            && _orderCreated              >= this.MissingConsentFrom;
     }
 
 ]]></Source>
@@ -344,6 +371,12 @@ public class ETISWhatsAppParameters extends common
 					<DataField>ReceiptEnabledFrom</DataField>
 				</AxTableFieldGroupField>
 				<AxTableFieldGroupField>
+					<DataField>MissingConsentAllowed</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>MissingConsentFrom</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
 					<DataField>TestMode</DataField>
 				</AxTableFieldGroupField>
 				<AxTableFieldGroupField>
@@ -455,6 +488,23 @@ public class ETISWhatsAppParameters extends common
 			<ExtendedDataType>TransDateTime</ExtendedDataType>
 			<HelpText>@ETISWhatsApp:ReceiptEnabledFromHelp</HelpText>
 			<Label>@ETISWhatsApp:ReceiptEnabledFrom</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>MissingConsentAllowed</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<HelpText>@ETISWhatsApp:MissingConsentAllowedHelp</HelpText>
+			<Label>@ETISWhatsApp:MissingConsentAllowed</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>MissingConsentFrom</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<HelpText>@ETISWhatsApp:MissingConsentFromHelp</HelpText>
+			<Label>@ETISWhatsApp:MissingConsentFrom</Label>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">
