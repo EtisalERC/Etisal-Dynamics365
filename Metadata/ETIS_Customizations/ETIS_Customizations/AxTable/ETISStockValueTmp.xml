@@ -130,6 +130,7 @@ public class ETISStockValueTmp extends common
 			<AllowEdit>No</AllowEdit>
 			<AssetClassification>Customer Content</AssetClassification>
 			<ExtendedDataType>CostAmountPosted</ExtendedDataType>
+			<HelpText>@ETISReports:ETISStockValueCostHelp</HelpText>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldReal">

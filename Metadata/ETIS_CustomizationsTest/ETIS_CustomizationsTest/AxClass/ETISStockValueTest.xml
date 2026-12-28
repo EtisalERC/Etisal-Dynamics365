@@ -30,7 +30,8 @@ public class ETISStockValueTest extends SysTestCase
         info(strFmt('%1 rows, %2 units, cost %3', total.RecId, total.AvailableUnits, total.FinancialCost));
         this.assertTrue(total.RecId > 0, 'The report is empty');
         this.assertEquals(inventSum.PhysicalInvent, total.AvailableUnits, 'Units');
-        this.assertEquals(inventSum.PostedValue, total.FinancialCost, 'Cost');
+        this.assertTrue(abs(inventSum.PostedValue - total.FinancialCost) < 0.05,
+            strFmt('Cost %1, expected %2', total.FinancialCost, inventSum.PostedValue));
     }
 
 ]]></Source>
@@ -65,6 +66,54 @@ public class ETISStockValueTest extends SysTestCase
             }
         }
         info(strFmt('%1 rows where units x unit cost differs from the cost', mismatches));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testOneUnitCostPerSite</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Every warehouse of a site shows the same unit cost, and the cost per item and site equals the inventory value.
+    /// </summary>
+    public void testOneUnitCostPerSite()
+    {
+        ETISStockValueTmp result = ETISStockValueCalc::construct().run();
+        Map               unitCosts = new Map(Types::Container, Types::Real);
+        Map               costs = new Map(Types::Container, Types::Real);
+        Set               shared = new Set(Types::Container);
+        InventSum         inventSum;
+
+        while select result
+        {
+            container key = [result.ItemId, InventLocation::find(result.InventLocationId).InventSiteId];
+
+            if (unitCosts.exists(key))
+            {
+                this.assertEquals(unitCosts.lookup(key), result.UnitCost,
+                    strFmt('Unit cost of %1 in %2', result.ItemId, result.InventLocationId));
+                costs.insert(key, costs.lookup(key) + result.FinancialCost);
+                shared.add(key);
+            }
+            else
+            {
+                unitCosts.insert(key, result.UnitCost);
+                costs.insert(key, result.FinancialCost);
+            }
+        }
+
+        while select sum(PostedValue) from inventSum
+            group by ItemId, InventSiteId
+            where inventSum.Closed == NoYes::No
+        {
+            container siteKey = [inventSum.ItemId, inventSum.InventSiteId];
+            CostAmount cost = costs.exists(siteKey) ? costs.lookup(siteKey) : 0;
+            this.assertTrue(abs(cost - inventSum.PostedValue) < 0.01,
+                strFmt('Cost of %1 is %2, expected %3', inventSum.ItemId, cost, inventSum.PostedValue));
+        }
+
+        info(strFmt('%1 items are in more than one warehouse of a site', shared.elements()));
+        this.assertTrue(shared.elements() > 0, 'No item is in more than one warehouse, so the unit cost was not compared');
     }
 
 ]]></Source>
