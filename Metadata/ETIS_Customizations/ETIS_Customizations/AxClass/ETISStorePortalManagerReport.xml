@@ -269,11 +269,41 @@ public final class ETISStorePortalManagerReport
         select sum(InvoiceAmountMST) from jour
             where jour.SalesId == _salesTable.SalesId;
 
-        notInvoiced = max(0, this.orderTotal(_salesTable) - jour.InvoiceAmountMST);
+        notInvoiced = max(0, this.orderTotal(_salesTable) * (1 - this.cancelledShare(_salesTable.SalesId)) - jour.InvoiceAmountMST);
         // A payment covers what is already invoiced first.
         paid = min(notInvoiced, max(0, this.paidAmount(_salesTable.SalesId) - jour.InvoiceAmountMST));
 
         return [notInvoiced, paid, notInvoiced - paid];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cancelledShare</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The share of the order value that will never be delivered, from 0 to 1. A returned or cancelled remainder
+    /// leaves the ordered quantity and the line amount as they were.
+    /// </summary>
+    private real cancelledShare(SalesId _salesId)
+    {
+        SalesLine   salesLine;
+        AmountCur   total, cancelled;
+
+        while select salesLine
+            where salesLine.SalesId == _salesId
+        {
+            total += salesLine.LineAmount;
+
+            SalesQty open = salesLine.RemainSalesPhysical + salesLine.RemainSalesFinancial;
+
+            if (salesLine.SalesQty > open)
+            {
+                cancelled += salesLine.LineAmount * max(0, salesLine.SalesQty - open - salesLine.invoicedInTotal()) / salesLine.SalesQty;
+            }
+        }
+
+        return total ? cancelled / total : 0;
     }
 
 ]]></Source>

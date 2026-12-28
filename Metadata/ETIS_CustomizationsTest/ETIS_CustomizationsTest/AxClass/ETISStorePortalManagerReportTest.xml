@@ -86,8 +86,10 @@ public class ETISStorePortalManagerReportTest extends SysTestCase
     public void testReports()
     {
         container   reports = ['openOrders', 'payments', 'owed', 'sales', 'bestSellers', 'cod', 'stock', 'returns'];
-        SalesTable  salesTable;
+        SalesTable  salesTable, openOrder;
+        SalesLine   salesLine;
         InventSum   inventSum;
+        AmountCur   openAmount;
         ETISStorePortalJson result;
 
         changecompany('erc')
@@ -112,6 +114,17 @@ public class ETISStorePortalManagerReportTest extends SysTestCase
                 where salesTable.InventLocationId == Warehouse
                    && salesTable.SalesType        == SalesType::Sales
                    && (salesTable.SalesStatus == SalesStatus::Backorder || salesTable.SalesStatus == SalesStatus::Delivered);
+            while select salesLine
+                exists join openOrder
+                    where openOrder.SalesId          == salesLine.SalesId
+                       && openOrder.InventLocationId == Warehouse
+                       && openOrder.SalesType        == SalesType::Sales
+                       && (openOrder.SalesStatus == SalesStatus::Backorder || openOrder.SalesStatus == SalesStatus::Delivered)
+            {
+                // Only what can still be delivered or invoiced. The dev orders have prices with VAT and no charges.
+                openAmount += salesLine.SalesQty
+                    ? salesLine.LineAmount * (salesLine.RemainSalesPhysical + salesLine.RemainSalesFinancial) / salesLine.SalesQty : 0;
+            }
             select sum(PhysicalInvent) from inventSum
                 where inventSum.InventLocationId == Warehouse
                    && inventSum.Closed           == NoYes::No;
@@ -119,6 +132,7 @@ public class ETISStorePortalManagerReportTest extends SysTestCase
             result = this.report(token, 'summary');
             this.assertTrue(result.getBool('success'), 'summary: ' + result.getStr('message'));
             this.assertEquals(any2Real(salesTable.RecId), result.getReal('data.openOrders'), 'open orders');
+            this.assertEquals(openAmount, result.getReal('data.openAmount'), 'amount of open orders');
             this.assertEquals(inventSum.PhysicalInvent, result.getReal('data.stockUnits'), 'stock units');
         }
     }
