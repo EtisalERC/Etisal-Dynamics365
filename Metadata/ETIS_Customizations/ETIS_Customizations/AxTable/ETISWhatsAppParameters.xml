@@ -435,17 +435,17 @@ public class ETISWhatsAppParameters extends common
 			i:type="AxTableFieldEnum">
 			<Name>OrderReceivedEnabled</Name>
 			<AssetClassification>System Metadata</AssetClassification>
-			<EnumType>NoYes</EnumType>
 			<HelpText>@ETISWhatsApp:OrderReceivedEnabledHelp</HelpText>
 			<Label>@ETISWhatsApp:OrderReceivedEnabled</Label>
+			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">
 			<Name>ReceiptEnabled</Name>
 			<AssetClassification>System Metadata</AssetClassification>
-			<EnumType>NoYes</EnumType>
 			<HelpText>@ETISWhatsApp:ReceiptEnabledHelp</HelpText>
 			<Label>@ETISWhatsApp:ReceiptEnabled</Label>
+			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldUtcDateTime">
@@ -460,9 +460,9 @@ public class ETISWhatsAppParameters extends common
 			i:type="AxTableFieldEnum">
 			<Name>TestMode</Name>
 			<AssetClassification>System Metadata</AssetClassification>
-			<EnumType>NoYes</EnumType>
 			<HelpText>@ETISWhatsApp:TestModeHelp</HelpText>
 			<Label>@ETISWhatsApp:TestMode</Label>
+			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldString">
@@ -532,9 +532,9 @@ public class ETISWhatsAppParameters extends common
 			i:type="AxTableFieldEnum">
 			<Name>DefaultLanguage</Name>
 			<AssetClassification>System Metadata</AssetClassification>
-			<EnumType>ETISWhatsAppLanguage</EnumType>
 			<HelpText>@ETISWhatsApp:DefaultLanguageHelp</HelpText>
 			<Label>@ETISWhatsApp:DefaultLanguage</Label>
+			<EnumType>ETISWhatsAppLanguage</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldString">
