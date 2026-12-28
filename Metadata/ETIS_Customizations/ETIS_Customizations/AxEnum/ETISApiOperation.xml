@@ -54,6 +54,11 @@
 			<Label>@ETISOrderSource:ETISApiOperationSalesOrderCancel</Label>
 			<Value>9</Value>
 		</AxEnumValue>
+		<AxEnumValue>
+			<Name>MagentoPriceUpdate</Name>
+			<Label>@ETISPriceUpload:MagentoOperation</Label>
+			<Value>10</Value>
+		</AxEnumValue>
 	</EnumValues>
 	<IsExtensible>true</IsExtensible>
 </AxEnum>

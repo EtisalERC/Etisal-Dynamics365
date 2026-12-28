@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISPriceMagentoResponse</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Reads Magento's answer to updateProductPrices: the result of every product, or one error for the whole call.
+/// </summary>
+/// <remarks>
+/// GraphQL answers HTTP 200 also for errors, so the body decides.
+/// </remarks>
+public final class ETISPriceMagentoResponse
+{
+    Map results;        // SKU in upper case -> [accepted, message]
+    str errorText;      // the error of the whole call
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newFromResult</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads the outcome of a call.
+    /// </summary>
+    public static ETISPriceMagentoResponse newFromResult(ETISMagentoHttpResult _result)
+    {
+        ETISPriceMagentoResponse ret = new ETISPriceMagentoResponse();
+
+        ret.read(_result);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>read</Name>
+				<Source><![CDATA[
+    private void read(ETISMagentoHttpResult _result)
+    {
+        Newtonsoft.Json.Linq.JObject root;
+        str                          sku;
+        int                          i;
+
+        results = new Map(Types::String, Types::Container);
+
+        if (!_result.isSuccess())
+        {
+            errorText = _result.errorText();
+            return;
+        }
+
+        try
+        {
+            root      = Newtonsoft.Json.Linq.JObject::Parse(_result.parmBody());
+            errorText = ETISPriceMagentoResponse::text(root, 'errors[0].message');
+            sku       = ETISPriceMagentoResponse::text(root, 'data.updateProductPrices.items[0].sku');
+
+            while (sku)
+            {
+                str path = strFmt('data.updateProductPrices.items[%1]', i);
+
+                results.insert(strUpr(sku), [
+                    strLwr(ETISPriceMagentoResponse::text(root, path + '.success')) == 'true',
+                    ETISPriceMagentoResponse::text(root, path + '.message')]);
+
+                i++;
+                sku = ETISPriceMagentoResponse::text(root, strFmt('data.updateProductPrices.items[%1].sku', i));
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            errorText = '';
+        }
+
+        if (!errorText && !results.elements())
+        {
+            errorText = strFmt("@ETISPriceUpload:MagentoAnswerNotUnderstood", subStr(_result.parmBody(), 1, 200));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>text</Name>
+				<Source><![CDATA[
+    private static str text(Newtonsoft.Json.Linq.JObject _root, str _path)
+    {
+        Newtonsoft.Json.Linq.JToken token = _root.SelectToken(_path);
+
+        return CLRInterop::isNull(token) ? '' : strLRTrim(token.ToString());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmErrorText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The error of the whole call; empty when Magento answered per product.
+    /// </summary>
+    public str parmErrorText()
+    {
+        return errorText;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>resultFor</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The result of one product.
+    /// </summary>
+    /// <returns>A container: the new status and Magento's message.</returns>
+    public container resultFor(ItemId _sku)
+    {
+        boolean accepted;
+        str     message;
+
+        if (!results.exists(strUpr(_sku)))
+        {
+            return [ETISPriceMagentoStatus::Failed, errorText ? errorText : "@ETISPriceUpload:MagentoNoAnswerForItem"];
+        }
+
+        [accepted, message] = results.lookup(strUpr(_sku));
+
+        return [accepted ? ETISPriceMagentoStatus::Sent : ETISPriceMagentoStatus::Refused, message];
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

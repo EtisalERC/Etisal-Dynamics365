@@ -35,6 +35,7 @@ public class ETISPriceUpload
     {
         FileUploadTemporaryStorageResult uploadResult = File::GetFileFromUser(classStr(ETISOrderUploadStrategy)) as FileUploadTemporaryStorageResult;
         FormRun                          caller;
+        ETISPriceUploadLog               log;
 
         if (!uploadResult || !uploadResult.getUploadStatus())
         {
@@ -43,7 +44,8 @@ public class ETISPriceUpload
 
         try
         {
-            new ETISPriceUpload().upload(uploadResult.openResult(), uploadResult.getFileName());
+            log = new ETISPriceUpload().upload(uploadResult.openResult(), uploadResult.getFileName());
+            ETISPriceMagentoSender::sendAfterUpload(log);
         }
         catch (Exception::Error)
         {

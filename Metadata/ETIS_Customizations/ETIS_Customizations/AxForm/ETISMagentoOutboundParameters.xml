@@ -107,6 +107,30 @@ public class ETISMagentoOutboundParameters extends FormRun
 					</Method>
 				</Methods>
 			</Control>
+			<Control>
+				<Name>TestPriceButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            ETISMagentoOutboundParameters_ds.write();
+
+            ETISMagentoOutboundParameters settings = ETISMagentoOutboundParameters::find();
+            if (settings.checkPriceSettings())
+            {
+                ETISMagentoHttpSender::construct(settings.priceConnection()).testAdminToken();
+            }
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
 		</DataControls>
 		<Members xmlns="" />
 	</SourceCode>
@@ -129,6 +153,18 @@ public class ETISMagentoOutboundParameters extends FormRun
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
 					<DataField>PickConfirmEndpointUrl</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>PriceEnabled</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>PriceEndpointUrl</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>PriceTokenUrl</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>PriceUserName</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
 					<DataField>RetryDelayMinutes</DataField>
@@ -189,6 +225,15 @@ public class ETISMagentoOutboundParameters extends FormRun
 											i:nil="true" />
 										<Text>@ETISMagentoOutbound:ETISMagentoOutboundTestConnection</Text>
 									</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormButtonControl">
+	<Name>TestPriceButton</Name>
+	<HelpText>@ETISPriceUpload:SetTestHelp</HelpText>
+	<Type>Button</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Text>@ETISPriceUpload:SetTest</Text>
+</AxFormControl>
 								</Controls>
 								<DataSource>ETISMagentoOutboundParameters</DataSource>
 							</AxFormControl>
@@ -334,6 +379,78 @@ public class ETISMagentoOutboundParameters extends FormRun
 						</Controls>
 						<ColumnsMode>Fill</ColumnsMode>
 						<Caption>@ETISMagentoOutbound:ETISMagentoOutboundGroupAuth</Caption>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabPrices</Name>
+						<Pattern>FieldsFieldGroups</Pattern>
+						<PatternVersion>1.1</PatternVersion>
+						<Type>TabPage</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>PricesGroup</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormCheckBoxControl">
+	<Name>Prices_PriceEnabled</Name>
+	<Type>CheckBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>PriceEnabled</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Prices_PriceEndpointUrl</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>PriceEndpointUrl</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Prices_PriceTokenUrl</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>PriceTokenUrl</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Prices_PriceUserName</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>PriceUserName</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Prices_PriceSecret</Name>
+	<HelpText>@ETISPriceUpload:SetPasswordHelp</HelpText>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataMethod>editPriceSecret</DataMethod>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+	<Label>@ETISPriceUpload:SetPassword</Label>
+	<PasswordStyle>Yes</PasswordStyle>
+</AxFormControl>
+	</Controls>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+	<FrameType>None</FrameType>
+</AxFormControl>
+						</Controls>
+						<ColumnsMode>Fill</ColumnsMode>
+						<Caption>@ETISPriceUpload:MenuPrices</Caption>
 					</AxFormControl>
 					<AxFormControl xmlns=""
 						i:type="AxFormTabPageControl">

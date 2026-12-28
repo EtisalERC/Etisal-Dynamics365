@@ -15,6 +15,15 @@
 			<ObjectType>MenuItemAction</ObjectType>
 			<Forms />
 		</AxSecurityEntryPointReference>
+		<AxSecurityEntryPointReference>
+			<Name>ETISPriceMagentoSend</Name>
+			<Grant>
+				<Delete>Allow</Delete>
+			</Grant>
+			<ObjectName>ETISPriceMagentoSend</ObjectName>
+			<ObjectType>MenuItemAction</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
 	</EntryPoints>
 	<FormControlOverrides />
 </AxSecurityPrivilege>

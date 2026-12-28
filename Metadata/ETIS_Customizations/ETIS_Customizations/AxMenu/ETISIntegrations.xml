@@ -66,6 +66,12 @@
 					<MenuItemName>ETISMagentoOutboundSend</MenuItemName>
 					<MenuItemType>Action</MenuItemType>
 				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISPriceMagentoSend</Name>
+					<MenuItemName>ETISPriceMagentoSend</MenuItemName>
+					<MenuItemType>Action</MenuItemType>
+				</AxMenuElement>
 			</Elements>
 		</AxMenuElement>
 		<AxMenuElement xmlns=""

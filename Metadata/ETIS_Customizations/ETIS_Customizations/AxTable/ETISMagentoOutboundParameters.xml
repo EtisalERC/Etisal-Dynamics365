@@ -123,6 +123,83 @@ public class ETISMagentoOutboundParameters extends common
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>editPriceSecret</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads or writes the password of the Magento user that updates prices, stored encrypted.
+    /// </summary>
+    public edit ETISMagentoSecret editPriceSecret(boolean _set, ETISMagentoSecret _value)
+    {
+        // The web client shows a saved password as the dummy "**********"; that dummy coming back means no new value.
+        boolean set = _set && _value != '**********';
+
+        return Global::editEncryptedField(this, set ? strLRTrim(_value) : '', fieldNum(ETISMagentoOutboundParameters, PriceSecret), set);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>priceConnection</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// These settings with the address and user of the price updates, for <c>ETISMagentoHttpSender</c>. The copy is never saved.
+    /// </summary>
+    public ETISMagentoOutboundParameters priceConnection()
+    {
+        ETISMagentoOutboundParameters connection;
+
+        connection.AuthType         = ETISMagentoAuthType::MagentoAdminToken;
+        connection.TokenEndpointUrl = this.PriceTokenUrl;
+        connection.UserName         = this.PriceUserName;
+        connection.TimeoutSeconds   = this.TimeoutSeconds;
+        connection.editSecret(true, this.editPriceSecret(false, ''));
+
+        return connection;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkPriceSettings</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks that everything needed to send prices is filled in.
+    /// </summary>
+    public boolean checkPriceSettings()
+    {
+        boolean ret = true;
+
+        if (!this.PriceEndpointUrl || !this.PriceTokenUrl || !this.PriceUserName || !this.editPriceSecret(false, ''))
+        {
+            ret = checkFailed("@ETISPriceUpload:SetIncomplete");
+        }
+
+        if (!ETISMagentoOutboundParameters::isSafeUrl(this.PriceEndpointUrl) || !ETISMagentoOutboundParameters::isSafeUrl(this.PriceTokenUrl))
+        {
+            ret = checkFailed("@ETISPriceUpload:SetHttps");
+        }
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isSafeUrl</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The password and token may only travel encrypted, except to this computer (tests).
+    /// </summary>
+    private static boolean isSafeUrl(str _url)
+    {
+        str url = strLwr(_url);
+
+        return !url || strStartsWith(url, 'https://') || strStartsWith(url, 'http://localhost:');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>effectiveTimeoutSeconds</Name>
 				<Source><![CDATA[
     public int effectiveTimeoutSeconds()
@@ -157,6 +234,11 @@ public class ETISMagentoOutboundParameters extends common
         if (this.TimeoutSeconds < 0 || this.MaxRetries < 0 || this.RetryDelayMinutes < 0)
         {
             ret = checkFailed("@ETISMagentoOutbound:ETISMagentoOutboundNegative");
+        }
+
+        if (this.PriceEnabled)
+        {
+            ret = this.checkPriceSettings() && ret;
         }
 
         return ret;
@@ -316,6 +398,45 @@ public class ETISMagentoOutboundParameters extends common
 			<ExtendedDataType>Integer</ExtendedDataType>
 			<HelpText>@ETISMagentoOutbound:ETISMagentoOutboundRetryDelayHelp</HelpText>
 			<Label>@ETISMagentoOutbound:ETISMagentoOutboundRetryDelay</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>PriceEnabled</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<EnumType>NoYes</EnumType>
+			<HelpText>@ETISPriceUpload:SetEnabledHelp</HelpText>
+			<Label>@ETISPriceUpload:SetEnabled</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>PriceEndpointUrl</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISMagentoUrl</ExtendedDataType>
+			<HelpText>@ETISPriceUpload:SetUrlHelp</HelpText>
+			<Label>@ETISPriceUpload:SetUrl</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>PriceTokenUrl</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISMagentoUrl</ExtendedDataType>
+			<HelpText>@ETISPriceUpload:SetTokenUrlHelp</HelpText>
+			<Label>@ETISPriceUpload:SetTokenUrl</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>PriceUserName</Name>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>ETISMagentoUserName</ExtendedDataType>
+			<Label>@ETISPriceUpload:SetUser</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldContainer">
+			<Name>PriceSecret</Name>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>EncryptedField</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Visible>No</Visible>
 		</AxTableField>
 	</Fields>
 	<FullTextIndexes />
