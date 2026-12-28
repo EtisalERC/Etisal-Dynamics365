@@ -13,6 +13,8 @@
 public final class ETISMagentoHttpSender
 {
     public const str ConnectionTestReference = 'CONNECTION-TEST';
+    private const int HostLookupTries = 4;
+    private const int HostLookupPause = 1500;   // milliseconds
 
     ETISMagentoOutboundParameters   parameters;
     str                             adminToken;
@@ -119,6 +121,8 @@ public final class ETISMagentoHttpSender
         System.Net.Http.HttpRequestMessage  request;
         System.Net.Http.HttpResponseMessage response;
 
+        ETISMagentoHttpSender::waitForHost(_url);
+
         try
         {
             httpClient.set_Timeout(System.TimeSpan::FromSeconds(parameters.effectiveTimeoutSeconds()));
@@ -140,6 +144,41 @@ public final class ETISMagentoHttpSender
         {
             httpClient.Dispose();
         }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>waitForHost</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Looks up the server name of a URL and tries again when that fails, because a name server can fail for a moment.
+    /// </summary>
+    /// <param name = "_url">The URL.</param>
+    /// <returns>true when the name was found; otherwise the call itself gives the error.</returns>
+    /// <remarks>
+    /// Only the lookup is repeated, never a request, so nothing can be sent twice.
+    /// </remarks>
+    public static boolean waitForHost(str _url)
+    {
+        for (int i = 1; i <= HostLookupTries; i++)
+        {
+            try
+            {
+                System.Uri uri = new System.Uri(_url);
+                System.Net.Dns::GetHostAddresses(uri.Host);
+                return true;
+            }
+            catch (Exception::CLRError)
+            {
+                if (i < HostLookupTries)
+                {
+                    sleep(HostLookupPause);
+                }
+            }
+        }
+
+        return false;
     }
 
 ]]></Source>

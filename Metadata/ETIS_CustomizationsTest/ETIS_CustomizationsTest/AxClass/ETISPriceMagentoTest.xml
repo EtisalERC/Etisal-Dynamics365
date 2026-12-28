@@ -318,6 +318,27 @@ public class ETISPriceMagentoTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>testUnknownHost</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testUnknownHost()
+    {
+        ETISMagentoOutboundParameters parameters = this.settings();
+        ETISMagentoHttpResult         result;
+
+        parameters.PriceTokenUrl = 'https://magento-price-test.invalid/token';
+        result = ETISMagentoHttpSender::construct(parameters.priceConnection()).post(StubUrl + 'graphql', '{}');
+
+        info(strFmt('%1 ms: %2', result.parmDurationMs(), result.errorText()));
+        this.assertFalse(result.isSuccess());
+        this.assertTrue(result.errorText() != '', 'the reason is shown');
+        this.assertTrue(result.parmDurationMs() >= 4500, 'the lookup was repeated');
+        this.assertTrue(ETISMagentoHttpSender::waitForHost(StubUrl), 'a known name is found at once');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testSettings</Name>
 				<Source><![CDATA[
     /// <summary>
