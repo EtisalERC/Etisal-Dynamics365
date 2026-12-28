@@ -21,6 +21,7 @@ public class ETISPriceUpload
     Map                     rowDates;       // scope -> container of [row, from, last day]
     Map                     scopePeriods;   // scope -> ETISPriceUploadPeriods
     str                     fileMessage;
+    str                     firstRowError;  // shown in the last message, which is the one users read
     int                     errorRows;
     int                     newRows;
     int                     changedRows;
@@ -85,6 +86,7 @@ public class ETISPriceUpload
         rowDates      = new Map(Types::String, Types::Container);
         scopePeriods  = new Map(Types::String, Types::Class);
         fileMessage   = '';
+        firstRowError = '';
         errorRows     = 0;
 
         this.readFile(_stream);
@@ -97,7 +99,7 @@ public class ETISPriceUpload
             }
 
             this.writeLog(ETISPriceUploadStatus::Refused, '');
-            throw error("@ETISPriceUpload:ErrorNothingUploaded");
+            throw error(strFmt("@ETISPriceUpload:ErrorNothingUploaded", firstRowError ? firstRowError : fileMessage));
         }
 
         infologStart = infologLine();
@@ -111,7 +113,7 @@ public class ETISPriceUpload
             // The transaction is rolled back, so the log is written after it.
             fileMessage = this.lastError(infologStart);
             this.writeLog(ETISPriceUploadStatus::Refused, '');
-            throw error("@ETISPriceUpload:ErrorNothingUploaded");
+            throw error(strFmt("@ETISPriceUpload:ErrorNothingUploaded", fileMessage));
         }
 
         info(strFmt("@ETISPriceUpload:Uploaded", newRows, changedRows, unchangedRows));
@@ -192,6 +194,7 @@ public class ETISPriceUpload
     {
         container columnDefinitions = ETISPriceUploadColumns::columns();
         container definition;
+        container missing;
         int       i;
         int       row;
 
@@ -201,8 +204,18 @@ public class ETISPriceUpload
 
             if (conPeek(definition, 2) && !sheet.hasColumn(conPeek(definition, 1)))
             {
-                this.fileError(strFmt("@ETISPriceUpload:ErrorColumnMissing", conPeek(definition, 1)));
+                missing += conPeek(definition, 1);
             }
+        }
+
+        if (conLen(missing) == 1)
+        {
+            this.fileError(strFmt("@ETISPriceUpload:ErrorColumnMissing", conPeek(missing, 1)));
+        }
+        else if (missing)
+        {
+            // Most likely another template, for example the one for sales orders.
+            this.fileError(strFmt("@ETISPriceUpload:ErrorOtherTemplate", con2Str(missing, ', ')));
         }
 
         if (fileMessage)
@@ -285,7 +298,7 @@ public class ETISPriceUpload
         }
         else if (toDate && fromDate && toDate < fromDate)
         {
-            errors += "@ETISPriceUpload:ErrorToBeforeFrom";
+            errors += strFmt("@ETISPriceUpload:ErrorToBeforeFrom", ETISPriceUploadPeriods::dateText(toDate), ETISPriceUploadPeriods::dateText(fromDate));
         }
         line.FromDate = fromDate;
         line.ToDate   = toDate;
@@ -305,6 +318,10 @@ public class ETISPriceUpload
         for (int i = 1; i <= conLen(errors); i++)
         {
             error(strFmt("@ETISPriceUpload:ErrorRow", _row, conPeek(errors, i)));
+            if (!firstRowError)
+            {
+                firstRowError = strFmt("@ETISPriceUpload:ErrorRow", _row, conPeek(errors, i));
+            }
             line.Message += (line.Message ? ' ' : '') + conPeek(errors, i);
         }
 

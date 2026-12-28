@@ -62,6 +62,31 @@ public final class ETISMagentoHttpSender
     /// <returns>The outcome; never throws.</returns>
     public ETISMagentoHttpResult post(str _url, str _json)
     {
+        return this.execute(System.Net.Http.HttpMethod::get_Post(), _url, _json);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>read</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads from a URL (GET).
+    /// </summary>
+    /// <param name = "_url">The URL.</param>
+    /// <returns>The outcome; never throws.</returns>
+    public ETISMagentoHttpResult read(str _url)
+    {
+        return this.execute(System.Net.Http.HttpMethod::get_Get(), _url, '');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>execute</Name>
+				<Source><![CDATA[
+    private ETISMagentoHttpResult execute(System.Net.Http.HttpMethod _method, str _url, str _json)
+    {
         ETISMagentoHttpResult           result = new ETISMagentoHttpResult();
         System.Diagnostics.Stopwatch    stopwatch = System.Diagnostics.Stopwatch::StartNew();
         int                             infologStart = infologLine();
@@ -75,13 +100,13 @@ public final class ETISMagentoHttpSender
                 throw error("@ETISMagentoOutbound:ETISMagentoOutboundUrlRequired");
             }
 
-            this.send(_url, _json, this.authorization(), result);
+            this.send(_method, _url, _json, this.authorization(), result);
 
             if (result.parmHttpStatus() == 401 && parameters.AuthType == ETISMagentoAuthType::MagentoAdminToken)
             {
                 // The cached admin token may have expired: fetch a new one and try once more.
                 adminToken = '';
-                this.send(_url, _json, this.authorization(), result);
+                this.send(_method, _url, _json, this.authorization(), result);
             }
         }
         catch (Exception::CLRError)
@@ -113,7 +138,7 @@ public final class ETISMagentoHttpSender
 			<Method>
 				<Name>send</Name>
 				<Source><![CDATA[
-    private void send(str _url, str _json, System.Net.Http.Headers.AuthenticationHeaderValue _authorization, ETISMagentoHttpResult _result)
+    private void send(System.Net.Http.HttpMethod _method, str _url, str _json, System.Net.Http.Headers.AuthenticationHeaderValue _authorization, ETISMagentoHttpResult _result)
     {
         System.Net.Http.HttpClient          httpClient = new System.Net.Http.HttpClient();
         System.Net.Http.HttpRequestMessage  request;
@@ -123,8 +148,11 @@ public final class ETISMagentoHttpSender
         {
             httpClient.set_Timeout(System.TimeSpan::FromSeconds(parameters.effectiveTimeoutSeconds()));
 
-            request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod::Post, _url);
-            request.set_Content(new System.Net.Http.StringContent(_json, System.Text.Encoding::UTF8, 'application/json'));
+            request = new System.Net.Http.HttpRequestMessage(_method, _url);
+            if (_json)
+            {
+                request.set_Content(new System.Net.Http.StringContent(_json, System.Text.Encoding::UTF8, 'application/json'));
+            }
             if (_authorization)
             {
                 request.get_Headers().set_Authorization(_authorization);
@@ -194,7 +222,7 @@ public final class ETISMagentoHttpSender
             throw error("@ETISMagentoOutbound:ETISMagentoOutboundTokenUrlRequired");
         }
 
-        this.send(parameters.TokenEndpointUrl, body, null, result);
+        this.send(System.Net.Http.HttpMethod::get_Post(), parameters.TokenEndpointUrl, body, null, result);
 
         token = strLRTrim(result.parmBody());
         if (strStartsWith(token, '"') && strEndsWith(token, '"') && strLen(token) >= 2)
