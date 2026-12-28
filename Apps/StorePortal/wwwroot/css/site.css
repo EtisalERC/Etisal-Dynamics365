@@ -226,3 +226,5 @@ h3 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
 .grid tfoot td { font-weight: 700; background: var(--bg); border-top: 2px solid var(--line); }
 .grid .late { color: var(--err); font-weight: 700; }
 .nowrap { white-space: nowrap; }
+/* The wide report tables use more of a large screen. */
+body:has(.scroll) .page { max-width: 1560px; }
