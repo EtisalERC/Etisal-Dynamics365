@@ -234,6 +234,35 @@ public class ETISPriceMagentoTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>testSettings</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks the settings that a user pastes. Nothing is saved and nothing is called.
+    /// </summary>
+    [SysTestMethod]
+    public void testSettings()
+    {
+        ETISMagentoOutboundParameters parameters = this.settings();
+        str                           url        = 'https://manage.etisalstore.com/graphql';
+        str                           tokenUrl   = 'https://manage.etisalstore.com/rest/V1/integration/admin/token';
+
+        parameters.PriceEndpointUrl = url;
+        parameters.PriceTokenUrl    = tokenUrl;
+        this.assertTrue(parameters.checkPriceSettings(), 'clean URLs');
+
+        parameters.PriceEndpointUrl = System.Char::ConvertFromUtf32(8203) + ' `' + url + '` ';
+        this.assertFalse(parameters.checkPriceSettings(), 'pasted with extra characters');
+        parameters.modifiedField(fieldNum(ETISMagentoOutboundParameters, PriceEndpointUrl));
+        this.assertEquals(url, parameters.PriceEndpointUrl, 'cleaned when it is entered');
+        this.assertTrue(parameters.checkPriceSettings(), 'cleaned URL');
+
+        parameters.PriceTokenUrl = 'http://manage.etisalstore.com/token';
+        this.assertFalse(parameters.checkPriceSettings(), 'not encrypted');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testMapping</Name>
 				<Source><![CDATA[
     [SysTestMethod]

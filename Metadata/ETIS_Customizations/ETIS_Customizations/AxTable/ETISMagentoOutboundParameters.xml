@@ -174,12 +174,53 @@ public class ETISMagentoOutboundParameters extends common
             ret = checkFailed("@ETISPriceUpload:SetIncomplete");
         }
 
-        if (!ETISMagentoOutboundParameters::isSafeUrl(this.PriceEndpointUrl) || !ETISMagentoOutboundParameters::isSafeUrl(this.PriceTokenUrl))
+        // Each URL is checked and shown on its own, so that the user sees which one is wrong and what D365 read.
+        if (!ETISMagentoOutboundParameters::isSafeUrl(this.PriceEndpointUrl))
         {
-            ret = checkFailed("@ETISPriceUpload:SetHttps");
+            ret = checkFailed(strFmt("@ETISPriceUpload:SetHttps", "@ETISPriceUpload:SetUrl", this.PriceEndpointUrl));
+        }
+
+        if (!ETISMagentoOutboundParameters::isSafeUrl(this.PriceTokenUrl))
+        {
+            ret = checkFailed(strFmt("@ETISPriceUpload:SetHttps", "@ETISPriceUpload:SetTokenUrl", this.PriceTokenUrl));
         }
 
         return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>modifiedField</Name>
+				<Source><![CDATA[
+    public void modifiedField(FieldId _fieldId)
+    {
+        super(_fieldId);
+
+        switch (_fieldId)
+        {
+            case fieldNum(ETISMagentoOutboundParameters, PriceEndpointUrl):
+                this.PriceEndpointUrl = ETISMagentoOutboundParameters::cleanUrl(this.PriceEndpointUrl);
+                break;
+
+            case fieldNum(ETISMagentoOutboundParameters, PriceTokenUrl):
+                this.PriceTokenUrl = ETISMagentoOutboundParameters::cleanUrl(this.PriceTokenUrl);
+                break;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>cleanUrl</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Removes what often comes along when a URL is pasted: white space, invisible characters, quotes, backticks and angle brackets around it.
+    /// </summary>
+    public static str cleanUrl(str _url)
+    {
+        return System.Text.RegularExpressions.Regex::Replace(_url,
+            @'^[\s\p{C}\x22\x27\x60<>]+|[\s\p{C}\x22\x27\x60<>]+$', '');
     }
 
 ]]></Source>
