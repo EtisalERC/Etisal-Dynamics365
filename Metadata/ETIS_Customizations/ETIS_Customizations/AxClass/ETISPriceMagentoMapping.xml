@@ -4,23 +4,21 @@
 	<SourceCode>
 		<Declaration><![CDATA[
 /// <summary>
-/// Turns one uploaded price into the values Magento expects: price, special price, and the first and last day of the special price.
+/// Turns one uploaded price into the price Magento gets, and decides when.
 /// </summary>
 /// <remarks>
-/// This is the only place that decides how D365 prices and dates become Magento prices and dates.
-/// Magento has dates only for the special price, never for the price. So:
-/// a price without an end is sent at once as the price and as the special price, from today for one year as in Magento's example (after that year the same price stays);
-/// a price with an end (an offer) is sent as the special price with its own dates. Magento's price must stay as it is, but Magento requires a price in every request,
-/// so the sender reads it from Magento and gives it to <c>useMagentoPrice</c>.
+/// This is the only place that decides how D365 prices and dates become a Magento price.
+/// Magento always gets the original price, never a special price, and a special price that is still there is removed, because Magento would use it when it is lower.
+/// Magento has no dates for the original price, so D365 sends the price on the right day itself:
+/// a price with an end is sent on its first day, and the day after its last day Magento gets the price that D365 uses then;
+/// a price without an end is sent at once, also when it starts later, unless an uploaded price with an end comes before it.
 /// </remarks>
 public final class ETISPriceMagentoMapping
 {
     SalesPrice  price;
-    SalesPrice  specialPrice;
-    TransDate   specialFrom;
-    TransDate   specialTo;
-    boolean     offer;
+    str         note;
     boolean     sendNow;
+    boolean     ended;
 }
 ]]></Declaration>
 		<Methods>
@@ -46,44 +44,57 @@ public final class ETISPriceMagentoMapping
 				<Source><![CDATA[
     private void init(ETISPriceUploadLogLine _line, TransDate _today)
     {
-        offer        = _line.ToDate != dateNull();
-        specialPrice = _line.NewPrice;
+        boolean                started = _line.FromDate <= _today;
+        ETISPriceUploadPeriods periods;
+        SalesPrice             nextPrice;
 
-        if (offer)
+        price = _line.NewPrice;
+
+        if (!_line.ToDate)
         {
-            specialFrom = _line.FromDate;
-            specialTo   = _line.ToDate;
-        }
-        else
-        {
-            price       = _line.NewPrice;
-            specialFrom = _today;
-            specialTo   = nextYr(_today);
+            sendNow = started || !ETISPriceMagentoMapping::hasPriceBefore(_line, _today);
+            return;
         }
 
-        // Magento has room for one special price, so an offer that is still running or planned must end first.
-        sendNow = _line.FromDate <= _today || !ETISPriceMagentoMapping::hasOfferBefore(_line, _today);
+        periods = ETISPriceUploadPeriods::newForItem(_line.ItemId, _line.UnitId, _line.Currency);
+        ended   = _line.ToDate < _today;
+
+        if (ended)
+        {
+            price   = periods.priceOn(_today);
+            sendNow = price != 0;
+            note    = sendNow
+                ? strFmt("@ETISPriceUpload:MagentoEndedSent", ETISPriceUploadPeriods::dateText(_line.ToDate), ETISPriceMagentoMapping::priceText(price))
+                : strFmt("@ETISPriceUpload:MagentoEndedNoPrice", ETISPriceUploadPeriods::dateText(_line.ToDate), ETISPriceMagentoMapping::priceText(_line.NewPrice));
+            return;
+        }
+
+        sendNow   = started;
+        nextPrice = periods.priceOn(_line.ToDate + 1);
+        note      = nextPrice
+            ? strFmt("@ETISPriceUpload:MagentoNoteNextPrice", ETISPriceUploadPeriods::dateText(_line.ToDate), ETISPriceMagentoMapping::priceText(nextPrice))
+            : strFmt("@ETISPriceUpload:MagentoNoteNoPriceAfter", ETISPriceUploadPeriods::dateText(_line.ToDate));
     }
 
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>hasOfferBefore</Name>
+				<Name>hasPriceBefore</Name>
 				<Source><![CDATA[
     /// <summary>
     /// Checks whether an uploaded price with an end date is still to be used before the first day of another price.
     /// </summary>
-    private static boolean hasOfferBefore(ETISPriceUploadLogLine _line, TransDate _today)
+    private static boolean hasPriceBefore(ETISPriceUploadLogLine _line, TransDate _today)
     {
-        ETISPriceUploadLogLine offer;
+        ETISPriceUploadLogLine earlier;
 
-        select firstonly RecId from offer
-            where offer.ItemId   == _line.ItemId
-               && offer.ToDate   >= _today
-               && offer.FromDate <  _line.FromDate
-               && (offer.Result == ETISPriceUploadResult::NewPrice || offer.Result == ETISPriceUploadResult::Changed);
+        select firstonly RecId from earlier
+            where earlier.ItemId   == _line.ItemId
+               && earlier.ToDate   >= _today
+               && earlier.FromDate <  _line.FromDate
+               && (earlier.Result == ETISPriceUploadResult::NewPrice || earlier.Result == ETISPriceUploadResult::Changed);
 
-        return offer.RecId != 0;
+        return earlier.RecId != 0;
     }
 
 ]]></Source>
@@ -102,63 +113,27 @@ public final class ETISPriceMagentoMapping
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>parmOffer</Name>
+				<Name>parmNote</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// true for a price with an end date: it needs the normal price of Magento before it can be sent.
+    /// What the user must know about the price that was sent; empty when there is nothing special.
     /// </summary>
-    public boolean parmOffer()
+    public str parmNote()
     {
-        return offer;
+        return note;
     }
 
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>parmSpecialFrom</Name>
+				<Name>parmEnded</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// The first day of the special price.
+    /// true when the uploaded price has ended, so that Magento must get the price that D365 uses now.
     /// </summary>
-    public TransDate parmSpecialFrom()
+    public boolean parmEnded()
     {
-        return specialFrom;
-    }
-
-]]></Source>
-			</Method>
-			<Method>
-				<Name>useMagentoPrice</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// Sets the price that Magento has now, so that sending an offer does not change it.
-    /// </summary>
-    /// <param name = "_normalPrice">The normal price in Magento.</param>
-    /// <param name = "_specialPrice">The special price in Magento; 0 when there is none.</param>
-    /// <param name = "_specialFrom">Its first day.</param>
-    /// <param name = "_specialTo">Its last day; empty when it does not end.</param>
-    /// <param name = "_today">The date in the company.</param>
-    /// <returns>Why the offer cannot be sent; empty when it can.</returns>
-    public str useMagentoPrice(SalesPrice _normalPrice, SalesPrice _specialPrice, TransDate _specialFrom, TransDate _specialTo, TransDate _today)
-    {
-        price = _normalPrice;
-
-        if (specialFrom > _today && _specialPrice && _specialPrice < _normalPrice
-            && _specialFrom < specialFrom && (!_specialTo || _specialTo >= _today))
-        {
-            // Another offer, for example one entered in Magento, must not end before this one starts.
-            sendNow = false;
-        }
-
-        if (_normalPrice <= 0)
-        {
-            return "@ETISPriceUpload:MagentoNoNormalPrice";
-        }
-
-        // Magento uses the lower of the two prices.
-        return specialPrice < _normalPrice
-            ? ''
-            : strFmt("@ETISPriceUpload:MagentoOfferNotLower", ETISPriceMagentoMapping::priceText(_normalPrice));
+        return ended;
     }
 
 ]]></Source>
@@ -167,15 +142,13 @@ public final class ETISPriceMagentoMapping
 				<Name>toJson</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// The price as one element of the input of Magento's updateProductPrices.
+    /// The price as one element of the input of Magento's updateProductPrices. null removes the special price and its dates.
     /// </summary>
     public str toJson(ItemId _sku)
     {
         return '{"sku":"' + ETISMagentoHttpSender::jsonEscape(_sku) + '"'
             + ',"price":' + ETISPriceMagentoMapping::priceText(price)
-            + ',"special_price":' + ETISPriceMagentoMapping::priceText(specialPrice)
-            + ',"special_from_date":"' + ETISPriceUploadPeriods::dateText(specialFrom) + '"'
-            + ',"special_to_date":"' + ETISPriceUploadPeriods::dateText(specialTo) + '"}';
+            + ',"special_price":null}';
     }
 
 ]]></Source>

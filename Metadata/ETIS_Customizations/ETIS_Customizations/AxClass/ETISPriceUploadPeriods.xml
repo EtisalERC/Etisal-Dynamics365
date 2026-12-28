@@ -134,6 +134,33 @@ public final class ETISPriceUploadPeriods
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>priceOn</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The price on a day; 0 when there is none.
+    /// </summary>
+    public SalesPrice priceOn(TransDate _date)
+    {
+        RefRecId  priceRecId;
+        TransDate periodFrom;
+        TransDate periodTo;
+
+        for (int i = 1; i <= conLen(periods); i++)
+        {
+            [priceRecId, periodFrom, periodTo] = conPeek(periods, i);
+
+            if (periodFrom <= _date && periodTo >= _date)
+            {
+                return PriceDiscTable::findRecId(priceRecId).price();
+            }
+        }
+
+        return 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>hasQuantityPrice</Name>
 				<Source><![CDATA[
     /// <summary>

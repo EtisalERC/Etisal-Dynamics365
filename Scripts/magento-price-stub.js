@@ -11,11 +11,6 @@ http.createServer((req, res) => {
         ? send(200, JSON.stringify(TOKEN)) : send(401, '{"message":"stub: wrong user or password"}');
     }
     if (req.headers.authorization !== 'Bearer ' + TOKEN) return send(401, '{"message":"stub: no token"}');
-    if (req.url.startsWith('/rest/all/V1/products?')) {
-      const skus = new URL(req.url, 'http://localhost').searchParams.get('searchCriteria[filter_groups][0][filters][0][value]').split(',');
-      return send(200, JSON.stringify({ items: skus.filter(s => s !== 'TEST-MAG-MISSING').map(sku => ({ sku, price: sku === 'TEST-MAG-HIGH' ? 500 : 500.5,
-        custom_attributes: sku !== 'TEST-MAG-SPECIAL' ? [] : [{ attribute_code: 'special_price', value: '300.000000' }, { attribute_code: 'special_from_date', value: '2020-01-01 00:00:00' }] })) }));
-    }
     if (req.url === '/graphql-error') return send(200, '{"errors":[{"message":"stub schema error"}]}');
     if (req.url === '/html') return send(200, '<html>maintenance</html>', 'text/html');
     const input = JSON.parse(body).variables.input;

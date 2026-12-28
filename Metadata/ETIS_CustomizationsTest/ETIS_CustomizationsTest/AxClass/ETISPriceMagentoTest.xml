@@ -14,6 +14,7 @@
 public class ETISPriceMagentoTest extends SysTestCase
 {
     public const str StubUrl = 'http://localhost:8765/';
+    private const str EndedItem = 'TEST-MAG-END-NEXT';
 
     TransDate today;
 }
@@ -83,7 +84,7 @@ public class ETISPriceMagentoTest extends SysTestCase
         info(strFmt('%1: %2, attempts %3, %4', _itemId, line.MagentoStatus, line.MagentoAttempts, line.MagentoMessage));
         this.assertEquals(_status, line.MagentoStatus, _itemId + ' status');
         this.assertTrue(strScan(line.MagentoMessage, _message, 1, strLen(line.MagentoMessage)) > 0 || !_message, _itemId + ' message');
-        this.assertEquals(_status == ETISPriceMagentoStatus::Sent, line.MagentoDateTime != utcDateTimeNull(), _itemId + ' sent at');
+        this.assertTrue(_status == ETISPriceMagentoStatus::Outdated || (_status == ETISPriceMagentoStatus::Sent) == (line.MagentoDateTime != utcDateTimeNull()), _itemId + ' sent at');
     }
 
 ]]></Source>
@@ -92,7 +93,7 @@ public class ETISPriceMagentoTest extends SysTestCase
 				<Name>assertSentPrices</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Checks the prices of an item in the newest call that Magento answered per product.
+    /// Checks what the newest call sent for an item.
     /// </summary>
     private void assertSentPrices(ItemId _itemId, str _prices)
     {
@@ -103,8 +104,61 @@ public class ETISPriceMagentoTest extends SysTestCase
             where requestLog.ApiOperation == ETISApiOperation::MagentoPriceUpdate;
 
         str expected = '{"sku":"' + _itemId + '",' + _prices;
-        info(expected);
         this.assertEquals(_prices != '', strScan(requestLog.RequestPayload, expected, 1, strLen(requestLog.RequestPayload)) > 0, _itemId + ' prices sent');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runEnded</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Runs the batch job on the day after the last day of two prices that Magento has. D365 has a next price for only one of them.
+    /// </summary>
+    private void runEnded()
+    {
+        ETISPriceUploadLog     log;
+        ETISPriceUploadLogLine line;
+        PriceDiscTable         priceDiscTable;
+
+        // The job also takes the real rows of this company, so everything is undone.
+        ttsbegin;
+        log = this.newLog([
+            [EndedItem,            80, today - 9, today - 1, ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-END-NONE',  80, today - 9, today - 1, ETISPriceUploadResult::NewPrice],
+            ['TEST-MAG-NOT-ENDED', 80, today - 9, today,     ETISPriceUploadResult::NewPrice]]);
+        update_recordset line
+            setting MagentoStatus   = ETISPriceMagentoStatus::Sent,
+                    MagentoDateTime = DateTimeUtil::utcNow(),
+                    MagentoAttempts = 1
+            where line.PriceUploadLog == log.RecId;
+
+        priceDiscTable.Relation     = PriceType::PriceSales;
+        priceDiscTable.ItemCode     = PriceDiscProductCodeType::Table;
+        priceDiscTable.ItemRelation = EndedItem;
+        priceDiscTable.AccountCode  = PriceDiscPartyCodeType::All;
+        priceDiscTable.UnitId       = 'Pcs';
+        priceDiscTable.Currency     = Ledger::accountingCurrency();
+        priceDiscTable.InventDimId  = InventDim::inventDimIdBlank();
+        priceDiscTable.FromDate     = today;
+        priceDiscTable.Amount       = 120;
+        priceDiscTable.PriceUnit    = 1;
+        priceDiscTable.doInsert();
+
+        // Failed more often than the maximum: the job keeps trying, because the ended price is still in the store.
+        update_recordset line
+            setting MagentoStatus   = ETISPriceMagentoStatus::Failed,
+                    MagentoAttempts = 5
+            where line.PriceUploadLog == log.RecId
+               && line.ItemId         == EndedItem;
+
+        ETISPriceMagentoSender::newFromParameters(this.settings()).sendDue();
+        this.assertLine(log, EndedItem,            ETISPriceMagentoStatus::Outdated, 'now has 120.00');
+        this.assertSentPrices(EndedItem,           '"price":120.00,"special_price":null}');
+        this.assertLine(log, 'TEST-MAG-END-NONE',  ETISPriceMagentoStatus::Outdated, 'still has 80.00');
+        this.assertSentPrices('TEST-MAG-END-NONE', '');
+        this.assertLine(log, 'TEST-MAG-NOT-ENDED', ETISPriceMagentoStatus::Sent,     '');
+        ttsabort;
     }
 
 ]]></Source>
@@ -114,10 +168,15 @@ public class ETISPriceMagentoTest extends SysTestCase
 				<Source><![CDATA[
     private void cleanUp()
     {
+        PriceDiscTable         priceDiscTable;
         ETISPriceUploadLog     log;
         ETISPriceUploadLogLine line;
 
         ttsbegin;
+        delete_from priceDiscTable
+            where priceDiscTable.ItemRelation == EndedItem
+               && priceDiscTable.Relation     == PriceType::PriceSales;
+
         while select forupdate log
             where log.FileName == 'TEST-MAG.xlsx'
         {
@@ -144,19 +203,15 @@ public class ETISPriceMagentoTest extends SysTestCase
             ['TEST-MAG-REFUSED',   100,    today,     noEnd,     ETISPriceUploadResult::Changed],
             ['TEST-MAG-SILENT',    100,    today,     noEnd,     ETISPriceUploadResult::Changed],
             ['TEST-MAG-PROMO',     90,     today,     today + 7, ETISPriceUploadResult::NewPrice],
-            ['TEST-MAG-HIGH',      600,    today,     today + 7, ETISPriceUploadResult::NewPrice],
-            ['TEST-MAG-MISSING',   90,     today,     today + 7, ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-FUTURE',    100,    today + 5, noEnd,     ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-LATER',     80,     today,     today + 4, ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-LATER-2',   100,    today + 5, today + 9, ETISPriceUploadResult::NewPrice],
-            ['TEST-MAG-SPECIAL',   100,    today + 5, today + 9, ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-ENDED',     100,    today - 9, today - 1, ETISPriceUploadResult::NewPrice],
             ['TEST-MAG-UNCHANGED', 100,    today,     noEnd,     ETISPriceUploadResult::Unchanged]]);
 
         // Wrong password: nothing is sent and everything that is due can be tried again.
         ETISPriceMagentoSender::newFromParameters(this.settings('wrong')).sendUpload(log);
         this.assertLine(log, 'TEST-MAG-OK', ETISPriceMagentoStatus::Failed, '401');
-        this.assertLine(log, 'TEST-MAG-PROMO', ETISPriceMagentoStatus::Failed, '401');
 
         // An error of the whole call comes with HTTP 200.
         ETISPriceMagentoSender::newFromParameters(this.settings('stub-password', 'graphql-error')).sendUpload(log);
@@ -171,21 +226,16 @@ public class ETISPriceMagentoTest extends SysTestCase
         this.assertLine(log, 'TEST-MAG-OK',        ETISPriceMagentoStatus::Sent,     'Price saved');
         this.assertLine(log, 'TEST-MAG-REFUSED',   ETISPriceMagentoStatus::Refused,  'not found');
         this.assertLine(log, 'TEST-MAG-SILENT',    ETISPriceMagentoStatus::Failed,   '');
-        this.assertLine(log, 'TEST-MAG-PROMO',     ETISPriceMagentoStatus::Sent,     'Price saved');
-        this.assertLine(log, 'TEST-MAG-HIGH',      ETISPriceMagentoStatus::NotSent,  '500.00');
-        this.assertLine(log, 'TEST-MAG-MISSING',   ETISPriceMagentoStatus::NotSent,  'SKU');
-        this.assertSentPrices('TEST-MAG-PROMO',    '"price":500.50,"special_price":90.00');
-        this.assertSentPrices('TEST-MAG-OK',       '"price":2009.50,"special_price":2009.50');
-        this.assertSentPrices('TEST-MAG-HIGH',     '');
+        this.assertLine(log, 'TEST-MAG-PROMO',     ETISPriceMagentoStatus::Sent,     'no price after');
+        this.assertSentPrices('TEST-MAG-PROMO',    '"price":90.00,"special_price":null}');
+        this.assertSentPrices('TEST-MAG-OK',       '"price":2009.50,"special_price":null}');
+        this.assertSentPrices('TEST-MAG-LATER-2',  '');
         this.assertLine(log, 'TEST-MAG-FUTURE',    ETISPriceMagentoStatus::Sent,     'Price saved');
-        this.assertLine(log, 'TEST-MAG-LATER-2',   ETISPriceMagentoStatus::Sent,     'Price saved');
-        this.assertSentPrices('TEST-MAG-LATER-2',  '"price":500.50,"special_price":100.00');
-        // Magento has another special price for this item that has not ended.
-        this.assertLine(log, 'TEST-MAG-SPECIAL',   ETISPriceMagentoStatus::Waiting,  '');
+        this.assertLine(log, 'TEST-MAG-LATER-2',   ETISPriceMagentoStatus::Waiting,  '');
         this.assertLine(log, 'TEST-MAG-ENDED',     ETISPriceMagentoStatus::Outdated, '');
         this.assertLine(log, 'TEST-MAG-UNCHANGED', ETISPriceMagentoStatus::NotSent,  '');
 
-        // A normal price that starts after an offer waits, because it would end the offer in Magento.
+        // A price without an end waits when a price with an end comes before it.
         newer = this.newLog([['TEST-MAG-LATER', 100, today + 5, noEnd, ETISPriceUploadResult::NewPrice]]);
         ETISPriceMagentoSender::newFromParameters(this.settings()).sendUpload(newer);
         this.assertLine(newer, 'TEST-MAG-LATER', ETISPriceMagentoStatus::Waiting, '');
@@ -253,6 +303,7 @@ public class ETISPriceMagentoTest extends SysTestCase
             try
             {
                 this.runSends();
+                this.runEnded();
             }
             catch
             {
@@ -318,9 +369,9 @@ public class ETISPriceMagentoTest extends SysTestCase
             line.FromDate = mkDate(10, 1, 2027);
 
             this.assertEquals(
-                '{"sku":"TEST-MAG-\\"1","price":2009.00,"special_price":2009.00,"special_from_date":"2026-12-27","special_to_date":"2027-12-27"}',
+                '{"sku":"TEST-MAG-\\"1","price":2009.00,"special_price":null}',
                 ETISPriceMagentoMapping::newFromLine(line, mkDate(27, 12, 2026)).toJson(line.ItemId),
-                'as in the example of Magento, from today');
+                'only the original price');
         }
     }
 

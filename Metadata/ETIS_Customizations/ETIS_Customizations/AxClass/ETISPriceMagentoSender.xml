@@ -8,8 +8,9 @@
 /// </summary>
 /// <remarks>
 /// It works only on prices that D365 has already posted, outside the posting transaction, so a problem in Magento never undoes a price in D365.
-/// A price is sent at once, also when it starts later. Only a price that would overwrite an offer in Magento waits for its first day (see <c>ETISPriceMagentoMapping</c>).
-/// A price that a newer upload has replaced, or that has ended, is not sent.
+/// <c>ETISPriceMagentoMapping</c> decides which price Magento gets and when. A price that must wait for its first day, and the price after the last day of another one,
+/// are sent by the batch job (<c>sendDue</c>), so that job must run.
+/// A price that a newer upload has replaced, or that ended before it was sent, is not sent.
 /// </remarks>
 public final class ETISPriceMagentoSender
 {
@@ -23,6 +24,7 @@ public final class ETISPriceMagentoSender
 
     Map                             callLines;      // SKU -> RecId of the log line, for the next call
     Map                             callMappings;   // SKU -> ETISPriceMagentoMapping
+    str                             callInput;
     str                             stopError;      // set when Magento cannot be reached: the other prices are not tried
 
     int                             sent;
@@ -140,17 +142,24 @@ public final class ETISPriceMagentoSender
 				<Name>sendDue</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Sends the waiting prices whose first day has come, and tries failed prices again until the maximum number of attempts.
+    /// Sends the waiting prices whose first day has come and the prices that follow a price that ended, and tries failed prices again until the maximum number of attempts.
     /// </summary>
+    /// <remarks>
+    /// The price after an ended one is tried without a maximum, because the ended price stays in the store until Magento accepts it.
+    /// </remarks>
     public void sendDue()
     {
         ETISPriceUploadLogLine line;
         List                   recIds = new List(Types::Int64);
+        TransDate              noEnd  = dateNull();
+        utcdatetime            never  = utcDateTimeNull();
 
         while select RecId from line
             order by RecId
             where (line.MagentoStatus == ETISPriceMagentoStatus::Waiting && line.FromDate <= today)
                || (line.MagentoStatus == ETISPriceMagentoStatus::Failed  && line.MagentoAttempts < parameters.MaxRetries)
+               || ((line.MagentoStatus == ETISPriceMagentoStatus::Sent || line.MagentoStatus == ETISPriceMagentoStatus::Failed)
+                   && line.MagentoDateTime != never && line.ToDate != noEnd && line.ToDate < today)
         {
             recIds.addEnd(line.RecId);
         }
@@ -205,7 +214,7 @@ public final class ETISPriceMagentoSender
             return;
         }
 
-        if (line.ToDate && line.ToDate < today)
+        if (line.ToDate && line.ToDate < today && line.MagentoDateTime == utcDateTimeNull())
         {
             this.writeResult(_recId, ETISPriceMagentoStatus::Outdated, "@ETISPriceUpload:MagentoEnded", false);
             return;
@@ -218,6 +227,14 @@ public final class ETISPriceMagentoSender
         }
 
         mapping = ETISPriceMagentoMapping::newFromLine(line, today);
+        if (mapping.parmEnded() && !mapping.parmSendNow())
+        {
+            // Never guess a price: the last one stays in Magento, and the log says so.
+            warning(strFmt("@ETISPriceUpload:MagentoEndedNoPriceItem", line.ItemId, mapping.parmNote()));
+            this.writeResult(_recId, ETISPriceMagentoStatus::Outdated, mapping.parmNote(), false);
+            return;
+        }
+
         if (!mapping.parmSendNow())
         {
             this.writeResult(_recId, ETISPriceMagentoStatus::Waiting,
@@ -240,6 +257,7 @@ public final class ETISPriceMagentoSender
             return;
         }
 
+        callInput += (callInput ? ',' : '') + mapping.toJson(line.ItemId);
         callLines.insert(sku, line.RecId);
         callMappings.insert(sku, mapping);
     }
@@ -281,27 +299,16 @@ public final class ETISPriceMagentoSender
         ETISPriceMagentoResponse response;
         MapEnumerator            lineEnum;
         ETISPriceMagentoStatus   status;
-        ETISPriceMagentoMapping  mapping;
-        str                      input;
         str                      json;
         str                      message;
-
-        this.completeOffers();
+        ETISPriceMagentoMapping  mapping;
 
         if (!callLines.elements())
         {
-            this.clearCall();
             return;
         }
 
-        lineEnum = callLines.getEnumerator();
-        while (lineEnum.moveNext())
-        {
-            mapping = callMappings.lookup(lineEnum.currentKey());
-            input  += (input ? ',' : '') + mapping.toJson(lineEnum.currentKey());
-        }
-
-        json     = '{"query":"' + ETISMagentoHttpSender::jsonEscape(Mutation) + '","variables":{"input":[' + input + ']}}';
+        json     = '{"query":"' + ETISMagentoHttpSender::jsonEscape(Mutation) + '","variables":{"input":[' + callInput + ']}}';
         result   = httpSender.post(parameters.PriceEndpointUrl, json);
         response = ETISPriceMagentoResponse::newFromResult(result);
 
@@ -317,6 +324,18 @@ public final class ETISPriceMagentoSender
         while (lineEnum.moveNext())
         {
             [status, message] = response.resultFor(lineEnum.currentKey());
+            mapping           = callMappings.lookup(lineEnum.currentKey());
+
+            if (status == ETISPriceMagentoStatus::Sent && mapping.parmNote())
+            {
+                message = mapping.parmNote();
+            }
+
+            if (status == ETISPriceMagentoStatus::Sent && mapping.parmEnded())
+            {
+                status = ETISPriceMagentoStatus::Outdated;
+            }
+
             this.writeResult(lineEnum.currentValue(), status, message, true);
         }
 
@@ -332,115 +351,13 @@ public final class ETISPriceMagentoSender
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>completeOffers</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// Gives the offers of the next call the normal price that Magento has now, and takes the offers out of the call that must not be sent.
-    /// </summary>
-    private void completeOffers()
-    {
-        MapEnumerator           mappingEnum = callMappings.getEnumerator();
-        ETISPriceMagentoMapping mapping;
-        ETISMagentoHttpResult   result;
-        List                    skus = new List(Types::String);
-        ListEnumerator          skuEnum;
-        Map                     normalPrices;
-        str                     sku;
-        str                     skuList;
-        str                     problem;
-        SalesPrice              normalPrice;
-        SalesPrice              specialPrice;
-        TransDate               specialFrom;
-        TransDate               specialTo;
-        ETISPriceMagentoStatus  status;
-
-        while (mappingEnum.moveNext())
-        {
-            mapping = mappingEnum.currentValue();
-            if (mapping.parmOffer())
-            {
-                sku      = mappingEnum.currentKey();
-                skuList += (skuList ? ',' : '') + sku;
-                skus.addEnd(sku);
-            }
-        }
-
-        if (!skuList)
-        {
-            return;
-        }
-
-        result       = httpSender.read(this.normalPriceUrl(skuList));
-        normalPrices = ETISPriceMagentoResponse::normalPrices(result);
-
-        skuEnum = skus.getEnumerator();
-        while (skuEnum.moveNext())
-        {
-            sku    = skuEnum.current();
-            status = ETISPriceMagentoStatus::NotSent;
-
-            if (!normalPrices)
-            {
-                // Not sent without the normal price: a wrong one would stay in the store after the offer. The batch job tries again.
-                status  = ETISPriceMagentoStatus::Failed;
-                problem = strFmt("@ETISPriceUpload:MagentoNormalPriceNotRead", result.errorText());
-            }
-            else if (!normalPrices.exists(sku))
-            {
-                problem = "@ETISPriceUpload:MagentoNoProduct";
-            }
-            else
-            {
-                mapping = callMappings.lookup(sku);
-                [normalPrice, specialPrice, specialFrom, specialTo] = normalPrices.lookup(sku);
-                problem = mapping.useMagentoPrice(normalPrice, specialPrice, specialFrom, specialTo, today);
-
-                if (!problem && !mapping.parmSendNow())
-                {
-                    status  = ETISPriceMagentoStatus::Waiting;
-                    problem = strFmt("@ETISPriceUpload:MagentoWaitsFor", ETISPriceUploadPeriods::dateText(mapping.parmSpecialFrom()));
-                }
-            }
-
-            if (problem)
-            {
-                this.writeResult(callLines.lookup(sku), status, problem, status == ETISPriceMagentoStatus::Failed);
-                callLines.remove(sku);
-                callMappings.remove(sku);
-            }
-        }
-    }
-
-]]></Source>
-			</Method>
-			<Method>
-				<Name>normalPriceUrl</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// The Magento REST URL that gives the normal prices of products at global scope, where updateProductPrices writes them.
-    /// </summary>
-    private str normalPriceUrl(str _skuList)
-    {
-        System.Uri tokenUrl = new System.Uri(parameters.PriceTokenUrl);
-        str        filter   = 'searchCriteria[filter_groups][0][filters][0]';
-
-        return tokenUrl.GetLeftPart(System.UriPartial::Authority) + '/rest/all/V1/products'
-            + '?' + filter + '[field]=sku'
-            + '&' + filter + '[condition_type]=in'
-            + '&' + filter + '[value]=' + System.Uri::EscapeDataString(_skuList)
-            + strFmt('&searchCriteria[pageSize]=%1', MaxItemsPerCall)
-            + '&fields=items[sku,price,custom_attributes]';
-    }
-
-]]></Source>
-			</Method>
-			<Method>
 				<Name>clearCall</Name>
 				<Source><![CDATA[
     private void clearCall()
     {
         callLines    = new Map(Types::String, Types::Int64);
         callMappings = new Map(Types::String, Types::Class);
+        callInput    = '';
     }
 
 ]]></Source>

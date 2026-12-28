@@ -82,63 +82,6 @@ public final class ETISPriceMagentoResponse
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>normalPrices</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// Reads the answer to a product search.
-    /// </summary>
-    /// <returns>SKU in upper case -> [normal price, special price, its first day, its last day]; null when the prices could not be read.</returns>
-    public static Map normalPrices(ETISMagentoHttpResult _result)
-    {
-        Newtonsoft.Json.Linq.JObject root;
-        Map                          ret = new Map(Types::String, Types::Container);
-        str                          sku;
-        int                          i;
-
-        if (!_result.isSuccess())
-        {
-            return null;
-        }
-
-        try
-        {
-            root = Newtonsoft.Json.Linq.JObject::Parse(_result.parmBody());
-            sku  = ETISPriceMagentoResponse::text(root, 'items[0].sku');
-
-            while (sku)
-            {
-                ret.insert(strUpr(sku), [
-                    str2Num(ETISPriceMagentoResponse::text(root, strFmt('items[%1].price', i))),
-                    str2Num(ETISPriceMagentoResponse::attribute(root, i, 'special_price')),
-                    // Magento writes yyyy-mm-dd hh:mm:ss.
-                    str2Date(subStr(ETISPriceMagentoResponse::attribute(root, i, 'special_from_date'), 1, 10), 321),
-                    str2Date(subStr(ETISPriceMagentoResponse::attribute(root, i, 'special_to_date'), 1, 10), 321)]);
-                i++;
-                sku = ETISPriceMagentoResponse::text(root, strFmt('items[%1].sku', i));
-            }
-        }
-        catch (Exception::CLRError)
-        {
-            _result.parmErrorMessage(strFmt("@ETISPriceUpload:MagentoAnswerNotUnderstood", subStr(_result.parmBody(), 1, 200)));
-            return null;
-        }
-
-        return ret;
-    }
-
-]]></Source>
-			</Method>
-			<Method>
-				<Name>attribute</Name>
-				<Source><![CDATA[
-    private static str attribute(Newtonsoft.Json.Linq.JObject _root, int _item, str _code)
-    {
-        return ETISPriceMagentoResponse::text(_root, strFmt("items[%1].custom_attributes[?(@.attribute_code=='%2')].value", _item, _code));
-    }
-
-]]></Source>
-			</Method>
-			<Method>
 				<Name>text</Name>
 				<Source><![CDATA[
     private static str text(Newtonsoft.Json.Linq.JObject _root, str _path)
