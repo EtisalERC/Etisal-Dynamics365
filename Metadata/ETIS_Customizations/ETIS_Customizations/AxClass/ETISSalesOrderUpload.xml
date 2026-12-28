@@ -23,6 +23,7 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
     Map  newCustomers             = new Map(Types::String, Types::Container); // key -> [row, name]
     Map  createdCustomers         = new Map(Types::String, Types::String);    // key -> account
     Set  nameWarnings             = new Set(Types::String);
+    Map  serialRows               = new Map(Types::String, Types::Integer);   // item and serial number -> row
 }
 ]]></Declaration>
 		<Methods>
@@ -83,12 +84,15 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
         SalesQty        qty          = this.readQuantity(_row, itemId);
         TransDate       deliveryDate = this.readDate(_row, ETISOrderUploadColumns::DeliveryDate);
         str             custAccount  = this.readCustomer(_row);
+        container       serials;
         str             priceText    = sheet.getStr(_row, ETISOrderUploadColumns::UnitPrice);
         SalesPrice      price;
         SalesLinePercent discount    = this.readDiscount(_row);
         boolean         valid;
         str             orderKey;
         container       firstLine;
+
+        [serials, location] = this.readSerials(_row, itemId, warehouse, location, qty);
 
         if (itemId && InventItemSalesSetup::findDefault(itemId).Stopped)
         {
@@ -111,7 +115,109 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
         }
 
         return [orderKey, [_row, custAccount, warehouse.InventLocationId, location, itemId, qty,
-            priceText != '', price, deliveryDate, sheet.getStr(_row, ETISOrderUploadColumns::CustomerReference), discount]];
+            priceText != '', price, deliveryDate, sheet.getStr(_row, ETISOrderUploadColumns::CustomerReference), discount, serials]];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The serial numbers of a row, which are optional. Each must be available in the warehouse of the row.
+    /// </summary>
+    /// <returns>A container: the serial numbers as a container, and the location of the line: where the serial numbers are, else the given one.</returns>
+    private container readSerials(int _row, ItemId _itemId, InventLocation _warehouse, WMSLocationId _location, SalesQty _qty)
+    {
+        container      serials;
+        ListEnumerator textEnum;
+        str            text = sheet.getStr(_row, ETISOrderUploadColumns::SerialNumbers);
+        str            serial;
+        str            serialKey;
+        InventSerialId serialId;
+        InventDim      searchDim;
+        InventDim      onHandDim;
+        WMSLocationId  location;
+        boolean        severalLocations;
+
+        // Separated by a comma (also the Arabic one), a semicolon or a new line in the cell.
+        text     = strReplace(text, num2Char(1548), ',');
+        textEnum = strSplit(text, ',;\r\n').getEnumerator();
+
+        while (textEnum.moveNext())
+        {
+            serial = strLRTrim(textEnum.current());
+
+            if (serial)
+            {
+                serials += serial;
+            }
+        }
+
+        if (!conLen(serials) || !_itemId)
+        {
+            return [conNull(), _location];
+        }
+
+        if (!ETISStorePortalTransfer::isSerialTracked(_itemId))
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorSerialNotUsed", _itemId));
+            return [conNull(), _location];
+        }
+
+        if (_qty && conLen(serials) != _qty)
+        {
+            this.rowError(_row, strFmt("@ETISOrderUpload:ErrorSerialCount", conLen(serials), _qty));
+        }
+
+        searchDim.InventSiteId     = _warehouse.InventSiteId;
+        searchDim.InventLocationId = _warehouse.InventLocationId;
+
+        for (int i = 1; i <= conLen(serials); i++)
+        {
+            serial    = conPeek(serials, i);
+            serialId  = serial;
+            serialKey = _itemId + '|' + strUpr(serial);
+
+            if (serialRows.exists(serialKey))
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorSerialTwice", serial, serialRows.lookup(serialKey)));
+                continue;
+            }
+            serialRows.insert(serialKey, _row);
+
+            if (!_warehouse.RecId)
+            {
+                continue;
+            }
+
+            // A text longer than the field would be cut and could match another serial number.
+            onHandDim.clear();
+            if (serialId == serial)
+            {
+                onHandDim = ETISSalesOrderService::findSerialOnHand(_itemId, serialId, searchDim);
+            }
+
+            if (!onHandDim.RecId)
+            {
+                this.rowError(_row, strFmt("@ETISOrderUpload:ErrorSerialStock", serial, _itemId, _warehouse.InventLocationId));
+            }
+            else if (!location)
+            {
+                location = onHandDim.wMSLocationId;
+            }
+            else if (location != onHandDim.wMSLocationId)
+            {
+                severalLocations = true;
+            }
+        }
+
+        if (severalLocations)
+        {
+            this.rowError(_row, "@ETISOrderUpload:ErrorSerialLocations");
+        }
+
+        return [serials, location ? location : _location];
     }
 
 ]]></Source>
@@ -500,8 +606,9 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
         TransDate         deliveryDate;
         CustRef           customerReference;
         SalesLinePercent  discount;
+        container         serials;
 
-        [row, custAccount, warehouseId, location, itemId, qty, hasPrice, price, deliveryDate, customerReference, discount] = _line;
+        [row, custAccount, warehouseId, location, itemId, qty, hasPrice, price, deliveryDate, customerReference, discount, serials] = _line;
 
         setPrefix(strFmt("@ETISOrderUpload:Row", row));
 
@@ -571,6 +678,12 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
             true,           // calcInventQty
             !hasPrice,      // searchMarkup
             false);         // searchPrice: done above
+
+        if (conLen(serials))
+        {
+            // As in the sales order API: picked for this line, so no other order can take them.
+            new ETISSalesOrderService().pickSerials(salesLine, con2List(serials), row);
+        }
     }
 
 ]]></Source>

@@ -895,6 +895,152 @@ public class ETISOrderUploadTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>serialsInStock</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// An item with at least two available serial numbers in the location of the store mapping: [item, serial 1, serial 2].
+    /// </summary>
+    private static container serialsInStock()
+    {
+        InventSum      inventSum;
+        InventDim      inventDim;
+        ItemId         itemId;
+        InventSerialId firstSerial;
+
+        while select ItemId from inventSum
+            order by inventSum.ItemId
+            where inventSum.Closed        == NoYes::No
+               && inventSum.AvailPhysical >= 1
+            join inventSerialId from inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == StoreWh
+                   && inventDim.wMSLocationId    == StoreWh
+                   && inventDim.inventSerialId   != ''
+        {
+            if (inventSum.ItemId != itemId)
+            {
+                itemId      = InventItemSalesSetup::findDefault(inventSum.ItemId).Stopped ? '' : inventSum.ItemId;
+                firstSerial = inventDim.inventSerialId;
+            }
+            else if (inventDim.inventSerialId != firstSerial)
+            {
+                return [itemId, firstSerial, inventDim.inventSerialId];
+            }
+        }
+
+        return ['', '', ''];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSalesSerials</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Serial numbers in the file are picked for the line, and the order can be invoiced with them. Rolled back.
+    /// </summary>
+    [SysTestMethod]
+    public void testSalesSerials()
+    {
+        container         headings = [ETISOrderUploadColumns::OrderReference, ETISOrderUploadColumns::CustomerAccount, ETISOrderUploadColumns::Warehouse,
+            ETISOrderUploadColumns::ItemNumber, ETISOrderUploadColumns::Quantity, ETISOrderUploadColumns::SerialNumbers, ETISOrderUploadColumns::UnitPrice];
+        CustTable         custTable;
+        ItemId            itemId;
+        str               serial1;
+        str               serial2;
+        System.IO.Stream  goodFile;
+        SalesId           salesId;
+        SalesTable        salesTable;
+        SalesLine         salesLine;
+        InventTrans       inventTrans;
+        InventDim         inventDim;
+        ListEnumerator    idEnum;
+        SalesFormLetter   salesFormLetter;
+        CustInvoiceJour   invoice;
+        int               picked;
+
+        changecompany('erc')
+        {
+            this.findData();
+            [itemId, serial1, serial2] = ETISOrderUploadTest::serialsInStock();
+            this.assertTrue(itemId != '', 'no serial numbers in stock');
+            select firstonly custTable where custTable.CustGroup == 'CUST-B2B';
+
+            this.assertSalesRefused(this.fill('Sales', headings, [
+                ['', custTable.AccountNum, StoreWh, plainItem, 1, 'X1',                         100],
+                ['', custTable.AccountNum, StoreWh, itemId,    2, serial1,                      100],
+                ['', custTable.AccountNum, StoreWh, itemId,    1, serial1,                      100],
+                ['', custTable.AccountNum, StoreWh, itemId,    1, 'ETIS-NO-SUCH',               100],
+                ['', custTable.AccountNum, StoreWh, itemId,    1, serial2 + '-LONGER-THAN-FIELD', 100],
+                ['', custTable.AccountNum, OtherWh, itemId,    1, serial2,                      100]], 'SalesSerialsBad.xlsx'), 'bad serial numbers');
+
+            goodFile = this.fill('Sales', headings, [
+                ['', custTable.AccountNum, StoreWh, itemId, 2, serial1 + ' , ' + serial2, 114],
+                ['', custTable.AccountNum, StoreWh, itemId, 1, '',                        114]], 'SalesSerials.xlsx');
+
+            ttsbegin;
+            idEnum = new ETISSalesOrderUpload().upload(goodFile).getEnumerator();
+            idEnum.moveNext();
+            salesId = idEnum.current();
+            select firstonly salesLine order by LineNum where salesLine.SalesId == salesId;
+
+            while select inventTrans
+                where inventTrans.InventTransOrigin == InventTransOrigin::findByInventTransId(salesLine.InventTransId).RecId
+                join inventDim
+                    where inventDim.inventDimId == inventTrans.inventDimId
+            {
+                info(strFmt('%1 %2 %3 %4', inventTrans.ItemId, inventTrans.Qty, inventTrans.StatusIssue, inventDim.inventSerialId));
+                this.assertEquals(enum2Str(StatusIssue::Picked), enum2Str(inventTrans.StatusIssue), 'picked');
+                this.assertTrue(inventDim.inventSerialId == serial1 || inventDim.inventSerialId == serial2, 'serial of the file');
+                picked++;
+            }
+            this.assertEquals(2, picked, 'both serial numbers');
+
+            salesTable = SalesTable::find(salesId);
+            this.assertEquals(enum2Str(SalesStatus::Backorder), enum2Str(salesTable.SalesStatus), 'open order');
+
+            // The line without serial numbers waits for the storekeeper: take it off and invoice the rest.
+            select firstonly forupdate salesLine order by LineNum desc where salesLine.SalesId == salesId;
+            salesLine.delete();
+            salesFormLetter = SalesFormLetter::construct(DocumentStatus::Invoice);
+            salesFormLetter.update(SalesTable::find(salesId), DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone()),
+                SalesUpdate::All, AccountOrder::None, NoYes::No, NoYes::No);
+            select firstonly invoice where invoice.SalesId == salesId;
+            this.assertRealEquals(228, invoice.InvoiceAmount);
+            ttsabort;
+
+            this.checkDeletePicked(goodFile);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkDeletePicked</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reports whether D365 lets a user delete an uploaded order with picked serial numbers. Rolled back.
+    /// </summary>
+    private void checkDeletePicked(System.IO.Stream _file)
+    {
+        ListEnumerator idEnum;
+        SalesTable     salesTable;
+        boolean        allowed;
+
+        _file.set_Position(0);
+
+        ttsbegin;
+        idEnum = new ETISSalesOrderUpload().upload(_file).getEnumerator();
+        idEnum.moveNext();
+        salesTable = SalesTable::find(idEnum.current(), true);
+        allowed    = salesTable.validateDelete();
+        info(strFmt('order with picked serial numbers can be deleted: %1', allowed));
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testTaxDiscount</Name>
 				<Source><![CDATA[
     /// <summary>
@@ -1147,7 +1293,7 @@ public class ETISOrderUploadTest extends SysTestCase
             }
         }
 
-        this.assertEquals(_templateType == 'Transfer' ? 7 : (_templateType == 'Sales' ? 11 : 8), descriptions, 'every column is explained');
+        this.assertEquals(_templateType == 'Transfer' ? 7 : (_templateType == 'Sales' ? 12 : 8), descriptions, 'every column is explained');
     }
 
 ]]></Source>

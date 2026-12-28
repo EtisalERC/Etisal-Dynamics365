@@ -726,7 +726,8 @@ public class ETISSalesOrderService
     /// Picks the given serial numbers for a line, so that the packing slip and the invoice consume them.
     /// </summary>
     /// <returns>The serial numbers picked; empty when the request gives none.</returns>
-    private List pickSerials(SalesLine _salesLine, List _serialNumbers, int _lineNo)
+    /// <remarks>Also used by the sales order Excel upload.</remarks>
+    public List pickSerials(SalesLine _salesLine, List _serialNumbers, int _lineNo)
     {
         List serials = new List(Types::String);
         Set  known   = new Set(Types::String);
@@ -790,7 +791,7 @@ public class ETISSalesOrderService
     /// Finds where a serial number is available.
     /// </summary>
     /// <returns>The inventory dimensions of the on-hand, or an empty buffer.</returns>
-    private static InventDim findSerialOnHand(ItemId _itemId, InventSerialId _serialId, InventDim _lineDim)
+    public static InventDim findSerialOnHand(ItemId _itemId, InventSerialId _serialId, InventDim _lineDim)
     {
         InventSum   inventSum;
         InventDim   inventDim;
