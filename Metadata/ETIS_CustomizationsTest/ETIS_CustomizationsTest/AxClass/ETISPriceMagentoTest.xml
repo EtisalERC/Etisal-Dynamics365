@@ -171,11 +171,16 @@ public class ETISPriceMagentoTest extends SysTestCase
         PriceDiscTable         priceDiscTable;
         ETISPriceUploadLog     log;
         ETISPriceUploadLogLine line;
+        ETISMagentoProduct     product;
 
         ttsbegin;
         delete_from priceDiscTable
             where priceDiscTable.ItemRelation == EndedItem
                && priceDiscTable.Relation     == PriceType::PriceSales;
+
+        // A refused price puts its item on the list of missing products.
+        delete_from product
+            where product.ItemId like 'TEST-MAG*';
 
         while select forupdate log
             where log.FileName == 'TEST-MAG.xlsx'
