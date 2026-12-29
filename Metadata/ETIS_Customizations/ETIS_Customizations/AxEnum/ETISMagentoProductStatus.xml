@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoProductStatus</Name>
+	<Help>@ETISPriceUpload:ProductStatusHelp</Help>
+	<Label>@ETISPriceUpload:Status</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>ToCreate</Name>
+			<Label>@ETISPriceUpload:ProductToCreate</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Created</Name>
+			<Label>@ETISPriceUpload:ProductCreated</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Exists</Name>
+			<Label>@ETISPriceUpload:ProductExists</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Failed</Name>
+			<Label>@ETISPriceUpload:ProductFailed</Label>
+			<Value>3</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Ignored</Name>
+			<Label>@ETISPriceUpload:ProductIgnored</Label>
+			<Value>4</Value>
+		</AxEnumValue>
+	</EnumValues>
+	<IsExtensible>true</IsExtensible>
+</AxEnum>

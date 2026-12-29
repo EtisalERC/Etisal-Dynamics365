@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoProduct</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Products whose uploaded price Magento refused because the product does not exist there, and what was done about it. One record per item.
+/// </summary>
+public class ETISMagentoProduct extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the record of an item.
+    /// </summary>
+    public static ETISMagentoProduct find(ItemId _itemId, boolean _forUpdate = false)
+    {
+        ETISMagentoProduct product;
+
+        product.selectForUpdate(_forUpdate);
+
+        if (_itemId)
+        {
+            select firstonly product
+                where product.ItemId == _itemId;
+        }
+
+        return product;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isNotFound</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether Magento's reason for refusing a price is that the product does not exist.
+    /// </summary>
+    public static boolean isNotFound(str _message)
+    {
+        return strContains(strLwr(_message), 'not found');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>register</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Puts the item of a refused price on the list, or back on it when Magento no longer has the product.
+    /// </summary>
+    public static void register(ETISPriceUploadLogLine _line)
+    {
+        ETISMagentoProduct product;
+
+        ttsbegin;
+        product = ETISMagentoProduct::find(_line.ItemId, true);
+
+        product.PriceUploadLogLine = _line.RecId;
+
+        if (!product.RecId)
+        {
+            product.ItemId = _line.ItemId;
+            product.Name   = InventTable::find(_line.ItemId).defaultProductName();
+            product.Status = ETISMagentoProductStatus::ToCreate;
+            product.insert();
+        }
+        else
+        {
+            if (product.Status == ETISMagentoProductStatus::Created || product.Status == ETISMagentoProductStatus::Exists)
+            {
+                product.Status  = ETISMagentoProductStatus::ToCreate;
+                product.Message = "@ETISPriceUpload:ProductGone";
+            }
+            product.update();
+        }
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>markExists</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Magento accepted a price of the item, so somebody created the product there.
+    /// </summary>
+    public static void markExists(ItemId _itemId)
+    {
+        ETISMagentoProduct product = ETISMagentoProduct::find(_itemId);
+
+        if (product.canCreate())
+        {
+            ETISMagentoProduct::saveResult(product.RecId, ETISMagentoProductStatus::Exists, "@ETISPriceUpload:ProductExistsMessage", '');
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addEarlierRefusals</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Adds the items that Magento refused before this list existed.
+    /// </summary>
+    public static void addEarlierRefusals()
+    {
+        ETISPriceUploadLogLine line;
+        ETISPriceUploadLogLine later;
+        ETISMagentoProduct     product;
+
+        while select line
+            order by line.RecId desc
+            where line.MagentoStatus == ETISPriceMagentoStatus::Refused
+            notexists join product
+                where product.ItemId == line.ItemId
+        {
+            if (!ETISMagentoProduct::isNotFound(line.MagentoMessage) || ETISMagentoProduct::find(line.ItemId).RecId)
+            {
+                continue;
+            }
+
+            select firstonly RecId from later
+                where later.ItemId        == line.ItemId
+                   && later.RecId          > line.RecId
+                   && later.MagentoStatus == ETISPriceMagentoStatus::Sent;
+
+            if (!later.RecId)
+            {
+                ETISMagentoProduct::register(line);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>saveResult</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Saves what happened with a product.
+    /// </summary>
+    public static void saveResult(RefRecId _recId, ETISMagentoProductStatus _status, str _message, str _magentoProductId)
+    {
+        ETISMagentoProduct product;
+
+        ttsbegin;
+        select firstonly forupdate product
+            where product.RecId == _recId;
+
+        product.Status  = _status;
+        product.Message = subStr(_message, 1, 500);
+        if (_magentoProductId)
+        {
+            product.MagentoProductId = subStr(_magentoProductId, 1, 20);
+        }
+        if (_status == ETISMagentoProductStatus::Created)
+        {
+            product.CreatedInMagentoBy = curUserId();
+            product.CreatedInMagentoAt = DateTimeUtil::utcNow();
+        }
+        product.update();
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>canCreate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether the product still can be created, also when somebody chose "Do not create" before.
+    /// </summary>
+    public boolean canCreate()
+    {
+        return this.RecId
+            && this.Status != ETISMagentoProductStatus::Created
+            && this.Status != ETISMagentoProductStatus::Exists;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>priceToSend</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The price that Magento gets today for the uploaded price; 0 when there is none.
+    /// </summary>
+    public SalesPrice priceToSend()
+    {
+        ETISPriceUploadLogLine  line;
+        ETISPriceMagentoMapping mapping;
+
+        select firstonly line
+            where line.RecId == this.PriceUploadLogLine;
+
+        if (!line.RecId)
+        {
+            return 0;
+        }
+
+        mapping = ETISPriceMagentoMapping::newFromLine(line, DateTimeUtil::getToday(DateTimeUtil::getCompanyTimeZone()));
+
+        return mapping.parmSendNow() ? mapping.parmPrice() : 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>displayPrice</Name>
+				<Source><![CDATA[
+    [SysClientCacheDataMethodAttribute(true)]
+    public display SalesPrice displayPrice()
+    {
+        return this.canCreate() ? this.priceToSend() : 0;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISPriceUpload:ProductListHelp</DeveloperDocumentation>
+	<FormRef>ETISMagentoProduct</FormRef>
+	<Label>@ETISPriceUpload:ProductList</Label>
+	<TableGroup>Transaction</TableGroup>
+	<TitleField1>ItemId</TitleField1>
+	<TitleField2>Name</TitleField2>
+	<ClusteredIndex>ItemIdx</ClusteredIndex>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>ItemIdx</PrimaryIndex>
+	<ReplacementKey>ItemIdx</ReplacementKey>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>ItemId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Name</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Status</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Message</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>ItemId</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ItemId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ItemId</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Name</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<HelpText>@ETISPriceUpload:ProductNameHelp</HelpText>
+			<Label>@ETISPriceUpload:ProductName</Label>
+			<StringSize>250</StringSize>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>Status</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<EnumType>ETISMagentoProductStatus</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Message</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<Label>@ETISPriceUpload:MagentoMessage</Label>
+			<StringSize>500</StringSize>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>MagentoProductId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<Label>@ETISPriceUpload:ProductId</Label>
+			<StringSize>20</StringSize>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt64">
+			<Name>PriceUploadLogLine</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>RefRecId</ExtendedDataType>
+			<Label>@ETISPriceUpload:LogLine</Label>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CreatedInMagentoBy</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>UserId</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Label>@ETISPriceUpload:ProductCreatedBy</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>CreatedInMagentoAt</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+			<Label>@ETISPriceUpload:ProductCreatedAt</Label>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>ItemIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>ItemId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+		<AxTableIndex>
+			<Name>StatusIdx</Name>
+			<AllowDuplicates>Yes</AllowDuplicates>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>Status</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

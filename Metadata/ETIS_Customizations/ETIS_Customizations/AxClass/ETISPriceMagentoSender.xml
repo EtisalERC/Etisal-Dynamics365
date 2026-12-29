@@ -31,6 +31,7 @@ public final class ETISPriceMagentoSender
     int                             notSent;
     int                             waiting;
     int                             outdated;
+    int                             missing;        // products that Magento does not have
 }
 ]]></Declaration>
 		<Methods>
@@ -337,6 +338,7 @@ public final class ETISPriceMagentoSender
             }
 
             this.writeResult(lineEnum.currentValue(), status, message, true);
+            this.updateProductList(lineEnum.currentValue(), status, message);
         }
 
         if (!result.isSuccess())
@@ -346,6 +348,38 @@ public final class ETISPriceMagentoSender
         }
 
         this.clearCall();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>updateProductList</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Keeps the list of products missing in Magento up to date with Magento's answer for a price.
+    /// </summary>
+    private void updateProductList(RefRecId _recId, ETISPriceMagentoStatus _status, str _message)
+    {
+        ETISPriceUploadLogLine line;
+        boolean                notFound = _status == ETISPriceMagentoStatus::Refused && ETISMagentoProduct::isNotFound(_message);
+
+        if (!notFound && _status != ETISPriceMagentoStatus::Sent && _status != ETISPriceMagentoStatus::Outdated)
+        {
+            return;
+        }
+
+        select firstonly line
+            where line.RecId == _recId;
+
+        if (notFound)
+        {
+            ETISMagentoProduct::register(line);
+            missing++;
+        }
+        else
+        {
+            ETISMagentoProduct::markExists(line.ItemId);
+        }
     }
 
 ]]></Source>
@@ -425,6 +459,11 @@ public final class ETISPriceMagentoSender
         else
         {
             info(text);
+        }
+
+        if (missing)
+        {
+            warning(strFmt("@ETISPriceUpload:ProductMissingInfo", missing));
         }
     }
 

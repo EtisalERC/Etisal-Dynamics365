@@ -59,6 +59,11 @@
 			<Label>@ETISPriceUpload:MagentoOperation</Label>
 			<Value>10</Value>
 		</AxEnumValue>
+		<AxEnumValue>
+			<Name>MagentoProductCreate</Name>
+			<Label>@ETISPriceUpload:ProductOperation</Label>
+			<Value>11</Value>
+		</AxEnumValue>
 	</EnumValues>
 	<IsExtensible>true</IsExtensible>
 </AxEnum>

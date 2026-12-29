@@ -13,5 +13,8 @@
 		<AxSecurityPrivilegeReference>
 			<Name>ETISMagentoOutboundSendRun</Name>
 		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISMagentoProductMaintain</Name>
+		</AxSecurityPrivilegeReference>
 	</Privileges>
 </AxSecurityDuty>

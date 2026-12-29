@@ -1,0 +1,364 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoProductTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests creating products in Magento against a local stand-in (Scripts\magento-price-stub.js on http://localhost:8765/).
+/// The settings exist only in memory, so the real Magento settings are neither read nor changed.
+/// The stand-in keeps the products it gets. It knows TEST-NEW-EXISTS from the start and gives an unclear answer for TEST-NEW-UNCLEAR.
+/// </summary>
+[SysTestTarget(classStr(ETISMagentoProductSender), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISMagentoProductTest extends SysTestCase
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>settings</Name>
+				<Source><![CDATA[
+    private ETISMagentoOutboundParameters settings(str _password = 'stub-password', str _path = 'rest/V1/products')
+    {
+        ETISMagentoOutboundParameters parameters;
+
+        parameters.ProductCreateEnabled     = NoYes::Yes;
+        parameters.ProductUrl               = ETISPriceMagentoTest::StubUrl + _path;
+        parameters.ProductAttributeSetId    = 4;
+        parameters.ProductWebsiteId         = 1;
+        parameters.PriceEnabled             = NoYes::Yes;
+        parameters.PriceEndpointUrl         = ETISPriceMagentoTest::StubUrl + 'graphql';
+        parameters.PriceTokenUrl            = ETISPriceMagentoTest::StubUrl + 'token';
+        parameters.PriceUserName            = 'stub-user';
+        parameters.editPriceSecret(true, _password);
+        parameters.TimeoutSeconds           = 10;
+        parameters.MaxRetries               = 3;
+
+        return parameters;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>stubPosts</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// How often the stand-in was asked to create a product, and the last body.
+    /// </summary>
+    private container stubPosts(ItemId _sku)
+    {
+        System.Net.WebClient client1 = new System.Net.WebClient();
+        str                  answer  = client1.DownloadString(ETISPriceMagentoTest::StubUrl + 'posts?sku=' + System.Uri::EscapeDataString(_sku));
+        int                  split   = strScan(answer, '|', 1, strLen(answer));
+
+        return [str2Int(subStr(answer, 1, split - 1)), subStr(answer, split + 1, strLen(answer))];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>resetStub</Name>
+				<Source><![CDATA[
+    private void resetStub(ItemId _missing = '')
+    {
+        System.Net.WebClient client1 = new System.Net.WebClient();
+
+        client1.DownloadString(ETISPriceMagentoTest::StubUrl + 'reset?missing=' + System.Uri::EscapeDataString(_missing));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertCreate</Name>
+				<Source><![CDATA[
+    private void assertCreate(ETISMagentoProductSender _sender, ItemId _sku, ETISMagentoProductStatus _status, str _message, int _posts, boolean _serialTracked = false)
+    {
+        ETISMagentoProductStatus status;
+        str                      message;
+        str                      productId;
+        int                      posts;
+        str                      body;
+
+        [status, message, productId] = _sender.createProduct(_sku, 'Test "phone" 8GB+128', 2009.5, _serialTracked);
+        [posts, body]                = this.stubPosts(_sku);
+
+        info(strFmt('%1: %2, %3, ID %4, posts %5', _sku, status, message, productId, posts));
+        this.assertEquals(_status, status, _sku + ' status');
+        this.assertTrue(!_message || strContains(message, _message), _sku + ' message');
+        this.assertEquals(_posts, posts, _sku + ' create calls');
+        this.assertEquals(_status == ETISMagentoProductStatus::Created || _status == ETISMagentoProductStatus::Exists, productId != '', _sku + ' product ID');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>deleteRequestLog</Name>
+				<Source><![CDATA[
+    private void deleteRequestLog(ItemId _itemId = 'TEST-NEW*')
+    {
+        ETISApiRequestLog requestLog;
+
+        ttsbegin;
+        delete_from requestLog
+            where requestLog.ApiOperation == ETISApiOperation::MagentoProductCreate
+               && requestLog.CreatedRecordId like _itemId;
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCreate</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testCreate()
+    {
+        changecompany('erc')
+        {
+            ETISMagentoProductSender sender = ETISMagentoProductSender::newFromParameters(this.settings());
+            int                      posts;
+            str                      body;
+
+            this.resetStub();
+            this.assertCreate(sender, 'TEST-NEW-EXISTS',  ETISMagentoProductStatus::Exists,  '', 0);
+            this.assertCreate(sender, 'TEST-NEW/A 1',     ETISMagentoProductStatus::Created, '', 1, true);
+
+            [posts, body] = this.stubPosts('TEST-NEW/A 1');
+            this.assertEquals('{"product":{"sku":"TEST-NEW/A 1","name":"Test \\"phone\\" 8GB+128","attribute_set_id":4,"price":2009.50,"status":2,"visibility":4,'
+                + '"type_id":"simple","weight":1,"extension_attributes":{"website_ids":[1],"stock_item":{"qty":0,"is_in_stock":true,"manage_stock":true}},'
+                + '"custom_attributes":[{"attribute_code":"url_key","value":"test-phone-8gb-128-test-new-a-1"},{"attribute_code":"product_serial_number","value":1}]}}', body, 'body');
+
+            // A second try finds the product and does not send it again.
+            this.assertCreate(sender, 'TEST-NEW/A 1',     ETISMagentoProductStatus::Exists,  '', 1);
+
+            // Unclear answers never lead to a create call.
+            this.assertCreate(sender, 'TEST-NEW-UNCLEAR', ETISMagentoProductStatus::Failed,  'maintenance', 0);
+            this.assertCreate(sender, 'TEST-NEW-NOID',    ETISMagentoProductStatus::Failed,  '', 0);
+
+            // Magento refuses one product; the next one is still tried.
+            this.assertCreate(sender, 'TEST-NEW-BAD',     ETISMagentoProductStatus::Failed,  'stub: bad product', 1);
+            this.assertCreate(sender, 'TEST-NEW-B',       ETISMagentoProductStatus::Created, '', 1);
+            [posts, body] = this.stubPosts('TEST-NEW-B');
+            this.assertTrue(strContains(body, '"product_serial_number","value":0}'), 'no serial numbers');
+
+            this.deleteRequestLog();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testNotReachable</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testNotReachable()
+    {
+        changecompany('erc')
+        {
+            // The address is wrong: Magento answers 404, but not that the product is missing.
+            this.assertCreate(ETISMagentoProductSender::newFromParameters(this.settings('stub-password', 'rest/V1/wrong')),
+                'TEST-NEW-ROUTE', ETISMagentoProductStatus::Failed, 'route', 0);
+
+            // Wrong password: nothing is created, and the second product is not tried.
+            ETISMagentoProductSender sender = ETISMagentoProductSender::newFromParameters(this.settings('wrong'));
+            this.assertCreate(sender, 'TEST-NEW-LOGIN',   ETISMagentoProductStatus::Failed, '401', 0);
+            this.assertCreate(sender, 'TEST-NEW-LOGIN-2', ETISMagentoProductStatus::Failed, '401', 0);
+
+            this.deleteRequestLog();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testFormsOpen</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testFormsOpen()
+    {
+        changecompany('erc')
+        {
+            this.openForm(formStr(ETISMagentoProduct));
+            this.openForm(formStr(ETISMagentoOutboundParameters));
+            this.openForm(formStr(ETISPriceUploadLog));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openForm</Name>
+				<Source><![CDATA[
+    private void openForm(FormName _name)
+    {
+        Args    args = new Args(_name);
+        FormRun formRun = classFactory.formRunClass(args);
+
+        formRun.init();
+        formRun.run();
+        this.assertFalse(formRun.closed(), _name);
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSerialTracked</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The tracking dimension group decides: Serials has serial numbers, the other group has none.
+    /// </summary>
+    [SysTestMethod]
+    public void testSerialTracked()
+    {
+        changecompany('erc')
+        {
+            InventTable                         inventTable;
+            EcoResTrackingDimensionGroupItem    groupItem;
+            EcoResTrackingDimensionGroup        trackingGroup;
+
+            while select trackingGroup
+            {
+                select firstonly groupItem
+                    where groupItem.TrackingDimensionGroup == trackingGroup.RecId
+                       && groupItem.ItemDataAreaId         == curExt()
+                    exists join inventTable
+                        where inventTable.ItemId == groupItem.ItemId;
+
+                info(strFmt('%1: %2 %3', trackingGroup.Name, groupItem.ItemId, ETISStorePortalTransfer::isSerialTracked(groupItem.ItemId)));
+                this.assertEquals(trackingGroup.Name == 'Serials', ETISStorePortalTransfer::isSerialTracked(groupItem.ItemId), trackingGroup.Name);
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSettings</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSettings()
+    {
+        ETISMagentoOutboundParameters parameters;
+
+        parameters.PriceTokenUrl        = 'https://magento.example/rest/V1/integration/admin/token';
+        parameters.ProductCreateEnabled = NoYes::Yes;
+        parameters.modifiedField(fieldNum(ETISMagentoOutboundParameters, ProductCreateEnabled));
+
+        this.assertEquals('https://magento.example/rest/V1/products', parameters.ProductUrl);
+        this.assertEquals(4, parameters.ProductAttributeSetId);
+        this.assertEquals(1, parameters.ProductWebsiteId);
+
+        this.assertTrue(this.settings().checkProductSettings());
+
+        parameters            = this.settings();
+        parameters.ProductUrl = 'http://magento.example/rest/V1/products';
+        this.assertFalse(parameters.checkProductSettings());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testList</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A refused price puts the item on the list; creating it also sends the price again. Everything is undone.
+    /// </summary>
+    [SysTestMethod]
+    public void testList()
+    {
+        changecompany('erc')
+        {
+            TransDate              today = DateTimeUtil::getToday(DateTimeUtil::getCompanyTimeZone());
+            ETISPriceUploadLog     log;
+            ETISPriceUploadLogLine line;
+            ETISMagentoProduct     product;
+            ETISPriceUploadLogLine earlierLine;
+            InventTable            inventTable;
+            List                   recIds = new List(Types::Int64);
+
+            // A real item that was never uploaded or listed.
+            select firstonly inventTable
+                notexists join earlierLine
+                    where earlierLine.ItemId == inventTable.ItemId
+                notexists join product
+                    where product.ItemId == inventTable.ItemId;
+            ItemId itemId = inventTable.ItemId;
+            info(itemId);
+            this.resetStub(itemId);
+
+            ttsbegin;
+            log.FileName = 'TEST-NEW.xlsx';
+            log.Status   = ETISPriceUploadStatus::Posted;
+            log.insert();
+
+            line.PriceUploadLog = log.RecId;
+            line.ExcelRow       = 2;
+            line.ItemId         = itemId;
+            line.UnitId         = 'Pcs';
+            line.Currency       = Ledger::accountingCurrency();
+            line.NewPrice       = 2009.5;
+            line.FromDate       = today;
+            line.Result         = ETISPriceUploadResult::NewPrice;
+            line.insert();
+
+            ETISPriceMagentoSender::newFromParameters(this.settings()).sendUpload(log);
+            line = this.reread(line.RecId);
+            this.assertEquals(ETISPriceMagentoStatus::Refused, line.MagentoStatus, 'price refused');
+
+            product = ETISMagentoProduct::find(itemId, true);
+            this.assertEquals(ETISMagentoProductStatus::ToCreate, product.Status, 'on the list');
+            this.assertEquals(2009.5, product.priceToSend(), 'price');
+
+            // An earlier refusal comes on the list as well.
+            product.delete();
+            ETISMagentoProduct::addEarlierRefusals();
+            product = ETISMagentoProduct::find(itemId, true);
+            this.assertTrue(product.RecId != 0, 'earlier refusal');
+
+            product.Name = 'Test phone';
+            product.update();
+            recIds.addEnd(product.RecId);
+            ETISMagentoProductCreate::newFromParameters(this.settings()).createProducts(recIds);
+
+            product = ETISMagentoProduct::find(itemId);
+            this.assertEquals(ETISMagentoProductStatus::Created, product.Status, 'created');
+            this.assertTrue(product.MagentoProductId != '', 'product ID');
+            this.assertEquals(curUserId(), product.CreatedInMagentoBy, 'created by');
+            this.assertFalse(product.canCreate(), 'not again');
+
+            int posts;
+            str body;
+            [posts, body] = this.stubPosts(itemId);
+            this.assertEquals(1, posts, 'one create call');
+            this.assertTrue(strContains(body, strFmt('"product_serial_number","value":%1}', ETISStorePortalTransfer::isSerialTracked(itemId) ? 1 : 0)), 'serial number');
+
+            line = this.reread(line.RecId);
+            this.assertEquals(ETISPriceMagentoStatus::Sent, line.MagentoStatus, 'price sent after creating');
+            ttsabort;
+
+            this.deleteRequestLog(itemId);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>reread</Name>
+				<Source><![CDATA[
+    private ETISPriceUploadLogLine reread(RefRecId _recId)
+    {
+        ETISPriceUploadLogLine line;
+
+        select firstonly line
+            where line.RecId == _recId;
+
+        return line;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoProductSender</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Creates one product at a time in Magento (POST /rest/V1/products), and only when Magento clearly says that the SKU does not exist.
+/// </summary>
+/// <remarks>
+/// Magento's POST updates the product when the SKU exists already, so without the check it would overwrite the name, price, status and stock of a live product.
+/// Every answer that is not clear means: do not create.
+/// The product is created disabled, so customers see it only after somebody completes and enables it in Magento.
+/// The stock values are fixed (quantity 0): Magento owns the availability, and D365 stock is never sent.
+/// The class does not read or write the list of products, see <c>ETISMagentoProductCreate</c>.
+/// </remarks>
+public final class ETISMagentoProductSender
+{
+    private const int StatusDisabled    = 2;
+    private const int VisibilityCatalogSearch = 4;
+    private const int DefaultWeight     = 1;
+
+    ETISMagentoOutboundParameters   parameters;
+    ETISMagentoHttpSender           httpSender;
+    str                             stopError;      // set when Magento cannot be reached or refuses the user: the other products are not tried
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newFromParameters</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates a sender.
+    /// </summary>
+    /// <param name = "_parameters">The settings; a test passes its own, which are never saved.</param>
+    public static ETISMagentoProductSender newFromParameters(ETISMagentoOutboundParameters _parameters)
+    {
+        ETISMagentoProductSender ret = new ETISMagentoProductSender();
+
+        ret.init(_parameters);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(ETISMagentoOutboundParameters _parameters)
+    {
+        parameters = _parameters;
+        httpSender = ETISMagentoHttpSender::construct(_parameters.priceConnection());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createProduct</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates a product in Magento, unless it exists already. Never throws for a problem in Magento.
+    /// </summary>
+    /// <param name = "_serialTracked">Whether the tracking dimension group of the item has serial numbers (group Serials).</param>
+    /// <returns>A container: the new status, the message for the user and Magento's product ID.</returns>
+    public container createProduct(ItemId _sku, str _name, SalesPrice _price, boolean _serialTracked)
+    {
+        ETISMagentoHttpResult result;
+        str                   json;
+        str                   productId;
+
+        if (stopError)
+        {
+            return [ETISMagentoProductStatus::Failed, stopError, ''];
+        }
+
+        result = httpSender.read(this.productUrl(_sku));
+
+        if (result.isSuccess())
+        {
+            productId = ETISMagentoProductSender::jsonText(result.parmBody(), 'id');
+            if (productId)
+            {
+                return [ETISMagentoProductStatus::Exists, "@ETISPriceUpload:ProductExistsMessage", productId];
+            }
+        }
+
+        if (!ETISMagentoProductSender::isMissing(result))
+        {
+            ETISApiRequestLogger::logOutbound(ETISApiOperation::MagentoProductCreate, '', _sku, 0, '', this.productUrl(_sku), result, 0);
+            this.checkStop(result);
+            return [ETISMagentoProductStatus::Failed, strFmt("@ETISPriceUpload:ProductCheckFailed", ETISMagentoProductSender::reason(result)), ''];
+        }
+
+        json   = this.toJson(_sku, _name, _price, _serialTracked);
+        result = httpSender.post(parameters.ProductUrl, json);
+
+        ETISApiRequestLogger::logOutbound(ETISApiOperation::MagentoProductCreate, '', _sku, 0, '', json, result, 0);
+
+        if (!result.isSuccess())
+        {
+            this.checkStop(result);
+            return [ETISMagentoProductStatus::Failed, ETISMagentoProductSender::reason(result), ''];
+        }
+
+        productId = ETISMagentoProductSender::jsonText(result.parmBody(), 'id');
+        if (!productId)
+        {
+            return [ETISMagentoProductStatus::Failed, strFmt("@ETISPriceUpload:MagentoAnswerNotUnderstood", subStr(result.parmBody(), 1, 200)), ''];
+        }
+
+        return [ETISMagentoProductStatus::Created, "@ETISPriceUpload:ProductCreatedMessage", productId];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>productUrl</Name>
+				<Source><![CDATA[
+    private str productUrl(ItemId _sku)
+    {
+        return parameters.ProductUrl + '/' + System.Uri::EscapeDataString(_sku);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isMissing</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// true only when Magento itself says that the product does not exist. A 404 of a wrong address or of another server does not count.
+    /// </summary>
+    private static boolean isMissing(ETISMagentoHttpResult _result)
+    {
+        str message;
+
+        if (_result.parmHttpStatus() != 404)
+        {
+            return false;
+        }
+
+        message = strLwr(ETISMagentoProductSender::jsonText(_result.parmBody(), 'message'));
+
+        // "The product that was requested doesn't exist..." or 'The product with SKU "%1" does not exist.', depending on the Magento version.
+        return strContains(message, 'product') && strContains(message, 'exist');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkStop</Name>
+				<Source><![CDATA[
+    private void checkStop(ETISMagentoHttpResult _result)
+    {
+        int status = _result.parmHttpStatus();
+
+        if (status == 0 || status == 401 || status == 403)
+        {
+            // Every other product would wait for the same timeout or be refused as well.
+            stopError = ETISMagentoProductSender::reason(_result);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>reason</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Magento's own message when there is one, otherwise the technical error.
+    /// </summary>
+    private static str reason(ETISMagentoHttpResult _result)
+    {
+        str message = _result.parmHttpStatus() ? ETISMagentoProductSender::jsonText(_result.parmBody(), 'message') : '';
+        str parameter;
+
+        if (!message)
+        {
+            return _result.isSuccess()
+                ? strFmt("@ETISPriceUpload:MagentoAnswerNotUnderstood", subStr(_result.parmBody(), 1, 200))
+                : _result.errorText();
+        }
+
+        // Magento leaves %1 or %resources in the text and gives the values separately.
+        parameter = ETISMagentoProductSender::jsonText(_result.parmBody(), 'parameters');
+        return strFmt("@ETISMagentoOutbound:ETISMagentoOutboundHttpError", _result.parmHttpStatus(),
+            message + (parameter ? ' ' + parameter : ''));
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jsonText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// One value of a JSON object as text; empty when it is not there or the text is not a JSON object.
+    /// </summary>
+    private static str jsonText(str _json, str _name)
+    {
+        Newtonsoft.Json.Linq.JObject root;
+        Newtonsoft.Json.Linq.JToken  token;
+
+        try
+        {
+            root  = Newtonsoft.Json.Linq.JObject::Parse(_json);
+            token = root.SelectToken(_name);
+
+            return CLRInterop::isNull(token) ? '' : strLRTrim(token.ToString());
+        }
+        catch (Exception::CLRError)
+        {
+            return '';
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>toJson</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The new product, as in the example of the Magento team (2026-12-29). This is the only place that decides what Magento gets.
+    /// </summary>
+    /// <remarks>
+    /// product_serial_number is 1 for items with serial numbers, otherwise 0; attribute set and website are the same for all products (medhat, 2026-12-29).
+    /// url_key is added to the example: Magento makes it from the name and refuses a second product with the same name.
+    /// </remarks>
+    public str toJson(ItemId _sku, str _name, SalesPrice _price, boolean _serialTracked)
+    {
+        return '{"product":{"sku":"' + ETISMagentoHttpSender::jsonEscape(_sku) + '"'
+            + ',"name":"' + ETISMagentoHttpSender::jsonEscape(_name) + '"'
+            + ',"attribute_set_id":' + int2Str(parameters.ProductAttributeSetId)
+            + ',"price":' + num2Str(_price, 0, 2, DecimalSeparator::Dot, ThousandSeparator::None)
+            + ',"status":' + int2Str(StatusDisabled)
+            + ',"visibility":' + int2Str(VisibilityCatalogSearch)
+            + ',"type_id":"simple"'
+            + ',"weight":' + int2Str(DefaultWeight)
+            + ',"extension_attributes":{"website_ids":[' + int2Str(parameters.ProductWebsiteId) + ']'
+            + ',"stock_item":{"qty":0,"is_in_stock":true,"manage_stock":true}}'
+            + ',"custom_attributes":[{"attribute_code":"url_key","value":"' + ETISMagentoProductSender::urlKey(_sku, _name) + '"}'
+            + ',{"attribute_code":"product_serial_number","value":' + (_serialTracked ? '1' : '0') + '}]}}';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>urlKey</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The web address of the product page: the name and the SKU, so that it is always unique.
+    /// </summary>
+    private static str urlKey(ItemId _sku, str _name)
+    {
+        str key = System.Text.RegularExpressions.Regex::Replace(strLwr(_name + '-' + _sku), '[^a-z0-9]+', '-');
+
+        return System.Text.RegularExpressions.Regex::Replace(key, '^-+|-+$', '');
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

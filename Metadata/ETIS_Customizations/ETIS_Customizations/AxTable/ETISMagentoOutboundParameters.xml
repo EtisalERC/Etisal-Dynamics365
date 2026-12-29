@@ -180,6 +180,79 @@ public class ETISMagentoOutboundParameters extends common
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>checkProductSettings</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks that everything needed to create products is filled in. The user name and password are the ones of the sales prices.
+    /// </summary>
+    public boolean checkProductSettings()
+    {
+        if (!this.ProductUrl || this.ProductAttributeSetId <= 0 || this.ProductWebsiteId <= 0
+            || !this.PriceTokenUrl || !this.PriceUserName || !this.editPriceSecret(false, ''))
+        {
+            return checkFailed("@ETISPriceUpload:ProductSetIncomplete");
+        }
+
+        return this.checkProductUrl() && this.checkPriceTokenUrl();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkProductUrl</Name>
+				<Source><![CDATA[
+    private boolean checkProductUrl()
+    {
+        // The value is not shown, because it can be a token or password typed in the wrong field.
+        return ETISMagentoOutboundParameters::isSafeUrl(this.ProductUrl) || checkFailed("@ETISPriceUpload:SetProductHttps");
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>modifiedField</Name>
+				<Source><![CDATA[
+    public void modifiedField(FieldId _fieldId)
+    {
+        super(_fieldId);
+
+        if (_fieldId == fieldNum(ETISMagentoOutboundParameters, ProductCreateEnabled) && this.ProductCreateEnabled)
+        {
+            this.initProductSettings();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initProductSettings</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fills in the settings of new products that are still empty, with the values of the example of the Magento team (2026-12-29).
+    /// </summary>
+    private void initProductSettings()
+    {
+        int restPosition = strScan(this.PriceTokenUrl, '/rest/', 1, strLen(this.PriceTokenUrl));
+
+        if (!this.ProductUrl && restPosition)
+        {
+            this.ProductUrl = subStr(this.PriceTokenUrl, 1, restPosition - 1) + '/rest/V1/products';
+        }
+
+        if (!this.ProductAttributeSetId)
+        {
+            this.ProductAttributeSetId = 4;
+        }
+
+        if (!this.ProductWebsiteId)
+        {
+            this.ProductWebsiteId = 1;
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>checkPriceUrl</Name>
 				<Source><![CDATA[
     private boolean checkPriceUrl()
@@ -219,6 +292,15 @@ public class ETISMagentoOutboundParameters extends common
             case fieldNum(ETISMagentoOutboundParameters, PriceTokenUrl):
                 this.PriceTokenUrl = ETISMagentoOutboundParameters::cleanUrl(this.PriceTokenUrl);
                 ret = this.checkPriceTokenUrl() && ret;
+                break;
+
+            case fieldNum(ETISMagentoOutboundParameters, ProductUrl):
+                this.ProductUrl = strRTrim(ETISMagentoOutboundParameters::cleanUrl(this.ProductUrl));
+                if (strEndsWith(this.ProductUrl, '/'))
+                {
+                    this.ProductUrl = subStr(this.ProductUrl, 1, strLen(this.ProductUrl) - 1);
+                }
+                ret = this.checkProductUrl() && ret;
                 break;
         }
 
@@ -296,6 +378,11 @@ public class ETISMagentoOutboundParameters extends common
         if (this.PriceEnabled)
         {
             ret = this.checkPriceSettings() && ret;
+        }
+
+        if (this.ProductCreateEnabled)
+        {
+            ret = this.checkProductSettings() && ret;
         }
 
         return ret;
@@ -494,6 +581,38 @@ public class ETISMagentoOutboundParameters extends common
 			<ExtendedDataType>EncryptedField</ExtendedDataType>
 			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
 			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ProductCreateEnabled</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<HelpText>@ETISPriceUpload:SetProductEnabledHelp</HelpText>
+			<Label>@ETISPriceUpload:SetProductEnabled</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ProductUrl</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISMagentoUrl</ExtendedDataType>
+			<HelpText>@ETISPriceUpload:SetProductUrlHelp</HelpText>
+			<Label>@ETISPriceUpload:SetProductUrl</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>ProductAttributeSetId</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<HelpText>@ETISPriceUpload:SetProductAttributeSetHelp</HelpText>
+			<Label>@ETISPriceUpload:SetProductAttributeSet</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>ProductWebsiteId</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>Integer</ExtendedDataType>
+			<HelpText>@ETISPriceUpload:SetProductWebsiteHelp</HelpText>
+			<Label>@ETISPriceUpload:SetProductWebsite</Label>
 		</AxTableField>
 	</Fields>
 	<FullTextIndexes />

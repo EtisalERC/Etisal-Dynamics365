@@ -248,6 +248,15 @@ public class ETISPriceUploadLog extends FormRun
 	<MenuItemName>ETISPriceMagentoResend</MenuItemName>
 	<MenuItemType>Action</MenuItemType>
 </AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormMenuFunctionButtonControl">
+	<Name>ETISMagentoProductButton</Name>
+	<Type>MenuFunctionButton</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<MenuItemName>ETISMagentoProduct</MenuItemName>
+	<NeedsRecord>No</NeedsRecord>
+</AxFormControl>
 								</Controls>
 								<Caption>@ETISPriceUpload:Magento</Caption>
 								<DataSource>ETISPriceUploadLog</DataSource>

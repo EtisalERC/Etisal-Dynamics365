@@ -10,5 +10,8 @@
 		<AxSecurityPrivilegeReference>
 			<Name>ETISUploadedPriceView</Name>
 		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISMagentoProductMaintain</Name>
+		</AxSecurityPrivilegeReference>
 	</Privileges>
 </AxSecurityDuty>

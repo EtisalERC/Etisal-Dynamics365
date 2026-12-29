@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoProductCreate</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// "Create in Magento" on the list of products missing in Magento: creates the selected products and then sends their uploaded price again.
+/// </summary>
+public final class ETISMagentoProductCreate
+{
+    ETISMagentoOutboundParameters   parameters;
+    int                             created;
+    int                             existing;
+    int                             failed;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newFromParameters</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates the action.
+    /// </summary>
+    /// <param name = "_parameters">The settings; a test passes its own, which are never saved.</param>
+    public static ETISMagentoProductCreate newFromParameters(ETISMagentoOutboundParameters _parameters)
+    {
+        ETISMagentoProductCreate ret = new ETISMagentoProductCreate();
+
+        ret.init(_parameters);
+
+        return ret;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(ETISMagentoOutboundParameters _parameters)
+    {
+        parameters = _parameters;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        ETISMagentoOutboundParameters settings;
+        ETISMagentoProductCreate      productCreate;
+        ETISMagentoProduct            product;
+        FormDataSource                productDataSource;
+        MultiSelectionHelper          selection;
+        List                          recIds = new List(Types::Int64);
+
+        if (!_args || !(_args.record() is ETISMagentoProduct) || !_args.record().isFormDataSource())
+        {
+            throw error(Error::missingRecord(funcName()));
+        }
+
+        settings = ETISMagentoOutboundParameters::find();
+        if (!settings.ProductCreateEnabled)
+        {
+            throw error("@ETISPriceUpload:ProductTurnedOff");
+        }
+        if (!settings.checkProductSettings())
+        {
+            throw error("@ETISPriceUpload:ProductSetIncomplete");
+        }
+
+        productDataSource = _args.record().dataSource() as FormDataSource;
+        selection         = MultiSelectionHelper::construct();
+        selection.parmDatasource(productDataSource);
+
+        product = selection.getFirst();
+        while (product)
+        {
+            if (product.canCreate())
+            {
+                recIds.addEnd(product.RecId);
+            }
+            product = selection.getNext();
+        }
+
+        if (!recIds.elements())
+        {
+            throw error("@ETISPriceUpload:ProductNothingToCreate");
+        }
+
+        if (Box::yesNo(strFmt("@ETISPriceUpload:ProductConfirm", recIds.elements()), DialogButton::No) != DialogButton::Yes)
+        {
+            return;
+        }
+
+        productCreate = ETISMagentoProductCreate::newFromParameters(settings);
+        productCreate.createProducts(recIds);
+        productCreate.showResult();
+
+        productDataSource.research(true);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createProducts</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates products of the list. The result of every product is saved at once, so an interruption loses nothing.
+    /// </summary>
+    /// <param name = "_recIds">Record IDs of <c>ETISMagentoProduct</c>.</param>
+    public void createProducts(List _recIds)
+    {
+        ETISMagentoProductSender productSender = ETISMagentoProductSender::newFromParameters(parameters);
+        ETISMagentoProduct       product;
+        ETISMagentoProductStatus status;
+        str                      message;
+        str                      productId;
+        SalesPrice               price;
+        List                     priceLines = new List(Types::Int64);
+        ListEnumerator           recIdEnum  = _recIds.getEnumerator();
+
+        while (recIdEnum.moveNext())
+        {
+            select firstonly product
+                where product.RecId == recIdEnum.current();
+
+            if (!product.canCreate())
+            {
+                continue;
+            }
+
+            price = product.priceToSend();
+
+            if (!InventTable::exist(product.ItemId))
+            {
+                [status, message, productId] = [ETISMagentoProductStatus::Failed, strFmt("@ETISPriceUpload:ErrorItem", product.ItemId, curExt()), ''];
+            }
+            else if (!product.Name)
+            {
+                [status, message, productId] = [ETISMagentoProductStatus::Failed, "@ETISPriceUpload:ProductNoName", ''];
+            }
+            else if (!price)
+            {
+                [status, message, productId] = [ETISMagentoProductStatus::Failed, "@ETISPriceUpload:ProductNoPrice", ''];
+            }
+            else
+            {
+                [status, message, productId] = productSender.createProduct(
+                    product.ItemId, product.Name, price, ETISStorePortalTransfer::isSerialTracked(product.ItemId));
+            }
+
+            ETISMagentoProduct::saveResult(product.RecId, status, message, productId);
+
+            switch (status)
+            {
+                case ETISMagentoProductStatus::Created:
+                    created++;
+                    priceLines.addEnd(product.PriceUploadLogLine);
+                    break;
+
+                case ETISMagentoProductStatus::Exists:
+                    existing++;
+                    priceLines.addEnd(product.PriceUploadLogLine);
+                    break;
+
+                default:
+                    failed++;
+                    break;
+            }
+        }
+
+        if (priceLines.elements() && parameters.PriceEnabled)
+        {
+            // The price of the upload is sent the normal way, so its row becomes Sent and a price with an end is followed up by the batch job.
+            ETISPriceMagentoSender priceSender = ETISPriceMagentoSender::newFromParameters(parameters);
+            priceSender.sendLines(priceLines);
+            priceSender.showResult();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>showResult</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Shows how many products were created.
+    /// </summary>
+    public void showResult()
+    {
+        str text = strFmt("@ETISPriceUpload:ProductResult", created, existing, failed);
+
+        if (failed)
+        {
+            warning(text);
+        }
+        else
+        {
+            info(text);
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

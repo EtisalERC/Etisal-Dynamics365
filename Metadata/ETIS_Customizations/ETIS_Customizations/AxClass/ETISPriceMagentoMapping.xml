@@ -139,6 +139,19 @@ public final class ETISPriceMagentoMapping
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>parmPrice</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The price that Magento gets.
+    /// </summary>
+    public SalesPrice parmPrice()
+    {
+        return price;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>toJson</Name>
 				<Source><![CDATA[
     /// <summary>

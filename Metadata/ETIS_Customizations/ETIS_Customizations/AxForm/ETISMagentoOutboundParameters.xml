@@ -167,6 +167,18 @@ public class ETISMagentoOutboundParameters extends FormRun
 					<DataField>PriceUserName</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
+					<DataField>ProductAttributeSetId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ProductCreateEnabled</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ProductUrl</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ProductWebsiteId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
 					<DataField>RetryDelayMinutes</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
@@ -451,6 +463,66 @@ public class ETISMagentoOutboundParameters extends FormRun
 						</Controls>
 						<ColumnsMode>Fill</ColumnsMode>
 						<Caption>@ETISPriceUpload:MenuPrices</Caption>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabProducts</Name>
+						<Pattern>FieldsFieldGroups</Pattern>
+						<PatternVersion>1.1</PatternVersion>
+						<Type>TabPage</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>ProductsGroup</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormCheckBoxControl">
+	<Name>Products_ProductCreateEnabled</Name>
+	<Type>CheckBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ProductCreateEnabled</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Products_ProductUrl</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ProductUrl</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormIntegerControl">
+	<Name>Products_ProductAttributeSetId</Name>
+	<Type>Integer</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ProductAttributeSetId</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormIntegerControl">
+	<Name>Products_ProductWebsiteId</Name>
+	<Type>Integer</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ProductWebsiteId</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+</AxFormControl>
+	</Controls>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+	<FrameType>None</FrameType>
+</AxFormControl>
+						</Controls>
+						<ColumnsMode>Fill</ColumnsMode>
+						<Caption>@ETISPriceUpload:SetProducts</Caption>
 					</AxFormControl>
 					<AxFormControl xmlns=""
 						i:type="AxFormTabPageControl">

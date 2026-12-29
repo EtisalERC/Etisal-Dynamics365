@@ -47,6 +47,11 @@
 					<Name>ETISPriceUploadLog</Name>
 					<MenuItemName>ETISPriceUploadLog</MenuItemName>
 				</AxMenuElement>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISMagentoProduct</Name>
+					<MenuItemName>ETISMagentoProduct</MenuItemName>
+				</AxMenuElement>
 			</Elements>
 		</AxMenuElement>
 		<AxMenuElement xmlns=""
