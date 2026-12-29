@@ -53,6 +53,7 @@ public final class ETISTaxDocumentEnqueue
         ETISTaxParameters   parameters;
         ETISTaxDocumentType documentType;
         boolean             queued;
+        str                 skipReason;
 
         if (!_custInvoiceJour.RecId)
         {
@@ -88,6 +89,15 @@ public final class ETISTaxDocumentEnqueue
                         log.Status               = ETISTaxDocumentStatus::Pending;
                         log.Attempts             = 0;
                         log.NextAttemptDateTime  = DateTimeUtil::utcNow();
+
+                        // Warehouses and send-from dates: invoices sent by another system are logged as Skipped,
+                        // with the reason, and never picked by the batch job (Send anyway queues them).
+                        skipReason = ETISTaxSendRule::construct(_custInvoiceJour, parameters).skipReason();
+                        if (skipReason)
+                        {
+                            log.Status       = ETISTaxDocumentStatus::Skipped;
+                            log.ErrorMessage = skipReason;
+                        }
 
                         ttsbegin;
                         log.insert();

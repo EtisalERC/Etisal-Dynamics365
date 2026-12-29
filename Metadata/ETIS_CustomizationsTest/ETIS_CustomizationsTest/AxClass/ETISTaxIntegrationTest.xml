@@ -23,6 +23,8 @@ public class ETISTaxIntegrationTest extends SysTestCase
     public const str ReceiptKeys  = 'posSerialNumber,currency,currencyRate,dateTimeIssued,documentType,extraDiscountAmount,internalId,customer,id,type,countryId,governate,regionCity,street,buildingNumber,postalCode,floor,room,landmark,additionalInformation,taxNumberId,name,nationalId,phoneNumber,branchId,issuerCode,references,purchaseOrderReference,purchaseOrderDescription,salesOrderReference,salesOrderDescription,proformaInvoiceNumber,bankName,bankAddress,bankAccountNumber,bankAccountIban,swiftCode,paymentTerms,deliveryApproach,deliveryPackaging,deliveryDateValidity,deliveryPort,deliveryCountryOfOrigin,deliveryGrossWeight,deliveryNetWeight,deliveryTerms,lines,amount,description,discount,internalCode,isGs1,quantity,rates,subTaxes,taxes,unit,valueDifference';
     public const str ItemId       = '0222AAAL';
     public const str TaxCode      = 'SVAT-14%';
+    public const str WarehouseListed = 'CR-ALX';   // in the tax warehouse list of the tests
+    public const str WarehouseOther  = 'CR-AST';   // not in the list (sent by another system)
 }
 ]]></Declaration>
 		<Methods>
@@ -50,6 +52,7 @@ public class ETISTaxIntegrationTest extends SysTestCase
         ETISTaxUnitMapping      unitMapping;
         ETISTaxCodeMapping      codeMapping;
         InventTable             inventTable;
+        ETISTaxWarehouse        taxWarehouse;
 
         ETISTaxParameters::find();
         ttsbegin;
@@ -76,7 +79,15 @@ public class ETISTaxIntegrationTest extends SysTestCase
         parameters.CustTypeReceipt      = 'P';
         parameters.CustTypeInvoice      = 'B';
         parameters.CustTypeForeign      = 'F';
+        parameters.SendFromDate         = dateNull();
         parameters.update();
+
+        // Only the listed test warehouse sends from D365.
+        delete_from taxWarehouse;
+        taxWarehouse.InventLocationId = WarehouseListed;
+        taxWarehouse.Active           = NoYes::Yes;
+        taxWarehouse.Description      = 'Test';
+        taxWarehouse.insert();
 
         delete_from groupMapping where groupMapping.CustGroupId == 'CUST-B2C';
         groupMapping.CustGroupId  = 'CUST-B2C';
@@ -116,14 +127,17 @@ public class ETISTaxIntegrationTest extends SysTestCase
     /// <summary>
     /// A fake posted invoice (or credit note when _sign is -1): 2 x 50 EGP, 14% VAT, end discount 5.
     /// </summary>
-    private CustInvoiceJour createInvoice(InvoiceId _invoiceId, int _sign, CustAccount _custAccount = B2CCustomer, RefRecId _invoicePostalAddress = 0)
+    private CustInvoiceJour createInvoice(InvoiceId _invoiceId, int _sign, CustAccount _custAccount = B2CCustomer, RefRecId _invoicePostalAddress = 0,
+        InventLocationId _inventLocationId = WarehouseListed, SalesId _salesId = '', InventTransId _inventTransId = '', InventLocationId _secondLineWarehouse = '')
     {
         CustTable           custTable = CustTable::find(_custAccount);
         CustInvoiceJour     jour;
         CustInvoiceTrans    trans;
+        CustInvoiceTrans    trans2;
         TaxTrans            taxTrans;
 
         ttsbegin;
+        jour.SalesId        = _salesId;
         jour.InvoiceId      = _invoiceId;
         jour.InvoiceDate    = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
         jour.InvoiceAccount = custTable.AccountNum;
@@ -153,7 +167,20 @@ public class ETISTaxIntegrationTest extends SysTestCase
         trans.SalesUnit     = 'ea';
         trans.CurrencyCode  = 'EGP';
         trans.LineNum       = 1;
+        trans.SalesId       = _salesId;
+        trans.InventTransId = _inventTransId;
+        trans.InventDimId   = ETISTaxIntegrationTest::warehouseDim(_inventLocationId);
         trans.doInsert();
+
+        if (_secondLineWarehouse)
+        {
+            buf2Buf(trans, trans2);
+            trans2.LineNum       = 2;
+            trans2.LineCreationSequenceNumber = 2;
+            trans2.InventTransId = '';
+            trans2.InventDimId   = ETISTaxIntegrationTest::warehouseDim(_secondLineWarehouse);
+            trans2.doInsert();
+        }
 
         taxTrans.SourceTableId = trans.TableId;
         taxTrans.SourceRecId   = trans.RecId;
@@ -166,6 +193,345 @@ public class ETISTaxIntegrationTest extends SysTestCase
         ttscommit;
 
         return jour;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>warehouseDim</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The inventory dimension of a warehouse; the blank dimension when no warehouse is given.
+    /// </summary>
+    private static InventDimId warehouseDim(InventLocationId _inventLocationId)
+    {
+        InventDim inventDim;
+
+        if (!_inventLocationId)
+        {
+            return InventDim::inventDimIdBlank();
+        }
+
+        inventDim.InventLocationId = _inventLocationId;
+        inventDim.InventSiteId     = InventLocation::find(_inventLocationId).InventSiteId;
+
+        return InventDim::findOrCreate(inventDim).inventDimId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>enqueued</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Queues the invoice and returns its tax log row.
+    /// </summary>
+    private ETISTaxDocumentLog enqueued(CustInvoiceJour _jour)
+    {
+        ETISTaxDocumentEnqueue::enqueue(_jour);
+
+        return ETISTaxDocumentLog::findByInvoice(_jour.RecId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assertSkipped</Name>
+				<Source><![CDATA[
+    private void assertSkipped(ETISTaxDocumentLog _log, str _reasonPart, str _case)
+    {
+        this.assertTrue(_log.RecId != 0, _case + ': logged');
+        this.assertEquals(ETISTaxDocumentStatus::Skipped, _log.Status, _case + ': status, reason ' + _log.ErrorMessage);
+        this.assertTrue(strScan(_log.ErrorMessage, _reasonPart, 1, 1000) > 0, _case + ': reason ' + _log.ErrorMessage);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testListedWarehouseIsPending</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testListedWarehouseIsPending()
+    {
+        ETISTaxDocumentLog log;
+
+        this.setupData();
+        log = this.enqueued(this.createInvoice('ETATEST-W1', 1));
+
+        this.assertEquals(ETISTaxDocumentStatus::Pending, log.Status, 'Listed warehouse: ' + log.ErrorMessage);
+        this.assertEquals('', log.ErrorMessage, 'No reason');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testUnlistedWarehouseIsSkipped</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testUnlistedWarehouseIsSkipped()
+    {
+        ETISTaxDocumentSendService  service = new ETISTaxDocumentSendService();
+        ETISTaxParameters           parameters;
+        ETISTaxDocumentLog          log;
+        ETISTaxWarehouse            taxWarehouse;
+
+        this.setupData('fail');
+        parameters = ETISTaxParameters::find();
+        log = this.enqueued(this.createInvoice('ETATEST-W2', 1, B2CCustomer, 0, WarehouseOther));
+        this.assertSkipped(log, strFmt('Warehouse %1 does not send', WarehouseOther), 'Unlisted');
+
+        // The batch never picks skipped rows.
+        service.sendOne(log.RecId, parameters, ETISTaxHttpClient::construct(parameters));
+        log = ETISTaxDocumentLog::find(log.RecId);
+        this.assertEquals(ETISTaxDocumentStatus::Skipped, log.Status, 'Not picked by the batch');
+        this.assertEquals(0, log.Attempts, 'No attempt');
+
+        // A listed but inactive warehouse does not send either.
+        ttsbegin;
+        taxWarehouse.InventLocationId = WarehouseOther;
+        taxWarehouse.Active           = NoYes::No;
+        taxWarehouse.insert();
+        ttscommit;
+        this.assertSkipped(this.enqueued(this.createInvoice('ETATEST-W3', 1, B2CCustomer, 0, WarehouseOther)), 'does not send', 'Inactive');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testMixedWarehousesAreSkipped</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testMixedWarehousesAreSkipped()
+    {
+        CustInvoiceJour     jour;
+        CustInvoiceTrans    trans, trans2;
+
+        this.setupData();
+
+        this.assertSkipped(this.enqueued(this.createInvoice('ETATEST-W4', 1, B2CCustomer, 0, WarehouseListed, '', '', WarehouseOther)),
+            strFmt('mixes warehouses that send from D365 (%1) and that do not (%2)', WarehouseListed, WarehouseOther), 'Mixed');
+
+        // A second line without a warehouse (for example a charge) is ignored.
+        jour = this.createInvoice('ETATEST-W5', 1);
+        ttsbegin;
+        select firstonly trans where trans.InvoiceId == jour.InvoiceId;
+        buf2Buf(trans, trans2);
+        trans2.LineNum     = 2;
+        trans2.LineCreationSequenceNumber = 2;
+        trans2.ItemId      = '';
+        trans2.InventDimId = InventDim::inventDimIdBlank();
+        trans2.doInsert();
+        ttscommit;
+        this.assertEquals(ETISTaxDocumentStatus::Pending, this.enqueued(jour).Status, 'Line without warehouse ignored');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testEmptyListSendsNothing</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testEmptyListSendsNothing()
+    {
+        ETISTaxWarehouse taxWarehouse;
+
+        this.setupData();
+        ttsbegin;
+        delete_from taxWarehouse;
+        ttscommit;
+
+        this.assertSkipped(this.enqueued(this.createInvoice('ETATEST-W6', 1)), 'Tax warehouses is empty', 'Empty list');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testOrderWarehouseFallback</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Lines without a warehouse: the warehouse of the sales order decides; none at all is skipped.
+    /// </summary>
+    [SysTestMethod]
+    public void testOrderWarehouseFallback()
+    {
+        SalesTable salesTable;
+
+        this.setupData();
+
+        ttsbegin;
+        salesTable.SalesId          = 'ETATEST-SO1';
+        salesTable.CustAccount      = B2CCustomer;
+        salesTable.InvoiceAccount   = B2CCustomer;
+        salesTable.CurrencyCode     = 'EGP';
+        salesTable.InventLocationId = WarehouseListed;
+        salesTable.doInsert();
+        salesTable.clear();
+        salesTable.SalesId          = 'ETATEST-SO2';
+        salesTable.CustAccount      = B2CCustomer;
+        salesTable.InvoiceAccount   = B2CCustomer;
+        salesTable.CurrencyCode     = 'EGP';
+        salesTable.InventLocationId = WarehouseOther;
+        salesTable.doInsert();
+        ttscommit;
+
+        this.assertEquals(ETISTaxDocumentStatus::Pending,
+            this.enqueued(this.createInvoice('ETATEST-W7', 1, B2CCustomer, 0, '', 'ETATEST-SO1')).Status, 'Order warehouse listed');
+        this.assertSkipped(this.enqueued(this.createInvoice('ETATEST-W8', 1, B2CCustomer, 0, '', 'ETATEST-SO2')),
+            strFmt('Warehouse %1 does not send', WarehouseOther), 'Order warehouse not listed');
+        this.assertSkipped(this.enqueued(this.createInvoice('ETATEST-W9', 1, B2CCustomer, 0, '')), 'has no warehouse', 'No warehouse');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSendFromDates</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSendFromDates()
+    {
+        ETISTaxParameters   parameters;
+        ETISTaxWarehouse    taxWarehouse;
+        TransDate           today = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+
+        this.setupData();
+
+        // The date of the parameters.
+        ttsbegin;
+        parameters = ETISTaxParameters::find(true);
+        parameters.SendFromDate = today + 1;
+        parameters.update();
+        ttscommit;
+        this.assertSkipped(this.enqueued(this.createInvoice('ETATEST-D2', 1)),
+            strFmt('is before the send-from date %1', ETISTaxSendRule::isoDate(today + 1)), 'Parameters date');
+
+        ttsbegin;
+        parameters = ETISTaxParameters::find(true);
+        parameters.SendFromDate = today;
+        parameters.update();
+        ttscommit;
+        this.assertEquals(ETISTaxDocumentStatus::Pending, this.enqueued(this.createInvoice('ETATEST-D3', 1)).Status, 'On the date');
+
+        // The date of the warehouse.
+        ttsbegin;
+        taxWarehouse = ETISTaxWarehouse::find(WarehouseListed, true);
+        taxWarehouse.SendFromDate = today + 5;
+        taxWarehouse.update();
+        ttscommit;
+        this.assertSkipped(this.enqueued(this.createInvoice('ETATEST-D4', 1)),
+            strFmt('is before the send-from date %1', ETISTaxSendRule::isoDate(today + 5)), 'Warehouse date');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCreditNoteFollowsOriginal</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testCreditNoteFollowsOriginal()
+    {
+        CustInvoiceJour     original;
+        ETISTaxDocumentLog  log;
+        SalesLine           salesLine;
+
+        this.setupData();
+
+        // Original sent by D365, credit note from a warehouse that is not listed: sent.
+        original = this.createInvoice('ETATEST-O1', 1, B2CCustomer, 0, WarehouseListed, '', 'ETATEST-IT1');
+        log = this.enqueued(original);
+        ttsbegin;
+        log = ETISTaxDocumentLog::find(log.RecId, true);
+        log.Status = ETISTaxDocumentStatus::Submitted;
+        log.update();
+        salesLine.InventTransId       = 'ETATEST-IT2';
+        salesLine.InventTransIdReturn = 'ETATEST-IT1';
+        salesLine.ItemId              = ItemId;
+        salesLine.SalesId             = 'ETATEST-RMA1';
+        salesLine.doInsert();
+        ttscommit;
+        this.assertEquals(ETISTaxDocumentStatus::Pending,
+            this.enqueued(this.createInvoice('ETATEST-CN1', -1, B2CCustomer, 0, WarehouseOther, '', 'ETATEST-IT2')).Status, 'Original sent');
+
+        // Original skipped (sent by another system): the credit note is skipped too, whatever its warehouse.
+        original = this.createInvoice('ETATEST-O2', 1, B2CCustomer, 0, WarehouseOther, '', 'ETATEST-IT3');
+        this.assertSkipped(this.enqueued(original), 'does not send', 'Original');
+        ttsbegin;
+        salesLine.clear();
+        salesLine.InventTransId       = 'ETATEST-IT4';
+        salesLine.InventTransIdReturn = 'ETATEST-IT3';
+        salesLine.ItemId              = ItemId;
+        salesLine.SalesId             = 'ETATEST-RMA2';
+        salesLine.doInsert();
+        ttscommit;
+        this.assertSkipped(this.enqueued(this.createInvoice('ETATEST-CN2', -1, B2CCustomer, 0, WarehouseListed, '', 'ETATEST-IT4')),
+            'Original invoice ETATEST-O2 was not sent by D365', 'Original skipped');
+
+        // No original found: the credit note's own warehouse decides.
+        this.assertSkipped(this.enqueued(this.createInvoice('ETATEST-CN3', -1, B2CCustomer, 0, WarehouseOther)), 'does not send', 'No original');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSendAnyway</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSendAnyway()
+    {
+        ETISTaxDocumentLog log;
+
+        this.setupData();
+        log = this.enqueued(this.createInvoice('ETATEST-A1', 1, B2CCustomer, 0, WarehouseOther));
+        this.assertTrue(log.canSendAnyway(), 'Skipped rows can be sent anyway');
+        this.assertFalse(log.canResend(), 'Skipped rows use Send anyway, not Resend');
+
+        ETISTaxDocumentLog::sendAnyway(log.RecId);
+        log = ETISTaxDocumentLog::find(log.RecId);
+        this.assertEquals(ETISTaxDocumentStatus::Pending, log.Status, 'Pending');
+        this.assertEquals(NoYes::Yes, log.SentAnyway, 'Marked');
+        this.assertEquals('', log.ErrorMessage, 'Reason cleared');
+        this.assertFalse(log.canSendAnyway(), 'Only once');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testMissingEtaCodeIsRejected</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testMissingEtaCodeIsRejected()
+    {
+        ETISTaxDocumentSendService  service = new ETISTaxDocumentSendService();
+        ETISTaxParameters           parameters;
+        ETISTaxDocumentLog          log;
+        InventTable                 inventTable;
+        InventItemGroup             itemGroup;
+
+        // The stub path /fail would answer 500: the row must stop before any call.
+        this.setupData('fail');
+        parameters = ETISTaxParameters::find();
+
+        ttsbegin;
+        inventTable = InventTable::find(ItemId, true);
+        inventTable.ETISEtaItemCode = '';
+        inventTable.doUpdate();
+        itemGroup = InventItemGroup::find(inventTable.itemGroupId(), true);
+        itemGroup.ETISEtaCodeId = '';
+        itemGroup.update();
+        ttscommit;
+
+        log = this.enqueued(this.createInvoice('ETATEST-E1', 1));
+        this.assertEquals(ETISTaxDocumentStatus::Pending, log.Status, 'Queued at posting');
+
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, service.sendOne(log.RecId, parameters, ETISTaxHttpClient::construct(parameters)), 'Not sent');
+        log = ETISTaxDocumentLog::find(log.RecId);
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, log.Status, 'Rejected');
+        this.assertEquals(0, log.HttpStatus, 'No HTTP call');
+        this.assertEquals('', log.RequestJson, 'No request built');
+        this.assertTrue(strScan(log.ErrorMessage, strFmt('Item %1 has no ETA item code', ItemId), 1, 1000) > 0, 'Reason: ' + log.ErrorMessage);
+        this.assertTrue(log.canResend(), 'Resend after the code is added');
+
+        ETISTaxDocumentLog::resend(log.RecId);
+        this.assertEquals(ETISTaxDocumentStatus::Pending, ETISTaxDocumentLog::find(log.RecId).Status, 'Resent');
     }
 
 ]]></Source>
@@ -279,7 +645,9 @@ public class ETISTaxIntegrationTest extends SysTestCase
         itemGroup.ETISEtaCodeId = '';
         itemGroup.update();
         ttscommit;
-        this.assertTrue(strScan(this.buildFor(jour), strFmt('"internalCode":"%1","isGs1":false', ItemId), 1, 100000) > 0, 'The item number is last');
+        this.assertTrue(strScan(this.buildFor(jour), '"internalCode":"","isGs1":false', 1, 100000) > 0, 'No fallback to the item number');
+        this.assertTrue(strScan(ETISTaxPayloadBuilderBase::newForDocumentType(ETISTaxDocumentType::EReceipt).validate(ETISTaxDocumentLog::findByInvoice(jour.RecId)),
+            strFmt('Item %1 has no ETA item code', ItemId), 1, 1000) > 0, 'Stopped before sending');
     }
 
 ]]></Source>

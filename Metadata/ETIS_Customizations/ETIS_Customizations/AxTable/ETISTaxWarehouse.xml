@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxWarehouse</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The warehouses whose invoices D365 sends to the tax authority, per company. Invoices of other warehouses are sent by
+/// other systems (Zazome, Remedy) and are skipped. An empty list sends nothing.
+/// </summary>
+public class ETISTaxWarehouse extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the row of a warehouse.
+    /// </summary>
+    public static ETISTaxWarehouse find(InventLocationId _inventLocationId, boolean _forUpdate = false)
+    {
+        ETISTaxWarehouse taxWarehouse;
+
+        taxWarehouse.selectForUpdate(_forUpdate);
+
+        if (_inventLocationId)
+        {
+            select firstonly taxWarehouse
+                where taxWarehouse.InventLocationId == _inventLocationId;
+        }
+
+        return taxWarehouse;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findActive</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the row of a warehouse when it is active.
+    /// </summary>
+    public static ETISTaxWarehouse findActive(InventLocationId _inventLocationId)
+    {
+        ETISTaxWarehouse taxWarehouse;
+
+        if (_inventLocationId)
+        {
+            select firstonly taxWarehouse
+                where taxWarehouse.InventLocationId == _inventLocationId
+                   && taxWarehouse.Active           == NoYes::Yes;
+        }
+
+        return taxWarehouse;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>hasActive</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether at least one warehouse is active.
+    /// </summary>
+    public static boolean hasActive()
+    {
+        ETISTaxWarehouse taxWarehouse;
+
+        select firstonly RecId from taxWarehouse
+            where taxWarehouse.Active == NoYes::Yes;
+
+        return taxWarehouse.RecId != 0;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initValue</Name>
+				<Source><![CDATA[
+    public void initValue()
+    {
+        super();
+
+        this.Active = NoYes::Yes;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISTax:ETISTaxWarehouseDev</DeveloperDocumentation>
+	<FormRef>ETISTaxWarehouse</FormRef>
+	<Label>@ETISTax:ETISTaxWarehouse</Label>
+	<TableGroup>Group</TableGroup>
+	<TitleField1>InventLocationId</TitleField1>
+	<TitleField2>Description</TitleField2>
+	<CacheLookup>Found</CacheLookup>
+	<ClusteredIndex>KeyIdx</ClusteredIndex>
+	<CreatedBy>Yes</CreatedBy>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedBy>Yes</ModifiedBy>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>KeyIdx</PrimaryIndex>
+	<ReplacementKey>KeyIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>InventLocationId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Active</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>SendFromDate</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Description</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>InventLocationId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>Active</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>InventLocationId</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InventLocationId</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>InventLocationId</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>Active</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>NoYesId</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxWarehouseActiveHelp</HelpText>
+			<Label>@ETISTax:ETISTaxWarehouseActive</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldDate">
+			<Name>SendFromDate</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>ETISTaxSendFromDate</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxWarehouseSendFromDateHelp</HelpText>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Description</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>Description</ExtendedDataType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>KeyIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>InventLocationId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations>
+		<AxTableRelation>
+			<Name>InventLocation</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>InventLocation</RelatedTable>
+			<RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>InventLocationId</Name>
+					<Field>InventLocationId</Field>
+					<RelatedField>InventLocationId</RelatedField>
+				</AxTableRelationConstraint>
+			</Constraints>
+		</AxTableRelation>
+	</Relations>
+	<StateMachines />
+</AxTable>

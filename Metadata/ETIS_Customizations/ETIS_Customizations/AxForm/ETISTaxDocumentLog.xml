@@ -54,6 +54,7 @@ public class ETISTaxDocumentLog extends FormRun
 
             ResendButton.enabled(ETISTaxDocumentLog.canResend());
             CancelButton.enabled(ETISTaxDocumentLog.canCancel());
+            SendAnywayButton.enabled(ETISTaxDocumentLog.canSendAnyway());
 
             return ret;
         }
@@ -78,6 +79,29 @@ public class ETISTaxDocumentLog extends FormRun
 
             ETISTaxDocumentLog::resend(ETISTaxDocumentLog.RecId);
             ETISTaxDocumentLog_ds.research(true);
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+			<Control>
+				<Name>SendAnywayButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            if (Box::yesNo(strFmt("@ETISTax:ETISTaxSendAnywayConfirm", ETISTaxDocumentLog.InvoiceId, ETISTaxDocumentLog.ErrorMessage),
+                DialogButton::No) == DialogButton::Yes)
+            {
+                ETISTaxDocumentLog::sendAnyway(ETISTaxDocumentLog.RecId);
+                ETISTaxDocumentLog_ds.research(true);
+            }
         }
 
 ]]></Source>
@@ -181,6 +205,9 @@ public class ETISTaxDocumentLog extends FormRun
 					<DataField>IsReturn</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
+					<DataField>SentAnyway</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
 					<DataField>Status</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
@@ -268,6 +295,17 @@ public class ETISTaxDocumentLog extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<Text>@ETISTax:ETISTaxResend</Text>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+										i:type="AxFormButtonControl">
+										<Name>SendAnywayButton</Name>
+										<AutoDeclaration>Yes</AutoDeclaration>
+										<HelpText>@ETISTax:ETISTaxSendAnywayHelp</HelpText>
+										<NeedsRecord>Yes</NeedsRecord>
+										<Type>Button</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<Text>@ETISTax:ETISTaxSendAnyway</Text>
 									</AxFormControl>
 									<AxFormControl xmlns=""
 										i:type="AxFormButtonControl">

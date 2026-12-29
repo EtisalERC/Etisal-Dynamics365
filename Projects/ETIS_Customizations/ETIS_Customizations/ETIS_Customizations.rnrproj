@@ -682,6 +682,11 @@
       <Name>ETISTaxUrl</Name>
       <Link>Extended Data Types\ETISTaxUrl</Link>
     </Content>
+    <Content Include="AxEdt\ETISTaxSendFromDate">
+      <SubType>Content</SubType>
+      <Name>ETISTaxSendFromDate</Name>
+      <Link>Extended Data Types\ETISTaxSendFromDate</Link>
+    </Content>
     <Content Include="AxEdt\ETISTaxCode">
       <SubType>Content</SubType>
       <Name>ETISTaxCode</Name>
@@ -756,6 +761,11 @@
       <SubType>Content</SubType>
       <Name>ETISTaxCustGroupMapping</Name>
       <Link>Tables\ETISTaxCustGroupMapping</Link>
+    </Content>
+    <Content Include="AxTable\ETISTaxWarehouse">
+      <SubType>Content</SubType>
+      <Name>ETISTaxWarehouse</Name>
+      <Link>Tables\ETISTaxWarehouse</Link>
     </Content>
     <Content Include="AxEdt\ETISEtaCodeId">
       <SubType>Content</SubType>
@@ -857,6 +867,11 @@
       <Name>ETISTaxResponseParser</Name>
       <Link>Classes\ETISTaxResponseParser</Link>
     </Content>
+    <Content Include="AxClass\ETISTaxSendRule">
+      <SubType>Content</SubType>
+      <Name>ETISTaxSendRule</Name>
+      <Link>Classes\ETISTaxSendRule</Link>
+    </Content>
     <Content Include="AxClass\ETISTaxDocumentSendService">
       <SubType>Content</SubType>
       <Name>ETISTaxDocumentSendService</Name>
@@ -892,6 +907,11 @@
       <Name>ETISTaxCustGroupMapping</Name>
       <Link>Forms\ETISTaxCustGroupMapping</Link>
     </Content>
+    <Content Include="AxForm\ETISTaxWarehouse">
+      <SubType>Content</SubType>
+      <Name>ETISTaxWarehouse</Name>
+      <Link>Forms\ETISTaxWarehouse</Link>
+    </Content>
     <Content Include="AxForm\ETISTaxUnitMapping">
       <SubType>Content</SubType>
       <Name>ETISTaxUnitMapping</Name>
@@ -921,6 +941,11 @@
       <SubType>Content</SubType>
       <Name>ETISTaxCustGroupMapping</Name>
       <Link>Menu Items\ETISTaxCustGroupMapping</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISTaxWarehouse">
+      <SubType>Content</SubType>
+      <Name>ETISTaxWarehouse</Name>
+      <Link>Menu Items\ETISTaxWarehouse</Link>
     </Content>
     <Content Include="AxMenuItemDisplay\ETISTaxUnitMapping">
       <SubType>Content</SubType>

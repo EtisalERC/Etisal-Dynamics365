@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxSendRule</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Decides at posting time whether D365 sends a posted invoice to the tax authority, or skips it because another
+/// system (Zazome, Remedy) sends it: the warehouse list (ETISTaxWarehouse) and the send-from dates.
+/// </summary>
+/// <remarks>
+/// Rules, in this order:
+/// 1. Credit note whose original invoice(s) can be found: sent when D365 queued an original (any status but Skipped
+///    or Cancelled), whatever the warehouse and dates; otherwise skipped ("Original invoice was not sent by D365").
+/// 2. Invoice date before the send-from date of the parameters: skipped.
+/// 3. Warehouses = InventLocationId of the invoice lines that have one; lines without a warehouse are ignored. When no
+///    line has a warehouse, the warehouse of the sales order. No warehouse at all: skipped.
+/// 4. An empty list of active tax warehouses sends nothing. All warehouses listed and active: sent, when the invoice date
+///    is not before the latest send-from date of those warehouses. Mixed listed / unlisted, or unlisted: skipped.
+/// </remarks>
+public final class ETISTaxSendRule
+{
+    CustInvoiceJour     custInvoiceJour;
+    ETISTaxParameters   parameters;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISTaxSendRule construct(CustInvoiceJour _custInvoiceJour, ETISTaxParameters _parameters)
+    {
+        ETISTaxSendRule rule = new ETISTaxSendRule();
+
+        rule.init(_custInvoiceJour, _parameters);
+
+        return rule;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(CustInvoiceJour _custInvoiceJour, ETISTaxParameters _parameters)
+    {
+        custInvoiceJour = _custInvoiceJour;
+        parameters      = _parameters;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>skipReason</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Why D365 does not send the invoice; empty when it sends it. The current company must be the company of the invoice.
+    /// </summary>
+    public str skipReason()
+    {
+        Set                 originals;
+        SetEnumerator       enumerator;
+        CustInvoiceJour     original;
+        ETISTaxDocumentLog  originalLog;
+        str                 notSent;
+
+        // 1. Credit notes follow their original invoice.
+        if (custInvoiceJour.InvoiceAmount < 0)
+        {
+            originals = this.originalInvoices();
+
+            if (originals.elements())
+            {
+                enumerator = originals.getEnumerator();
+                while (enumerator.moveNext())
+                {
+                    original    = CustInvoiceJour::findRecId(enumerator.current());
+                    originalLog = ETISTaxDocumentLog::findByInvoice(original.RecId);
+
+                    if (originalLog.RecId
+                        && originalLog.Status != ETISTaxDocumentStatus::Skipped
+                        && originalLog.Status != ETISTaxDocumentStatus::Cancelled)
+                    {
+                        return '';
+                    }
+
+                    notSent += (notSent ? ', ' : '') + original.InvoiceId;
+                }
+
+                return strFmt("@ETISTax:ETISTaxSkipOriginalNotSent", notSent);
+            }
+        }
+
+        // 2. The send-from date of the parameters.
+        if (parameters.SendFromDate && custInvoiceJour.InvoiceDate < parameters.SendFromDate)
+        {
+            return strFmt("@ETISTax:ETISTaxSkipBeforeDate",
+                ETISTaxSendRule::isoDate(custInvoiceJour.InvoiceDate), ETISTaxSendRule::isoDate(parameters.SendFromDate));
+        }
+
+        // 3 and 4. The warehouses.
+        return this.warehouseSkipReason();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>warehouseSkipReason</Name>
+				<Source><![CDATA[
+    private str warehouseSkipReason()
+    {
+        Set                 warehouses = this.invoiceWarehouses();
+        SetEnumerator       enumerator;
+        ETISTaxWarehouse    taxWarehouse;
+        InventLocationId    inventLocationId;
+        str                 listed, unlisted;
+        TransDate           fromDate;
+
+        if (!warehouses.elements())
+        {
+            return "@ETISTax:ETISTaxSkipNoWarehouse";
+        }
+
+        if (!ETISTaxWarehouse::hasActive())
+        {
+            return "@ETISTax:ETISTaxSkipNoTaxWarehouses";
+        }
+
+        enumerator = warehouses.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            inventLocationId = enumerator.current();
+            taxWarehouse     = ETISTaxWarehouse::findActive(inventLocationId);
+
+            if (taxWarehouse.RecId)
+            {
+                listed += (listed ? ', ' : '') + inventLocationId;
+                fromDate = max(fromDate, taxWarehouse.SendFromDate);
+            }
+            else
+            {
+                unlisted += (unlisted ? ', ' : '') + inventLocationId;
+            }
+        }
+
+        if (unlisted && listed)
+        {
+            return strFmt("@ETISTax:ETISTaxSkipMixedWarehouses", listed, unlisted);
+        }
+
+        if (unlisted)
+        {
+            return strFmt("@ETISTax:ETISTaxSkipWarehouse", unlisted);
+        }
+
+        if (fromDate && custInvoiceJour.InvoiceDate < fromDate)
+        {
+            return strFmt("@ETISTax:ETISTaxSkipBeforeDate",
+                ETISTaxSendRule::isoDate(custInvoiceJour.InvoiceDate), ETISTaxSendRule::isoDate(fromDate));
+        }
+
+        return '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>invoiceWarehouses</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The warehouses of the invoice lines that have one; when none has one, the warehouse of the sales order.
+    /// </summary>
+    public Set invoiceWarehouses()
+    {
+        Set                 warehouses = new Set(Types::String);
+        CustInvoiceTrans    custInvoiceTrans;
+        InventDim           inventDim;
+        SalesTable          salesTable;
+
+        while select InventDimId from custInvoiceTrans
+            where custInvoiceTrans.SalesId             == custInvoiceJour.SalesId
+               && custInvoiceTrans.InvoiceId           == custInvoiceJour.InvoiceId
+               && custInvoiceTrans.InvoiceDate         == custInvoiceJour.InvoiceDate
+               && custInvoiceTrans.numberSequenceGroup == custInvoiceJour.numberSequenceGroup
+            join InventLocationId from inventDim
+                where inventDim.inventDimId      == custInvoiceTrans.InventDimId
+                   && inventDim.InventLocationId != ''
+        {
+            warehouses.add(inventDim.InventLocationId);
+        }
+
+        if (!warehouses.elements() && custInvoiceJour.SalesId)
+        {
+            salesTable = SalesTable::find(custInvoiceJour.SalesId);
+            if (salesTable.InventLocationId)
+            {
+                warehouses.add(salesTable.InventLocationId);
+            }
+        }
+
+        return warehouses;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>originalInvoices</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The RecIds of the original invoices of a credit note, found through the returned lines of the return order.
+    /// </summary>
+    public Set originalInvoices()
+    {
+        Set                 originals = new Set(Types::Int64);
+        CustInvoiceTrans    creditTrans;
+        CustInvoiceTrans    origTrans;
+        SalesLine           salesLine;
+        CustInvoiceJour     origJour;
+
+        while select InventTransId from creditTrans
+            where creditTrans.SalesId             == custInvoiceJour.SalesId
+               && creditTrans.InvoiceId           == custInvoiceJour.InvoiceId
+               && creditTrans.InvoiceDate         == custInvoiceJour.InvoiceDate
+               && creditTrans.numberSequenceGroup == custInvoiceJour.numberSequenceGroup
+               && creditTrans.InventTransId       != ''
+        {
+            salesLine = SalesLine::findInventTransId(creditTrans.InventTransId);
+            if (salesLine.InventTransIdReturn)
+            {
+                select firstonly origTrans
+                    where origTrans.InventTransId == salesLine.InventTransIdReturn
+                       && origTrans.Qty > 0;
+
+                if (origTrans.RecId)
+                {
+                    origJour = origTrans.custInvoiceJour();
+                    if (origJour.RecId)
+                    {
+                        originals.add(origJour.RecId);
+                    }
+                }
+            }
+        }
+
+        return originals;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isoDate</Name>
+				<Source><![CDATA[
+    public static str isoDate(TransDate _date)
+    {
+        return date2Str(_date, 321, DateDay::Digits2, DateSeparator::Hyphen, DateMonth::Digits2, DateSeparator::Hyphen, DateYear::Digits4);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

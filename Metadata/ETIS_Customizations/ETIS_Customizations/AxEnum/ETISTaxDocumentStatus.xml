@@ -39,5 +39,10 @@
 			<Label>@ETISTax:ETISTaxDocumentStatusCancelled</Label>
 			<Value>6</Value>
 		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Skipped</Name>
+			<Label>@ETISTax:ETISTaxDocumentStatusSkipped</Label>
+			<Value>7</Value>
+		</AxEnumValue>
 	</EnumValues>
 </AxEnum>

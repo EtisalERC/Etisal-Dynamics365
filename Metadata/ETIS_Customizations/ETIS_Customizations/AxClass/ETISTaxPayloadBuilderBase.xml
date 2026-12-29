@@ -16,7 +16,7 @@
 /// order number; paymentTerms = terms of payment. Customer: id = customer account, type from the parameters,
 /// address from the invoice address (country as ISO 2-letter code), taxNumberId = VAT number, phone = primary phone.
 /// Lines: amount = unit price excluding VAT, quantity, discount = discount amount of the line, internalCode =
-/// ETA code of the item, else of its item group, else the item number (see lineItemCode), isGs1, unit = mapped ETA unit code, taxes / subTaxes from the sales tax code
+/// ETA code of the item, else of its item group (see lineItemCode; none = rejected by validate), isGs1, unit = mapped ETA unit code, taxes / subTaxes from the sales tax code
 /// mapping, rates = tax percentage, valueDifference = 0.
 /// Every field of the sample is always written (empty string or 0 when unknown). E-invoices and credit notes
 /// leave out posSerialNumber, customer.nationalId and customer.phoneNumber (provider's e-invoice format).
@@ -135,6 +135,8 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
     public str validate(ETISTaxDocumentLog _log)
     {
         CustTable custTable;
+        str       errors;
+        str       missingItems;
 
         taxDocumentLog  = _log;
         parameters      = ETISTaxParameters::find();
@@ -151,10 +153,49 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
             && this.effectiveCustomerType(this.customerAddress()) == parameters.CustTypeInvoice
             && !custTable.VATNum)
         {
-            return strFmt("@ETISTax:ETISTaxBusinessVatRequired", custInvoiceJour.InvoiceAccount);
+            errors = strFmt("@ETISTax:ETISTaxBusinessVatRequired", custInvoiceJour.InvoiceAccount);
         }
 
-        return '';
+        missingItems = this.itemsWithoutEtaCode();
+        if (missingItems)
+        {
+            errors += (errors ? '\n' : '') + strFmt("@ETISTax:ETISTaxMissingEtaCode", missingItems);
+        }
+
+        return errors;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>itemsWithoutEtaCode</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The items of the invoice lines that have no ETA item code, on the item nor on its item group, comma separated.
+    /// Lines without an item (for example procurement category lines) are not checked.
+    /// </summary>
+    public str itemsWithoutEtaCode()
+    {
+        CustInvoiceTrans    custInvoiceTrans;
+        Set                 seen = new Set(Types::String);
+        str                 items;
+
+        while select ItemId from custInvoiceTrans
+            order by LineNum, RecId
+            where custInvoiceTrans.SalesId             == custInvoiceJour.SalesId
+               && custInvoiceTrans.InvoiceId           == custInvoiceJour.InvoiceId
+               && custInvoiceTrans.InvoiceDate         == custInvoiceJour.InvoiceDate
+               && custInvoiceTrans.numberSequenceGroup == custInvoiceJour.numberSequenceGroup
+               && custInvoiceTrans.ItemId              != ''
+        {
+            if (!seen.in(custInvoiceTrans.ItemId) && !conPeek(this.lineItemCode(custInvoiceTrans), 1))
+            {
+                items += (items ? ', ' : '') + custInvoiceTrans.ItemId;
+            }
+            seen.add(custInvoiceTrans.ItemId);
+        }
+
+        return items;
     }
 
 ]]></Source>
@@ -451,7 +492,8 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
 				<Source><![CDATA[
     /// <summary>
     /// The item code sent for an invoice line: [code, ETISEtaItemType]. The ETA code of the item wins, then the ETA
-    /// code of its item group, then the item number.
+    /// code of its item group. There is no fallback to the item number: an item without an ETA code is stopped by
+    /// validate (the document is rejected before sending); lines without an item get an empty code.
     /// </summary>
     protected container lineItemCode(CustInvoiceTrans _trans)
     {
@@ -469,7 +511,7 @@ abstract public class ETISTaxPayloadBuilderBase implements ETISTaxIPayloadBuilde
             return [etaCode.CodeId, etaCode.CodeType];
         }
 
-        return [_trans.ItemId, inventTable.ETISEtaItemType];
+        return ['', inventTable.ETISEtaItemType];
     }
 
 ]]></Source>

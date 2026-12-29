@@ -81,7 +81,51 @@ public class ETISTaxDocumentLog extends common
     {
         return this.RecId != 0
             && this.Status != ETISTaxDocumentStatus::Submitted
-            && this.Status != ETISTaxDocumentStatus::Valid;
+            && this.Status != ETISTaxDocumentStatus::Valid
+            && this.Status != ETISTaxDocumentStatus::Skipped;    // skipped documents use Send anyway
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>canSendAnyway</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether the document was skipped by the warehouse / send-from date rules and may be sent anyway.
+    /// </summary>
+    public boolean canSendAnyway()
+    {
+        return this.RecId != 0 && this.Status == ETISTaxDocumentStatus::Skipped;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sendAnyway</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Queues a skipped document: the next run of the batch job sends it without checking the warehouse and
+    /// send-from date rules again (the checks before sending, such as ETA item codes, still apply).
+    /// </summary>
+    public static void sendAnyway(RefRecId _recId)
+    {
+        ETISTaxDocumentLog log;
+
+        ttsbegin;
+
+        log = ETISTaxDocumentLog::find(_recId, true);
+        if (log.canSendAnyway())
+        {
+            log.Status              = ETISTaxDocumentStatus::Pending;
+            log.SentAnyway          = NoYes::Yes;
+            log.Attempts            = 0;
+            log.NextAttemptDateTime = DateTimeUtil::utcNow();
+            log.RequestJson         = '';
+            log.ErrorMessage        = '';
+            log.update();
+        }
+
+        ttscommit;
     }
 
 ]]></Source>
@@ -260,6 +304,9 @@ public class ETISTaxDocumentLog extends common
 					<DataField>Status</DataField>
 				</AxTableFieldGroupField>
 				<AxTableFieldGroupField>
+					<DataField>SentAnyway</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
 					<DataField>Attempts</DataField>
 				</AxTableFieldGroupField>
 				<AxTableFieldGroupField>
@@ -365,6 +412,15 @@ public class ETISTaxDocumentLog extends common
 			<AssetClassification>Customer Content</AssetClassification>
 			<HelpText>@ETISTax:ETISTaxIsReturnHelp</HelpText>
 			<Label>@ETISTax:ETISTaxIsReturn</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>SentAnyway</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<HelpText>@ETISTax:ETISTaxSentAnywayHelp</HelpText>
+			<Label>@ETISTax:ETISTaxSentAnyway</Label>
 			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""

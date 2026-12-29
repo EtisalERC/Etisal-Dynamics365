@@ -901,6 +901,23 @@ public class ETISWhatsAppTest extends SysTestCase
         this.sendRun();
         this.assertEquals(1, this.calls('messages'), 'Sent twice');
 
+        // Failed at the tax provider: still waits. Skipped by the warehouse / send-from date rules (another system
+        // sends the invoice to the tax authority): sent without the tax authority part.
+        this.http('/reset');
+        SalesTable skippedOrder = this.create(this.invoiceRequest(custAccount, 'en'));
+        CustInvoiceJour skippedJour = CustInvoiceJour::findFromSalesId(skippedOrder.SalesId);
+        this.taxRow(skippedJour, ETISTaxDocumentStatus::Failed, '');
+        this.sendRun();
+        this.assertEquals(ETISWhatsAppStatus::WaitingForTax, this.row(skippedOrder.SalesId, ETISWhatsAppNotificationType::Receipt).Status, 'Failed keeps waiting');
+        this.assertEquals(0, this.calls('messages'), 'Nothing sent while the tax document failed');
+        this.taxRow(skippedJour, ETISTaxDocumentStatus::Skipped, '');
+        this.assertTrue(this.row(skippedOrder.SalesId, ETISWhatsAppNotificationType::Receipt).isTaxReady(), 'Skipped is ready');
+        this.sendRun();
+        notification = this.row(skippedOrder.SalesId, ETISWhatsAppNotificationType::Receipt);
+        this.assertEquals(ETISWhatsAppStatus::Accepted, notification.Status, 'Skipped tax document: ' + notification.ErrorMessage);
+        this.assertEquals(1, this.calls('messages'), 'Receipt of the skipped invoice sent');
+        this.assertTrue(notification.pdf().get_Length() > 0, 'PDF without the tax authority part');
+
         // The payment on the PDF: never shown as paid when it was not.
         this.checkPayment(paidOrder, 'Card online (sample)', total, false);
         this.checkPayment(codOrder, 'Cash on delivery', 0, true);

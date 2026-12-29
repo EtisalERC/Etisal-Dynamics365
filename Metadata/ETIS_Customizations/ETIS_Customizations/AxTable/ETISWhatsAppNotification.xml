@@ -137,6 +137,27 @@ public class ETISWhatsAppNotification extends common
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>isTaxReady</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether the receipt may be sent: its tax document was accepted (the PDF then shows the UUID and QR), or D365
+    /// skipped it because another system sends that invoice to the tax authority (warehouse / send-from date rules;
+    /// the PDF then has no UUID or QR). Rejected, failed and pending tax documents keep the receipt waiting.
+    /// </summary>
+    public boolean isTaxReady()
+    {
+        if (this.NotificationType != ETISWhatsAppNotificationType::Receipt)
+        {
+            return false;
+        }
+
+        return this.isTaxAccepted()
+            || ETISTaxDocumentLog::findByInvoice(this.SourceRecId).Status == ETISTaxDocumentStatus::Skipped;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>taxStatus</Name>
 				<Source><![CDATA[
     /// <summary>

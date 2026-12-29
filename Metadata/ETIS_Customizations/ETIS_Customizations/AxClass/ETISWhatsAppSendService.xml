@@ -162,6 +162,20 @@ public class ETISWhatsAppSendService extends SysOperationServiceBase
             notification.update();
         }
 
+        // Invoices that D365 skipped (another system sends them to the tax authority): no UUID will come,
+        // so the receipt is sent without the tax authority part.
+        while select forupdate notification
+            where notification.NotificationType == ETISWhatsAppNotificationType::Receipt
+               && notification.Status           == ETISWhatsAppStatus::WaitingForTax
+            exists join taxLog
+                where taxLog.CustInvoiceJourRecId == notification.SourceRecId
+                   && taxLog.Status               == ETISTaxDocumentStatus::Skipped
+        {
+            notification.Status              = ETISWhatsAppStatus::Queued;
+            notification.NextAttemptDateTime = now;
+            notification.update();
+        }
+
         ttscommit;
     }
 
@@ -242,7 +256,7 @@ public class ETISWhatsAppSendService extends SysOperationServiceBase
             return notification.Status;
         }
 
-        if (notification.NotificationType == ETISWhatsAppNotificationType::Receipt && !notification.isTaxAccepted())
+        if (notification.NotificationType == ETISWhatsAppNotificationType::Receipt && !notification.isTaxReady())
         {
             notification.Status = ETISWhatsAppStatus::WaitingForTax;
             notification.update();

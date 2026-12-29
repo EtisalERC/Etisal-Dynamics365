@@ -150,6 +150,11 @@
 						</AxMenuElement>
 						<AxMenuElement xmlns=""
 							i:type="AxMenuElementMenuItem">
+							<Name>ETISTaxWarehouse</Name>
+							<MenuItemName>ETISTaxWarehouse</MenuItemName>
+						</AxMenuElement>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
 							<Name>ETISTaxUnitMapping</Name>
 							<MenuItemName>ETISTaxUnitMapping</MenuItemName>
 						</AxMenuElement>

@@ -258,6 +258,9 @@ public class ETISTaxParameters extends common
 				<AxTableFieldGroupField>
 					<DataField>Environment</DataField>
 				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>SendFromDate</DataField>
+				</AxTableFieldGroupField>
 			</Fields>
 		</AxTableFieldGroup>
 		<AxTableFieldGroup>
@@ -367,6 +370,12 @@ public class ETISTaxParameters extends common
 			<HelpText>@ETISTax:ETISTaxInvoiceEnabledHelp</HelpText>
 			<Label>@ETISTax:ETISTaxInvoiceEnabled</Label>
 			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldDate">
+			<Name>SendFromDate</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxSendFromDate</ExtendedDataType>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">
