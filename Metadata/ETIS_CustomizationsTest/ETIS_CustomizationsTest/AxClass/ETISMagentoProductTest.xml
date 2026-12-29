@@ -188,6 +188,75 @@ public class ETISMagentoProductTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>testCreateButton</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The button has its text and starts the action with the selected product. Creating is turned off in a transaction that is undone, so nothing is sent.
+    /// </summary>
+    [SysTestMethod]
+    public void testCreateButton()
+    {
+        changecompany('erc')
+        {
+            ETISMagentoOutboundParameters parameters;
+            ETISMagentoProduct            product;
+            FormRun                       formRun;
+            FormFunctionButtonControl     button;
+            int                           infologStart = infologLine();
+            boolean                       clicked;
+            str                           text;
+
+            try
+            {
+                ttsbegin;
+                parameters = ETISMagentoOutboundParameters::find(true);
+                parameters.ProductCreateEnabled = NoYes::No;
+                parameters.doUpdate();
+
+                product.ItemId = 'TEST-NEW-BUTTON';
+                product.Name   = 'Test phone';
+                product.insert();
+
+                formRun = classFactory.formRunClass(new Args(formStr(ETISMagentoProduct)));
+                formRun.init();
+                formRun.run();
+                formRun.dataSource().findRecord(product);
+
+                button = formRun.design().controlName(formControlStr(ETISMagentoProduct, ETISMagentoProductCreateButton)) as FormFunctionButtonControl;
+                this.assertEquals(menuItemActionStr(ETISMagentoProductCreate), button.menuItemName(), 'menu item');
+                this.assertEquals(MenuItemType::Action, button.menuItemType(), 'menu item type');
+                this.assertEquals('Create in Magento', new MenuFunction(button.menuItemName(), button.menuItemType()).label(), 'text');
+
+                List recIds = ETISMagentoProductCreate::selectedProducts(formRun.dataSource());
+                this.assertEquals(1, recIds.elements(), 'selected products');
+
+                // Never click while creating is on, because the saved settings can be those of the live store.
+                if (ETISMagentoOutboundParameters::find().ProductCreateEnabled)
+                {
+                    throw error('Creating products is still on.');
+                }
+
+                clicked = true;
+                button.clicked();
+                ttsabort;
+            }
+            catch
+            {
+                // The action stops with an error, which also undoes the transaction.
+                if (!clicked)
+                {
+                    throw Exception::Error;
+                }
+            }
+
+            text = ETISMagentoHttpSender::infologText(infologStart);
+            this.assertTrue(strContains(text, "@ETISPriceUpload:ProductTurnedOff"), text);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>openForm</Name>
 				<Source><![CDATA[
     private void openForm(FormName _name)

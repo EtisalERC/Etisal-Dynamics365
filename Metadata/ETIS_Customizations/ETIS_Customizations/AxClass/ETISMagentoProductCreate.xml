@@ -50,10 +50,8 @@ public final class ETISMagentoProductCreate
     {
         ETISMagentoOutboundParameters settings;
         ETISMagentoProductCreate      productCreate;
-        ETISMagentoProduct            product;
         FormDataSource                productDataSource;
-        MultiSelectionHelper          selection;
-        List                          recIds = new List(Types::Int64);
+        List                          recIds;
 
         if (!_args || !(_args.record() is ETISMagentoProduct) || !_args.record().isFormDataSource())
         {
@@ -71,18 +69,7 @@ public final class ETISMagentoProductCreate
         }
 
         productDataSource = _args.record().dataSource() as FormDataSource;
-        selection         = MultiSelectionHelper::construct();
-        selection.parmDatasource(productDataSource);
-
-        product = selection.getFirst();
-        while (product)
-        {
-            if (product.canCreate())
-            {
-                recIds.addEnd(product.RecId);
-            }
-            product = selection.getNext();
-        }
+        recIds            = ETISMagentoProductCreate::selectedProducts(productDataSource);
 
         if (!recIds.elements())
         {
@@ -99,6 +86,36 @@ public final class ETISMagentoProductCreate
         productCreate.showResult();
 
         productDataSource.research(true);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>selectedProducts</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The selected products that can still be created.
+    /// </summary>
+    /// <returns>Record IDs of <c>ETISMagentoProduct</c>.</returns>
+    public static List selectedProducts(FormDataSource _productDataSource)
+    {
+        ETISMagentoProduct   product;
+        MultiSelectionHelper selection = MultiSelectionHelper::construct();
+        List                 recIds    = new List(Types::Int64);
+
+        selection.parmDatasource(_productDataSource);
+
+        product = selection.getFirst();
+        while (product)
+        {
+            if (product.canCreate())
+            {
+                recIds.addEnd(product.RecId);
+            }
+            product = selection.getNext();
+        }
+
+        return recIds;
     }
 
 ]]></Source>

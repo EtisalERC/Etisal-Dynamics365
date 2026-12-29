@@ -175,13 +175,14 @@ public class ETISMagentoProduct extends FormRun
 									<AxFormControl xmlns=""
 										i:type="AxFormMenuFunctionButtonControl">
 										<Name>ETISMagentoProductCreateButton</Name>
-										<MultiSelect>Yes</MultiSelect>
 										<Type>MenuFunctionButton</Type>
 										<FormControlExtension
 											i:nil="true" />
 										<DataSource>ETISMagentoProduct</DataSource>
 										<MenuItemName>ETISMagentoProductCreate</MenuItemName>
 										<MenuItemType>Action</MenuItemType>
+										<MultiSelect>Yes</MultiSelect>
+										<NeedsRecord>Yes</NeedsRecord>
 									</AxFormControl>
 									<AxFormControl xmlns=""
 										i:type="AxFormButtonControl">
