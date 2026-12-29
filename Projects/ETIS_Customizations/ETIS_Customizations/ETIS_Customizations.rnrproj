@@ -1362,6 +1362,16 @@
       <Name>ETISMagentoProductStatus</Name>
       <Link>Base Enums\ETISMagentoProductStatus</Link>
     </Content>
+    <Content Include="AxEnum\ETISMagentoNewProductStatus">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoNewProductStatus</Name>
+      <Link>Base Enums\ETISMagentoNewProductStatus</Link>
+    </Content>
+    <Content Include="AxEnum\ETISMagentoProductVisibility">
+      <SubType>Content</SubType>
+      <Name>ETISMagentoProductVisibility</Name>
+      <Link>Base Enums\ETISMagentoProductVisibility</Link>
+    </Content>
     <Content Include="AxTable\ETISMagentoProduct">
       <SubType>Content</SubType>
       <Name>ETISMagentoProduct</Name>

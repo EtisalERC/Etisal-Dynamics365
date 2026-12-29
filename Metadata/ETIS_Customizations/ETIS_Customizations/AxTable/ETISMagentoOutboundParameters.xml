@@ -228,7 +228,8 @@ public class ETISMagentoOutboundParameters extends common
 				<Name>initProductSettings</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Fills in the settings of new products that are still empty, with the values of the example of the Magento team (2026-12-29).
+    /// Fills in the settings of new products that are still empty, with the values medhat gave (2026-12-29).
+    /// Status and visibility need nothing here: their first values, Enabled and Not Visible Individually, are the wanted ones.
     /// </summary>
     private void initProductSettings()
     {
@@ -241,7 +242,7 @@ public class ETISMagentoOutboundParameters extends common
 
         if (!this.ProductAttributeSetId)
         {
-            this.ProductAttributeSetId = 4;
+            this.ProductAttributeSetId = 85;
         }
 
         if (!this.ProductWebsiteId)
@@ -613,6 +614,22 @@ public class ETISMagentoOutboundParameters extends common
 			<ExtendedDataType>Integer</ExtendedDataType>
 			<HelpText>@ETISPriceUpload:SetProductWebsiteHelp</HelpText>
 			<Label>@ETISPriceUpload:SetProductWebsite</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ProductStatus</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<HelpText>@ETISPriceUpload:SetProductStatusHelp</HelpText>
+			<Label>@ETISPriceUpload:SetProductStatus</Label>
+			<EnumType>ETISMagentoNewProductStatus</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>ProductVisibility</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<HelpText>@ETISPriceUpload:SetProductVisibilityHelp</HelpText>
+			<Label>@ETISPriceUpload:SetProductVisibility</Label>
+			<EnumType>ETISMagentoProductVisibility</EnumType>
 		</AxTableField>
 	</Fields>
 	<FullTextIndexes />

@@ -76,7 +76,7 @@ public final class ETISMagentoProductCreate
             throw error("@ETISPriceUpload:ProductNothingToCreate");
         }
 
-        if (Box::yesNo(strFmt("@ETISPriceUpload:ProductConfirm", recIds.elements()), DialogButton::No) != DialogButton::Yes)
+        if (Box::yesNo(strFmt("@ETISPriceUpload:ProductConfirm", recIds.elements(), settings.ProductStatus, settings.ProductVisibility), DialogButton::No) != DialogButton::Yes)
         {
             return;
         }

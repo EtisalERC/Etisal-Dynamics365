@@ -25,7 +25,7 @@ public class ETISMagentoProductTest extends SysTestCase
 
         parameters.ProductCreateEnabled     = NoYes::Yes;
         parameters.ProductUrl               = ETISPriceMagentoTest::StubUrl + _path;
-        parameters.ProductAttributeSetId    = 4;
+        parameters.ProductAttributeSetId    = 85;
         parameters.ProductWebsiteId         = 1;
         parameters.PriceEnabled             = NoYes::Yes;
         parameters.PriceEndpointUrl         = ETISPriceMagentoTest::StubUrl + 'graphql';
@@ -125,7 +125,7 @@ public class ETISMagentoProductTest extends SysTestCase
             this.assertCreate(sender, 'TEST-NEW/A 1',     ETISMagentoProductStatus::Created, '', 1, true);
 
             [posts, body] = this.stubPosts('TEST-NEW/A 1');
-            this.assertEquals('{"product":{"sku":"TEST-NEW/A 1","name":"Test \\"phone\\" 8GB+128","attribute_set_id":4,"price":2009.50,"status":2,"visibility":4,'
+            this.assertEquals('{"product":{"sku":"TEST-NEW/A 1","name":"Test \\"phone\\" 8GB+128","attribute_set_id":85,"price":2009.50,"status":1,"visibility":1,'
                 + '"type_id":"simple","weight":1,"extension_attributes":{"website_ids":[1],"stock_item":{"qty":0,"is_in_stock":true,"manage_stock":true}},'
                 + '"custom_attributes":[{"attribute_code":"url_key","value":"test-phone-8gb-128-test-new-a-1"},{"attribute_code":"product_serial_number","value":1},{"attribute_code":"is_serialized","value":"1"}]}}', body, 'body');
 
@@ -317,7 +317,14 @@ public class ETISMagentoProductTest extends SysTestCase
         parameters.modifiedField(fieldNum(ETISMagentoOutboundParameters, ProductCreateEnabled));
 
         this.assertEquals('https://magento.example/rest/V1/products', parameters.ProductUrl);
-        this.assertEquals(4, parameters.ProductAttributeSetId);
+        this.assertEquals(85, parameters.ProductAttributeSetId);
+        this.assertEquals(ETISMagentoNewProductStatus::Enabled, parameters.ProductStatus);
+        this.assertEquals(ETISMagentoProductVisibility::NotVisible, parameters.ProductVisibility);
+
+        // The other values of the settings, as Magento numbers them.
+        parameters.ProductStatus     = ETISMagentoNewProductStatus::Disabled;
+        parameters.ProductVisibility = ETISMagentoProductVisibility::CatalogSearch;
+        this.assertTrue(strContains(ETISMagentoProductSender::newFromParameters(parameters).toJson('TEST-NEW', 'Test', 1, true), '"status":2,"visibility":4,'));
         this.assertEquals(1, parameters.ProductWebsiteId);
 
         this.assertTrue(this.settings().checkProductSettings());

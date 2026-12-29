@@ -9,14 +9,12 @@
 /// <remarks>
 /// Magento's POST updates the product when the SKU exists already, so without the check it would overwrite the name, price, status and stock of a live product.
 /// Every answer that is not clear means: do not create.
-/// The product is created disabled, so customers see it only after somebody completes and enables it in Magento.
+/// Status, visibility and attribute set of new products come from Magento outbound settings > New products.
 /// The stock values are fixed (quantity 0): Magento owns the availability, and D365 stock is never sent.
 /// The class does not read or write the list of products, see <c>ETISMagentoProductCreate</c>.
 /// </remarks>
 public final class ETISMagentoProductSender
 {
-    private const int StatusDisabled    = 2;
-    private const int VisibilityCatalogSearch = 4;
     private const int DefaultWeight     = 1;
 
     ETISMagentoOutboundParameters   parameters;
@@ -108,7 +106,7 @@ public final class ETISMagentoProductSender
             return [ETISMagentoProductStatus::Failed, strFmt("@ETISPriceUpload:MagentoAnswerNotUnderstood", subStr(result.parmBody(), 1, 200)), ''];
         }
 
-        return [ETISMagentoProductStatus::Created, "@ETISPriceUpload:ProductCreatedMessage", productId];
+        return [ETISMagentoProductStatus::Created, strFmt("@ETISPriceUpload:ProductCreatedMessage", parameters.ProductStatus, parameters.ProductVisibility), productId];
     }
 
 ]]></Source>
@@ -231,8 +229,8 @@ public final class ETISMagentoProductSender
             + ',"name":"' + ETISMagentoHttpSender::jsonEscape(_name) + '"'
             + ',"attribute_set_id":' + int2Str(parameters.ProductAttributeSetId)
             + ',"price":' + num2Str(_price, 0, 2, DecimalSeparator::Dot, ThousandSeparator::None)
-            + ',"status":' + int2Str(StatusDisabled)
-            + ',"visibility":' + int2Str(VisibilityCatalogSearch)
+            + ',"status":' + int2Str(enum2int(parameters.ProductStatus) + 1)         // Magento: 1 enabled, 2 disabled
+            + ',"visibility":' + int2Str(enum2int(parameters.ProductVisibility) + 1) // Magento: 1 not visible, 2 catalog, 3 search, 4 both
             + ',"type_id":"simple"'
             + ',"weight":' + int2Str(DefaultWeight)
             + ',"extension_attributes":{"website_ids":[' + int2Str(parameters.ProductWebsiteId) + ']'

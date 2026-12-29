@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISMagentoProductVisibility</Name>
+	<Help>@ETISPriceUpload:SetProductVisibilityHelp</Help>
+	<Label>@ETISPriceUpload:SetProductVisibility</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>NotVisible</Name>
+			<Label>@ETISPriceUpload:VisibilityNone</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Catalog</Name>
+			<Label>@ETISPriceUpload:VisibilityCatalog</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Search</Name>
+			<Label>@ETISPriceUpload:VisibilitySearch</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>CatalogSearch</Name>
+			<Label>@ETISPriceUpload:VisibilityBoth</Label>
+			<Value>3</Value>
+		</AxEnumValue>
+	</EnumValues>
+</AxEnum>

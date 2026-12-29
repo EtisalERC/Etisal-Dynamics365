@@ -173,7 +173,13 @@ public class ETISMagentoOutboundParameters extends FormRun
 					<DataField>ProductCreateEnabled</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
+					<DataField>ProductStatus</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
 					<DataField>ProductUrl</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ProductVisibility</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
 					<DataField>ProductWebsiteId</DataField>
@@ -515,6 +521,26 @@ public class ETISMagentoOutboundParameters extends FormRun
 		i:nil="true" />
 	<DataField>ProductWebsiteId</DataField>
 	<DataSource>ETISMagentoOutboundParameters</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Products_ProductStatus</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ProductStatus</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Products_ProductVisibility</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ProductVisibility</DataField>
+	<DataSource>ETISMagentoOutboundParameters</DataSource>
+	<Items />
 </AxFormControl>
 	</Controls>
 	<DataSource>ETISMagentoOutboundParameters</DataSource>
