@@ -222,6 +222,7 @@ public final class ETISMagentoProductSender
     /// </summary>
     /// <remarks>
     /// product_serial_number is 1 for items with serial numbers, otherwise 0; attribute set and website are the same for all products (medhat, 2026-12-29).
+    /// is_serialized is the attribute that marks a product as serialized in Magento, sent as text (Magento team, 2026-12-29).
     /// url_key is added to the example: Magento makes it from the name and refuses a second product with the same name.
     /// </remarks>
     public str toJson(ItemId _sku, str _name, SalesPrice _price, boolean _serialTracked)
@@ -237,7 +238,8 @@ public final class ETISMagentoProductSender
             + ',"extension_attributes":{"website_ids":[' + int2Str(parameters.ProductWebsiteId) + ']'
             + ',"stock_item":{"qty":0,"is_in_stock":true,"manage_stock":true}}'
             + ',"custom_attributes":[{"attribute_code":"url_key","value":"' + ETISMagentoProductSender::urlKey(_sku, _name) + '"}'
-            + ',{"attribute_code":"product_serial_number","value":' + (_serialTracked ? '1' : '0') + '}]}}';
+            + ',{"attribute_code":"product_serial_number","value":' + (_serialTracked ? '1' : '0') + '}'
+            + ',{"attribute_code":"is_serialized","value":"' + (_serialTracked ? '1' : '0') + '"}]}}';
     }
 
 ]]></Source>

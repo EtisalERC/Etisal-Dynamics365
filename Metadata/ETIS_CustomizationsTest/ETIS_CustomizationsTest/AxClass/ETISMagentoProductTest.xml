@@ -127,7 +127,7 @@ public class ETISMagentoProductTest extends SysTestCase
             [posts, body] = this.stubPosts('TEST-NEW/A 1');
             this.assertEquals('{"product":{"sku":"TEST-NEW/A 1","name":"Test \\"phone\\" 8GB+128","attribute_set_id":4,"price":2009.50,"status":2,"visibility":4,'
                 + '"type_id":"simple","weight":1,"extension_attributes":{"website_ids":[1],"stock_item":{"qty":0,"is_in_stock":true,"manage_stock":true}},'
-                + '"custom_attributes":[{"attribute_code":"url_key","value":"test-phone-8gb-128-test-new-a-1"},{"attribute_code":"product_serial_number","value":1}]}}', body, 'body');
+                + '"custom_attributes":[{"attribute_code":"url_key","value":"test-phone-8gb-128-test-new-a-1"},{"attribute_code":"product_serial_number","value":1},{"attribute_code":"is_serialized","value":"1"}]}}', body, 'body');
 
             // A second try finds the product and does not send it again.
             this.assertCreate(sender, 'TEST-NEW/A 1',     ETISMagentoProductStatus::Exists,  '', 1);
@@ -141,6 +141,7 @@ public class ETISMagentoProductTest extends SysTestCase
             this.assertCreate(sender, 'TEST-NEW-B',       ETISMagentoProductStatus::Created, '', 1);
             [posts, body] = this.stubPosts('TEST-NEW-B');
             this.assertTrue(strContains(body, '"product_serial_number","value":0}'), 'no serial numbers');
+            this.assertTrue(strContains(body, '"is_serialized","value":"0"}'), 'not serialized');
 
             this.deleteRequestLog();
         }
@@ -402,6 +403,7 @@ public class ETISMagentoProductTest extends SysTestCase
             [posts, body] = this.stubPosts(itemId);
             this.assertEquals(1, posts, 'one create call');
             this.assertTrue(strContains(body, strFmt('"product_serial_number","value":%1}', ETISStorePortalTransfer::isSerialTracked(itemId) ? 1 : 0)), 'serial number');
+            this.assertTrue(strContains(body, strFmt('"is_serialized","value":"%1"}', ETISStorePortalTransfer::isSerialTracked(itemId) ? 1 : 0)), 'serialized');
 
             line = this.reread(line.RecId);
             this.assertEquals(ETISPriceMagentoStatus::Sent, line.MagentoStatus, 'price sent after creating');
