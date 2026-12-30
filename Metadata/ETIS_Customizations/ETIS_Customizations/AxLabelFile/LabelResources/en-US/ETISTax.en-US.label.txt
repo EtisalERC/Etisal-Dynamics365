@@ -201,3 +201,16 @@ ETISTaxSkipNoTaxWarehouses=No warehouse is set up to send to the tax authority f
 ETISTaxSkipMixedWarehouses=Invoice mixes warehouses that send from D365 (%1) and that do not (%2)
 ETISTaxSkipWarehouse=Warehouse %1 does not send to the tax authority from D365
 ETISTaxMissingEtaCode=Item %1 has no ETA item code (set it on the item or its item group), then use Resend.
+ETISTaxAuthModeTokenLogin=Username and password (token login)
+ETISTaxLoginPath=Login path
+ETISTaxLoginPathHelp=Path of the login of the tax provider, after the base URL, for example /v1.1/api/Identity/login. D365 logs in with the user name and password and sends the token it gets with every document.
+ETISTaxUsername=User name
+ETISTaxUsernameHelp=User name of the login at the tax provider.
+ETISTaxPassword=Password
+ETISTaxPasswordHelp=Password of the login at the tax provider. Stored encrypted; it is never shown or written to a log.
+ETISTaxLoginRequired=Enter the base URL, the login path and the user name of the tax provider.
+ETISTaxLoginFailed=Tax provider login failed: %1
+ETISTaxTestLoginOk=Login to the tax provider succeeded. The token is used until %1.
+ETISTaxAccessToken=Tax provider login tokens
+ETISTaxAccessTokenDev=The login token of the tax provider per company and login, shared by all batch threads; stored encrypted.
+ETISTaxProviderNotSuccessful=The tax provider did not accept the document (success = false).

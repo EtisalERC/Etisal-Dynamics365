@@ -10,7 +10,8 @@
 /// </summary>
 /// <remarks>
 /// One record per company (Key = 0). The client secret or API key is stored encrypted in ClientSecret and is
-/// only read and written through editClientSecret. Both document types start disabled.
+/// only read and written through editClientSecret; the login password of the tax provider likewise in Password,
+/// through editPassword. Both document types start disabled.
 /// </remarks>
 public class ETISTaxParameters extends common
 {
@@ -25,7 +26,10 @@ public class ETISTaxParameters extends common
         super();
 
         this.Environment             = ETISTaxEnvironment::Preprod;
-        this.AuthMode                = ETISTaxAuthMode::OAuthClientCredentials;
+        this.AuthMode                = ETISTaxAuthMode::TokenLogin;
+        this.LoginPath               = ETISTaxHttpClient::DefaultLoginPath;
+        this.InvoicePath             = ETISTaxHttpClient::DefaultInvoicePath;
+        this.ReceiptPath             = ETISTaxHttpClient::DefaultReceiptPath;
         this.ApiKeyHeaderName        = 'X-API-Key';
         this.TimeoutSeconds          = 60;
         this.MaxRetries              = 5;
@@ -95,6 +99,81 @@ public class ETISTaxParameters extends common
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>editPassword</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads or writes the login password of the tax provider, stored encrypted. The form never shows it.
+    /// </summary>
+    public edit ETISMagentoSecret editPassword(boolean _set, ETISMagentoSecret _value)
+    {
+        return Global::editEncryptedField(this, _value, fieldNum(ETISTaxParameters, Password), _set);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>password</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The decrypted login password of the tax provider.
+    /// </summary>
+    public str password()
+    {
+        return this.editPassword(false, '');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>loginUrl</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The URL of the login of the tax provider: the base URL followed by the login path.
+    /// </summary>
+    public str loginUrl()
+    {
+        return ETISTaxParameters::joinUrl(this.BaseUrl, this.LoginPath);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>joinUrl</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A base URL and a path joined with one slash; a full URL as path wins.
+    /// </summary>
+    public static str joinUrl(str _base, str _path)
+    {
+        str base = strLRTrim(_base);
+        str path = strLRTrim(_path);
+
+        while (base && strEndsWith(base, '/'))
+        {
+            base = subStr(base, 1, strLen(base) - 1);
+        }
+
+        while (path && strStartsWith(path, '/'))
+        {
+            path = subStr(path, 2, strLen(path) - 1);
+        }
+
+        if (!path)
+        {
+            return base;
+        }
+
+        if (!base || strStartsWith(path, 'http://') || strStartsWith(path, 'https://'))
+        {
+            return path;
+        }
+
+        return base + '/' + path;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>isDocumentTypeEnabled</Name>
 				<Source><![CDATA[
     /// <summary>
@@ -124,30 +203,8 @@ public class ETISTaxParameters extends common
     /// </summary>
     public str endpointUrl(ETISTaxDocumentType _documentType)
     {
-        str base = strLRTrim(this.BaseUrl);
-        str path = strLRTrim(_documentType == ETISTaxDocumentType::EReceipt ? this.ReceiptPath : this.InvoicePath);
-
-        while (base && strEndsWith(base, '/'))
-        {
-            base = subStr(base, 1, strLen(base) - 1);
-        }
-
-        while (path && strStartsWith(path, '/'))
-        {
-            path = subStr(path, 2, strLen(path) - 1);
-        }
-
-        if (!path)
-        {
-            return base;
-        }
-
-        if (!base || strStartsWith(path, 'http://') || strStartsWith(path, 'https://'))
-        {
-            return path;
-        }
-
-        return base + '/' + path;
+        return ETISTaxParameters::joinUrl(this.BaseUrl,
+            _documentType == ETISTaxDocumentType::EReceipt ? this.ReceiptPath : this.InvoicePath);
     }
 
 ]]></Source>
@@ -178,6 +235,12 @@ public class ETISTaxParameters extends common
             && (!this.TokenUrl || !this.ClientId))
         {
             ret = checkFailed("@ETISTax:ETISTaxTokenUrlRequired");
+        }
+
+        if (this.AuthMode == ETISTaxAuthMode::TokenLogin && (this.ReceiptEnabled || this.InvoiceEnabled)
+            && (!this.LoginPath || !this.Username))
+        {
+            ret = checkFailed("@ETISTax:ETISTaxLoginRequired");
         }
 
         if (this.AuthMode == ETISTaxAuthMode::ApiKeyHeader && !this.ApiKeyHeaderName)
@@ -438,6 +501,30 @@ public class ETISTaxParameters extends common
 		<AxTableField xmlns=""
 			i:type="AxTableFieldContainer">
 			<Name>ClientSecret</Name>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>EncryptedField</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>LoginPath</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxUrl</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxLoginPathHelp</HelpText>
+			<Label>@ETISTax:ETISTaxLoginPath</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Username</Name>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>ETISTaxClientId</ExtendedDataType>
+			<HelpText>@ETISTax:ETISTaxUsernameHelp</HelpText>
+			<Label>@ETISTax:ETISTaxUsername</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldContainer">
+			<Name>Password</Name>
 			<AssetClassification>Access Control Data</AssetClassification>
 			<ExtendedDataType>EncryptedField</ExtendedDataType>
 			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>

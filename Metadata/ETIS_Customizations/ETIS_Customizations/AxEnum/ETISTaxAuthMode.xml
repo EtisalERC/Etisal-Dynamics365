@@ -19,5 +19,10 @@
 			<Label>@ETISTax:ETISTaxAuthModeOAuthClientCredentials</Label>
 			<Value>2</Value>
 		</AxEnumValue>
+		<AxEnumValue>
+			<Name>TokenLogin</Name>
+			<Label>@ETISTax:ETISTaxAuthModeTokenLogin</Label>
+			<Value>3</Value>
+		</AxEnumValue>
 	</EnumValues>
 </AxEnum>

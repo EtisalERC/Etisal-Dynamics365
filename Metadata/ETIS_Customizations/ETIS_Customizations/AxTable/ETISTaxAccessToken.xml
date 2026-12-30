@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTaxAccessToken</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The login token of the tax provider, per company and login (URL + user), shared by all batch threads and servers.
+/// The token is stored encrypted and is never shown.
+/// </summary>
+public class ETISTaxAccessToken extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+    public static ETISTaxAccessToken find(ETISTaxLongId _cacheKey, boolean _forUpdate = false)
+    {
+        ETISTaxAccessToken accessToken;
+
+        accessToken.selectForUpdate(_forUpdate);
+
+        if (_cacheKey)
+        {
+            select firstonly accessToken
+                where accessToken.CacheKey == _cacheKey;
+        }
+
+        return accessToken;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>editToken</Name>
+				<Source><![CDATA[
+    public edit ETISMagentoSecret editToken(boolean _set, ETISMagentoSecret _value)
+    {
+        return Global::editEncryptedField(this, _value, fieldNum(ETISTaxAccessToken, TokenValue), _set);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>token</Name>
+				<Source><![CDATA[
+    public str token()
+    {
+        return this.editToken(false, '');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>save</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Stores the token of a login, replacing the one before.
+    /// </summary>
+    public static void save(ETISTaxLongId _cacheKey, str _token, utcdatetime _validUntil)
+    {
+        ETISTaxAccessToken accessToken;
+
+        ttsbegin;
+
+        accessToken = ETISTaxAccessToken::find(_cacheKey, true);
+        accessToken.CacheKey      = _cacheKey;
+        accessToken.ValidUntil    = _validUntil;
+        accessToken.editToken(true, _token);
+
+        if (accessToken.RecId)
+        {
+            accessToken.update();
+        }
+        else
+        {
+            accessToken.insert();
+        }
+
+        ttscommit;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<DeveloperDocumentation>@ETISTax:ETISTaxAccessTokenDev</DeveloperDocumentation>
+	<Label>@ETISTax:ETISTaxAccessToken</Label>
+	<TableGroup>Transaction</TableGroup>
+	<TitleField1>CacheKey</TitleField1>
+	<CacheLookup>None</CacheLookup>
+	<ClusteredIndex>KeyIdx</ClusteredIndex>
+	<CreatedDateTime>Yes</CreatedDateTime>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
+	<PrimaryIndex>KeyIdx</PrimaryIndex>
+	<ReplacementKey>KeyIdx</ReplacementKey>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>AutoReport</Name>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>CacheKey</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>ValidUntil</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoLookup</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoIdentification</Name>
+			<AutoPopulate>Yes</AutoPopulate>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>CacheKey</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoSummary</Name>
+			<Fields />
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>AutoBrowse</Name>
+			<Fields />
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CacheKey</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>ETISTaxLongId</ExtendedDataType>
+			<Mandatory>Yes</Mandatory>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldContainer">
+			<Name>TokenValue</Name>
+			<AssetClassification>Access Control Data</AssetClassification>
+			<ExtendedDataType>EncryptedField</ExtendedDataType>
+			<IgnoreEDTRelation>Yes</IgnoreEDTRelation>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>ValidUntil</Name>
+			<AssetClassification>System Metadata</AssetClassification>
+			<ExtendedDataType>TransDateTime</ExtendedDataType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>KeyIdx</Name>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>CacheKey</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

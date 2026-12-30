@@ -173,6 +173,28 @@ public final class ETISTaxResponseParser
         statusText     = ETISTaxResponseParser::firstText(_body, ['status', 'Status', 'documentStatus', '[0].status', '[0].Status', '[0].documentStatus']);
         errorMessage   = ETISTaxResponseParser::firstText(_body, ['error.message', 'message', 'Message', 'error', 'errors', 'errorMessage',
                                                                   '[0].error.message', '[0].message', '[0].error', '[0].errors']);
+
+        // The answer format of the tax provider is not documented yet: look for the same fields at any depth.
+        if (!submissionUuid)
+        {
+            submissionUuid = ETISTaxResponseParser::deepText(_body, ['submissionId', 'submissionUUID', 'submissionUuid', 'SubmissionId', 'SubmissionUUID']);
+        }
+        if (!documentUuid)
+        {
+            documentUuid = ETISTaxResponseParser::deepText(_body, ['uuid', 'UUID', 'Uuid', 'documentUUID', 'documentUuid', 'DocumentUUID']);
+        }
+        if (!longId)
+        {
+            longId = ETISTaxResponseParser::deepText(_body, ['longId', 'longID', 'LongId', 'LongID']);
+        }
+        if (!statusText)
+        {
+            statusText = ETISTaxResponseParser::deepText(_body, ['status', 'Status', 'documentStatus', 'DocumentStatus']);
+        }
+        if (!errorMessage)
+        {
+            errorMessage = ETISTaxResponseParser::deepText(_body, ['errors', 'Errors', 'errorMessage', 'ErrorMessage', 'message', 'Message', 'error', 'Error']);
+        }
     }
 
 ]]></Source>
@@ -185,6 +207,7 @@ public final class ETISTaxResponseParser
     /// </summary>
     private str rejectedText(str _body)
     {
+        str success;
         str message = ETISTaxResponseParser::firstText(_body, ['rejectedDocuments[0].error.message', '[0].rejectedDocuments[0].error.message']);
         str details = ETISTaxResponseParser::firstText(_body, ['rejectedDocuments[0].error.details', '[0].rejectedDocuments[0].error.details']);
         str whole   = ETISTaxResponseParser::firstText(_body, ['rejectedDocuments[0]', '[0].rejectedDocuments[0]']);
@@ -194,7 +217,27 @@ public final class ETISTaxResponseParser
             return strLRTrim(message + (details ? ' ' + details : ''));
         }
 
-        return whole;
+        if (whole)
+        {
+            return whole;
+        }
+
+        // Generic: a non-empty rejected list at any depth, or an explicit success = false.
+        whole = ETISTaxResponseParser::deepText(_body, ['rejectedDocuments', 'RejectedDocuments', 'rejected', 'Rejected']);
+        if (whole)
+        {
+            return whole;
+        }
+
+        success = strLwr(ETISTaxResponseParser::firstText(_body, ['isSuccess', 'IsSuccess', 'success', 'Success', 'succeeded', 'Succeeded',
+            '[0].isSuccess', '[0].success', '[0].succeeded']));
+        if (success == 'false')
+        {
+            whole = ETISTaxResponseParser::firstText(_body, ['message', 'Message', 'errors', 'Errors', 'error', '[0].message', '[0].errors']);
+            return whole ? whole : "@ETISTax:ETISTaxProviderNotSuccessful";
+        }
+
+        return '';
     }
 
 ]]></Source>
@@ -271,7 +314,7 @@ public final class ETISTaxResponseParser
 
         try
         {
-            root = Newtonsoft.Json.Linq.JToken::Parse(json);
+            root = ETISTaxResponseParser::parseJson(json);
             if (!CLRInterop::isNull(root))
             {
                 if (strStartsWith(_path, '[') && root.get_Type() != Newtonsoft.Json.Linq.JTokenType::Array)
@@ -295,6 +338,83 @@ public final class ETISTaxResponseParser
         }
 
         return strLRTrim(text);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parseJson</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Parses JSON keeping dates as the text they are (an offset such as +02:00 is not lost).
+    /// </summary>
+    public static Newtonsoft.Json.Linq.JToken parseJson(str _json)
+    {
+        System.IO.StringReader          stringReader = new System.IO.StringReader(_json);
+        Newtonsoft.Json.JsonTextReader  reader = new Newtonsoft.Json.JsonTextReader(stringReader);
+
+        reader.set_DateParseHandling(Newtonsoft.Json.DateParseHandling::None);
+
+        return Newtonsoft.Json.Linq.JToken::ReadFrom(reader);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>deepText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The first value, at any depth, of a property with one of the given names; empty when there is none.
+    /// Objects and arrays are returned as their JSON text. Used when the answer has none of the known paths.
+    /// </summary>
+    public static str deepText(str _json, container _names)
+    {
+        Newtonsoft.Json.Linq.JToken root;
+        Newtonsoft.Json.Linq.JToken token;
+        System.Collections.IEnumerable  tokens;
+        System.Collections.IEnumerator  enumerator;
+        str                         json = strLRTrim(_json);
+        str                         text;
+        int                         i;
+
+        if (!json || (!strStartsWith(json, '{') && !strStartsWith(json, '[')))
+        {
+            return '';
+        }
+
+        try
+        {
+            root = ETISTaxResponseParser::parseJson(json);
+
+            for (i = 1; i <= conLen(_names) && !text; i++)
+            {
+                tokens     = root.SelectTokens('$..' + conPeek(_names, i));
+                enumerator = tokens.GetEnumerator();
+
+                while (!text && enumerator.MoveNext())
+                {
+                    token = enumerator.get_Current();
+                    if (!CLRInterop::isNull(token) && token.get_Type() != Newtonsoft.Json.Linq.JTokenType::Null)
+                    {
+                        text = strLRTrim(token.ToString());
+                        if (text == '[]' || text == '{}')
+                        {
+                            text = '';
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception::CLRError)
+        {
+            text = '';
+        }
+        catch
+        {
+            text = '';
+        }
+
+        return text;
     }
 
 ]]></Source>

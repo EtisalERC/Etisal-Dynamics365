@@ -762,6 +762,11 @@
       <Name>ETISTaxCustGroupMapping</Name>
       <Link>Tables\ETISTaxCustGroupMapping</Link>
     </Content>
+    <Content Include="AxTable\ETISTaxAccessToken">
+      <SubType>Content</SubType>
+      <Name>ETISTaxAccessToken</Name>
+      <Link>Tables\ETISTaxAccessToken</Link>
+    </Content>
     <Content Include="AxTable\ETISTaxWarehouse">
       <SubType>Content</SubType>
       <Name>ETISTaxWarehouse</Name>
@@ -1346,56 +1351,6 @@
       <SubType>Content</SubType>
       <Name>ETISPriceMagentoSend</Name>
       <Link>Action Menu Items\ETISPriceMagentoSend</Link>
-    </Content>
-    <Content Include="AxClass\ETISMagentoProductSender">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoProductSender</Name>
-      <Link>Classes\ETISMagentoProductSender</Link>
-    </Content>
-    <Content Include="AxClass\ETISMagentoProductCreate">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoProductCreate</Name>
-      <Link>Classes\ETISMagentoProductCreate</Link>
-    </Content>
-    <Content Include="AxEnum\ETISMagentoProductStatus">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoProductStatus</Name>
-      <Link>Base Enums\ETISMagentoProductStatus</Link>
-    </Content>
-    <Content Include="AxEnum\ETISMagentoNewProductStatus">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoNewProductStatus</Name>
-      <Link>Base Enums\ETISMagentoNewProductStatus</Link>
-    </Content>
-    <Content Include="AxEnum\ETISMagentoProductVisibility">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoProductVisibility</Name>
-      <Link>Base Enums\ETISMagentoProductVisibility</Link>
-    </Content>
-    <Content Include="AxTable\ETISMagentoProduct">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoProduct</Name>
-      <Link>Tables\ETISMagentoProduct</Link>
-    </Content>
-    <Content Include="AxForm\ETISMagentoProduct">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoProduct</Name>
-      <Link>Forms\ETISMagentoProduct</Link>
-    </Content>
-    <Content Include="AxMenuItemDisplay\ETISMagentoProduct">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoProduct</Name>
-      <Link>Display Menu Items\ETISMagentoProduct</Link>
-    </Content>
-    <Content Include="AxMenuItemAction\ETISMagentoProductCreate">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoProductCreate</Name>
-      <Link>Action Menu Items\ETISMagentoProductCreate</Link>
-    </Content>
-    <Content Include="AxSecurityPrivilege\ETISMagentoProductMaintain">
-      <SubType>Content</SubType>
-      <Name>ETISMagentoProductMaintain</Name>
-      <Link>Security Privileges\ETISMagentoProductMaintain</Link>
     </Content>
     <Content Include="AxClass\ETISPriceUploadColumns">
       <SubType>Content</SubType>

@@ -67,13 +67,30 @@ posted before switch-on) → still waits, as before.
    - Queued only when that type is enabled in **Tax integration parameters**. Credit notes (negative amount) are flagged *Return*.
 2. Batch **Send tax documents** (`ETISTaxDocumentSendController`, recommended every 5–15 min) picks Pending/Failed rows
    that are due and have attempts left, builds the JSON (`ETISTaxIPayloadBuilder`: `ETISTaxReceiptBuilder` /
-   `ETISTaxInvoiceBuilder`), posts it (`ETISTaxHttpClient`: none / API key header / OAuth client credentials with
-   cached token) and reads the answer (`ETISTaxResponseParser`: ETA-style accepted/rejectedDocuments or flat uuid/status/message).
+   `ETISTaxInvoiceBuilder`), posts it (`ETISTaxHttpClient`: none / API key header / OAuth client credentials / **username and password
+   (token login)**, see below) and reads the answer (`ETISTaxResponseParser`: ETA-style accepted/rejectedDocuments, flat
+   uuid/status/message, or the same names at any depth; `success: false` or a non-empty rejected list = Rejected).
+   HTTP 2xx = Submitted, 4xx = Rejected, 0 / 401 / 403 / 408 / 429 / 5xx = Failed (retried). The raw answer is always kept.
 3. Status: Pending → Submitted / Valid / Invalid / Rejected / Failed (retried with doubling delay) / Cancelled; Skipped is set at posting.
    Every attempt is also in the API request log (operation *Tax document submission*).
 4. **Tax document log** inquiry: Resend (not for Submitted/Valid/Skipped), Send anyway (Skipped), Mark cancelled (D365 only), View request/response.
    Also opened from *Customer invoice journal > Invoice > Tax integration > Tax document log* (filtered to the invoice).
 5. **Clean up tax document log**: by default only empties the JSON of rows older than 90 days (errors 180), keeping UUIDs.
+
+## Login of the tax provider (token login, 30 Dec 2026)
+The middleware has one login and two document URLs: `POST {base}/v1.1/api/Identity/login` with `{"username","password"}`
+answers `{"token","expiration"}` (an ISO time with offset); then `POST {base}/v1.1/api/Invoice` (e-invoices and their credit notes)
+and `POST {base}/v1.1/api/Receipt` (e-receipts and their returns) with `Authorization: Bearer <token>`.
+- Parameters > Authentication: *Authentication* = Username and password (token login) (the default), *Login path*, *User name*,
+  *Password* (stored encrypted with `editEncryptedField`, never shown). *Test connection* logs in and shows until when the token is used.
+- Token cache: `ETISTaxAccessToken` (per company, key = hash of login URL + user, token encrypted, valid-until) plus
+  `SysGlobalObjectCache` scope `ETISTaxLoginToken`, so all batch threads and servers share one login. A token is used until
+  5 minutes before its expiration; without a readable expiration 11 hours. Saving the parameters clears the cache.
+- HTTP 401 on a document: one new login and one retry. A failed login makes the document **Failed** (retried later) with
+  "Tax provider login failed: <HTTP status: provider message>". The login body is not written to the API request log; the password
+  is in no log or message.
+- Tests (`ETISTaxIntegrationTest`, local mock on port 8769): paths and token reuse, expiry, 401, login failure + no password in logs,
+  Test connection, expiration offset and generic answers.
 
 ## Setup
 - Parameters: enable flags, environment, base URL + receipt/invoice paths, auth, issuer RIN, branch, activity code,
@@ -84,5 +101,5 @@ posted before switch-on) → still waits, as before.
 - Security: duty *Maintain tax integration* in role *ETISIntegrationAdmin*.
 
 ## Open points (TODO markers in code)
-Provider URL, auth and response format; net vs gross amounts and discount
+Production URL and the real answer format of the provider (generic parsing until then); net vs gross amounts and discount
 semantics; buyer national ID; multiple tax types per line; status polling (Valid/Invalid) and real cancellation at ETA.

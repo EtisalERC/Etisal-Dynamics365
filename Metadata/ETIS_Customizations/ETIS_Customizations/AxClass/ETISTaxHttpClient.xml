@@ -16,9 +16,16 @@
 public final class ETISTaxHttpClient
 {
     public const str TokenCacheScope = 'ETISTaxAccessToken';
+    public const str LoginCacheScope = 'ETISTaxLoginToken';
     public const int DefaultTokenSeconds = 3600;
+    public const int DefaultLoginHours = 11;        // when the login answer has no (readable) expiration
+    public const int LoginMarginMinutes = 5;        // a new login this long before the token expires
+    public const str DefaultLoginPath   = '/v1.1/api/Identity/login';
+    public const str DefaultInvoicePath = '/v1.1/api/Invoice';
+    public const str DefaultReceiptPath = '/v1.1/api/Receipt';
 
     ETISTaxParameters parameters;
+    utcdatetime       loginValidUntil;
 }
 ]]></Declaration>
 		<Methods>
@@ -80,9 +87,10 @@ public final class ETISTaxHttpClient
 
             this.send(_url, _json, 'application/json', true, false, result);
 
-            if (result.parmHttpStatus() == 401 && parameters.AuthMode == ETISTaxAuthMode::OAuthClientCredentials)
+            if (result.parmHttpStatus() == 401
+                && (parameters.AuthMode == ETISTaxAuthMode::OAuthClientCredentials || parameters.AuthMode == ETISTaxAuthMode::TokenLogin))
             {
-                // The cached token may have been revoked: fetch a new one and try once more.
+                // The cached token may have expired or been revoked: log in again once and try once more.
                 this.send(_url, _json, 'application/json', true, true, result);
             }
         }
@@ -166,7 +174,228 @@ public final class ETISTaxHttpClient
                 _request.get_Headers().set_Authorization(
                     new System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', this.accessToken(_refreshToken)));
                 break;
+
+            case ETISTaxAuthMode::TokenLogin:
+                _request.get_Headers().set_Authorization(
+                    new System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', this.loginToken(_refreshToken)));
+                break;
         }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>loginCacheKey</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The key of the token of the current login: a hash of the login URL and the user name.
+    /// </summary>
+    private ETISTaxLongId loginCacheKey()
+    {
+        System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256::Create();
+        System.Byte[] hash = sha.ComputeHash(System.Text.Encoding::get_UTF8().GetBytes(strLwr(parameters.loginUrl()) + '|' + parameters.Username));
+
+        return System.BitConverter::ToString(hash);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>loginToken</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The token of the username / password login: the cached one (this server's memory, then the table shared by all
+    /// batch threads and servers) until 5 minutes before it expires, otherwise a new login.
+    /// </summary>
+    public str loginToken(boolean _refresh = false)
+    {
+        SysGlobalObjectCache    cache = classFactory.globalObjectCache();
+        ETISTaxLongId           cacheKey = this.loginCacheKey();
+        container               key = [curExt(), cacheKey];
+        container               cached;
+        ETISTaxAccessToken      stored;
+        str                     token;
+        utcdatetime             validUntil;
+        utcdatetime             now = DateTimeUtil::utcNow();
+
+        if (!_refresh)
+        {
+            cached = cache.find(ETISTaxHttpClient::LoginCacheScope, key);
+            if (conLen(cached) == 2)
+            {
+                [token, validUntil] = cached;
+                if (token && validUntil > now)
+                {
+                    loginValidUntil = validUntil;
+                    return token;
+                }
+            }
+
+            stored = ETISTaxAccessToken::find(cacheKey);
+            if (stored.RecId && stored.ValidUntil > now)
+            {
+                token = stored.token();
+                if (token)
+                {
+                    cache.insert(ETISTaxHttpClient::LoginCacheScope, key, [token, stored.ValidUntil]);
+                    loginValidUntil = stored.ValidUntil;
+                    return token;
+                }
+            }
+        }
+
+        [token, validUntil] = this.login();
+
+        ETISTaxAccessToken::save(cacheKey, token, validUntil);
+        cache.insert(ETISTaxHttpClient::LoginCacheScope, key, [token, validUntil]);
+        loginValidUntil = validUntil;
+
+        return token;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLoginValidUntil</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Until when the last login token is used (UTC).
+    /// </summary>
+    public utcdatetime parmLoginValidUntil()
+    {
+        return loginValidUntil;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>login</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Logs in at the tax provider: POST {"username", "password"} to the login URL; the answer has "token" and "expiration".
+    /// The password is never written to a log, and the body of the login is not kept.
+    /// </summary>
+    /// <returns>[token, use until (UTC): 5 minutes before the expiration, or 11 hours when it has none].</returns>
+    private container login()
+    {
+        ETISMagentoHttpResult   result = new ETISMagentoHttpResult();
+        ETISTaxJsonWriter       writer = new ETISTaxJsonWriter();
+        str                     password = parameters.password();
+        str                     token;
+        str                     detail;
+        utcdatetime             expires;
+        utcdatetime             validUntil;
+
+        if (!parameters.BaseUrl || !parameters.LoginPath || !parameters.Username)
+        {
+            throw error(strFmt("@ETISTax:ETISTaxLoginFailed", "@ETISTax:ETISTaxLoginRequired"));
+        }
+
+        writer.beginObject();
+        writer.writeString('username', parameters.Username);
+        writer.writeString('password', password);
+        writer.endObject();
+
+        try
+        {
+            this.send(parameters.loginUrl(), writer.toString(), 'application/json', false, false, result);
+        }
+        catch (Exception::CLRError)
+        {
+            detail = ETISTaxHttpClient::clrErrorMessage();
+        }
+
+        if (!detail && result.isSuccess())
+        {
+            token   = ETISTaxResponseParser::firstText(result.parmBody(), ['token', 'Token', 'accessToken', 'access_token', 'data.token']);
+            expires = ETISTaxHttpClient::parseExpiration(
+                ETISTaxResponseParser::firstText(result.parmBody(), ['expiration', 'Expiration', 'expires', 'expiresAt', 'data.expiration']));
+        }
+
+        if (!token)
+        {
+            if (!detail)
+            {
+                detail = strFmt('HTTP %1: %2', result.parmHttpStatus(),
+                    ETISTaxResponseParser::firstText(result.parmBody(), ['message', 'Message', 'error', 'errors', 'title', 'detail']));
+                if (!result.parmBody() || detail == strFmt('HTTP %1: ', result.parmHttpStatus()))
+                {
+                    detail += subStr(result.parmBody(), 1, 300);
+                }
+            }
+
+            if (password)
+            {
+                detail = strReplace(detail, password, '***');
+            }
+
+            throw error(strFmt("@ETISTax:ETISTaxLoginFailed", detail));
+        }
+
+        if (expires)
+        {
+            validUntil = DateTimeUtil::addMinutes(expires, -ETISTaxHttpClient::LoginMarginMinutes);
+        }
+        else
+        {
+            validUntil = DateTimeUtil::addHours(DateTimeUtil::utcNow(), ETISTaxHttpClient::DefaultLoginHours);
+        }
+
+        if (validUntil <= DateTimeUtil::utcNow())
+        {
+            // The token expires within the margin (or the clocks differ): use it now, log in again on the next call.
+            validUntil = DateTimeUtil::addSeconds(DateTimeUtil::utcNow(), 30);
+        }
+
+        return [token, validUntil];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parseExpiration</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// An ISO date and time with offset (2026-12-15T02:55:30.6534152+02:00) as UTC; null when empty or not readable.
+    /// A time without offset is read as UTC.
+    /// </summary>
+    public static utcdatetime parseExpiration(str _text)
+    {
+        System.DateTimeOffset   value;
+        int64                   seconds;
+        utcdatetime             result = DateTimeUtil::minValue();
+
+        if (!_text)
+        {
+            return utcDateTimeNull();
+        }
+
+        try
+        {
+            value   = System.DateTimeOffset::Parse(_text, System.Globalization.CultureInfo::get_InvariantCulture(),
+                System.Globalization.DateTimeStyles::AssumeUniversal);
+            seconds = value.ToUnixTimeSeconds();
+            result  = DateTimeUtil::addSeconds(DateTimeUtil::newDateTime(1\1\1970, 0), seconds);
+        }
+        catch (Exception::CLRError)
+        {
+            return utcDateTimeNull();
+        }
+
+        return result;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>maskToken</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A token shortened to its first 8 characters, for messages.
+    /// </summary>
+    public static str maskToken(str _token)
+    {
+        return _token ? subStr(_token, 1, 8) + '…' : '';
     }
 
 ]]></Source>
@@ -265,7 +494,14 @@ public final class ETISTaxHttpClient
     /// </summary>
     public static void clearTokenCache()
     {
+        ETISTaxAccessToken accessToken;
+
         classFactory.globalObjectCache().clear(ETISTaxHttpClient::TokenCacheScope);
+        classFactory.globalObjectCache().clear(ETISTaxHttpClient::LoginCacheScope);
+
+        ttsbegin;
+        delete_from accessToken;
+        ttscommit;
     }
 
 ]]></Source>
@@ -283,7 +519,7 @@ public final class ETISTaxHttpClient
         boolean             ok;
         str                 errorText;
 
-        if (_parameters.AuthMode != ETISTaxAuthMode::OAuthClientCredentials)
+        if (_parameters.AuthMode != ETISTaxAuthMode::OAuthClientCredentials && _parameters.AuthMode != ETISTaxAuthMode::TokenLogin)
         {
             info("@ETISTax:ETISTaxTestNoToken");
             return true;
@@ -291,7 +527,20 @@ public final class ETISTaxHttpClient
 
         try
         {
-            ok = httpClient.accessToken(true) != '';
+            if (_parameters.AuthMode == ETISTaxAuthMode::TokenLogin)
+            {
+                ok = httpClient.loginToken(true) != '';
+                if (ok)
+                {
+                    info(strFmt("@ETISTax:ETISTaxTestLoginOk",
+                        DateTimeUtil::applyTimeZoneOffset(httpClient.parmLoginValidUntil(), DateTimeUtil::getUserPreferredTimeZone())));
+                    return true;
+                }
+            }
+            else
+            {
+                ok = httpClient.accessToken(true) != '';
+            }
         }
         catch (Exception::CLRError)
         {

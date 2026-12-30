@@ -25,6 +25,9 @@ public class ETISTaxIntegrationTest extends SysTestCase
     public const str TaxCode      = 'SVAT-14%';
     public const str WarehouseListed = 'CR-ALX';   // in the tax warehouse list of the tests
     public const str WarehouseOther  = 'CR-AST';   // not in the list (sent by another system)
+    public const str LoginMockUrl    = 'http://localhost:8769';   // scratchpad taxloginmock.js (test values only)
+    public const str MockUser        = 'test-user';
+    public const str MockPassword    = 'test-pass';
 }
 ]]></Declaration>
 		<Methods>
@@ -532,6 +535,300 @@ public class ETISTaxIntegrationTest extends SysTestCase
 
         ETISTaxDocumentLog::resend(log.RecId);
         this.assertEquals(ETISTaxDocumentStatus::Pending, ETISTaxDocumentLog::find(log.RecId).Status, 'Resent');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setupLogin</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The settings of setupData with the username / password login of the local mock of the tax middleware.
+    /// </summary>
+    private void setupLogin(str _password = MockPassword)
+    {
+        ETISTaxParameters parameters;
+
+        this.setupData();
+
+        ttsbegin;
+        parameters = ETISTaxParameters::find(true);
+        parameters.AuthMode    = ETISTaxAuthMode::TokenLogin;
+        parameters.BaseUrl     = LoginMockUrl + '/';
+        parameters.LoginPath   = ETISTaxHttpClient::DefaultLoginPath;
+        parameters.InvoicePath = ETISTaxHttpClient::DefaultInvoicePath;
+        parameters.ReceiptPath = ETISTaxHttpClient::DefaultReceiptPath;
+        parameters.Username    = MockUser;
+        parameters.editPassword(true, _password);
+        parameters.update();
+        ttscommit;
+
+        ETISTaxHttpClient::clearTokenCache();
+        this.mock('/admin/reset');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>mock</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Calls an admin URL of the mock (log, reset, revoke) and returns its answer.
+    /// </summary>
+    private str mock(str _path)
+    {
+        System.Net.Http.HttpClient httpClient = new System.Net.Http.HttpClient();
+        str text;
+
+        try
+        {
+            text = httpClient.GetStringAsync(LoginMockUrl + _path).Result;
+        }
+        finally
+        {
+            httpClient.Dispose();
+        }
+
+        return text;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>mockPaths</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The paths the mock received since the last reset, comma separated.
+    /// </summary>
+    private str mockPaths()
+    {
+        str log = this.mock('/admin/log');
+        str paths, path;
+        int i;
+
+        for (i = 0; i < 20; i++)
+        {
+            path = ETISTaxResponseParser::tokenText(log, strFmt('[%1].path', i));
+            if (!path)
+            {
+                break;
+            }
+            paths += (paths ? ',' : '') + path;
+        }
+
+        return paths;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testLoginPathsAndTokenReuse</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testLoginPathsAndTokenReuse()
+    {
+        ETISTaxDocumentSendService  service = new ETISTaxDocumentSendService();
+        ETISTaxParameters           parameters;
+        ETISTaxDocumentLog          receiptLog, invoiceLog;
+
+        this.setupLogin();
+        this.setVatNum(B2BCustomer, '100200300');
+        parameters = ETISTaxParameters::find();
+
+        this.assertEquals('http://localhost:8769/v1.1/api/Identity/login', parameters.loginUrl(), 'Login URL');
+        this.assertEquals('http://localhost:8769/v1.1/api/Receipt', parameters.endpointUrl(ETISTaxDocumentType::EReceipt), 'Receipt URL');
+        this.assertEquals('http://localhost:8769/v1.1/api/Invoice', parameters.endpointUrl(ETISTaxDocumentType::EInvoice), 'Invoice URL');
+
+        receiptLog = this.enqueued(this.createInvoice('ETATEST-L1', 1));
+        invoiceLog = this.enqueued(this.createInvoice('ETATEST-L2', 1, B2BCustomer));
+
+        service.sendOne(receiptLog.RecId, parameters, ETISTaxHttpClient::construct(parameters));
+        service.sendOne(invoiceLog.RecId, parameters, ETISTaxHttpClient::construct(parameters));
+
+        this.assertEquals('/v1.1/api/Identity/login,/v1.1/api/Receipt,/v1.1/api/Invoice', this.mockPaths(), 'One login, then each document to its path');
+
+        receiptLog = ETISTaxDocumentLog::find(receiptLog.RecId);
+        invoiceLog = ETISTaxDocumentLog::find(invoiceLog.RecId);
+        this.assertEquals(ETISTaxDocumentStatus::Valid, receiptLog.Status, 'Receipt: ' + receiptLog.ErrorMessage + ' ' + receiptLog.ResponseJson);
+        this.assertEquals('MOCK-UUID-ETATEST-L1', receiptLog.DocumentUuid, 'UUID found at any depth');
+        this.assertEquals('MOCK-LONG-ETATEST-L1', receiptLog.LongId, 'Long ID');
+        this.assertEquals('MOCK-SUB-1', receiptLog.SubmissionUuid, 'Submission');
+        this.assertEquals(ETISTaxDocumentStatus::Valid, invoiceLog.Status, 'Invoice: ' + invoiceLog.ErrorMessage);
+        this.assertEquals('MOCK-UUID-ETATEST-L2', invoiceLog.DocumentUuid, 'Invoice UUID');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testExpiredTokenLogsInAgain</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testExpiredTokenLogsInAgain()
+    {
+        ETISTaxParameters   parameters;
+        ETISTaxHttpClient   taxClient;
+        ETISTaxAccessToken  stored;
+        str                 first, second, third;
+
+        this.setupLogin();
+        parameters = ETISTaxParameters::find();
+
+        taxClient = ETISTaxHttpClient::construct(parameters);
+        first  = taxClient.loginToken();
+        this.assertTrue(taxClient.parmLoginValidUntil() > DateTimeUtil::addHours(DateTimeUtil::utcNow(), 11), 'About 12 hours minus 5 minutes: ' + any2Str(taxClient.parmLoginValidUntil()));
+        this.assertTrue(taxClient.parmLoginValidUntil() < DateTimeUtil::addHours(DateTimeUtil::utcNow(), 12), 'Expiration offset read');
+
+        // A new client (another batch thread or server) reuses the stored token.
+        classFactory.globalObjectCache().clear(ETISTaxHttpClient::LoginCacheScope);
+        second = ETISTaxHttpClient::construct(parameters).loginToken();
+        this.assertEquals(first, second, 'Token shared through the table');
+        this.assertEquals('/v1.1/api/Identity/login', this.mockPaths(), 'Only one login');
+
+        select firstonly stored;
+        this.assertTrue(stored.RecId != 0, 'Stored');
+        this.assertFalse(strScan(con2Str(stored.TokenValue), first, 1, 100000) > 0, 'Stored encrypted');
+
+        // Expired: a new login.
+        ttsbegin;
+        stored = ETISTaxAccessToken::find(stored.CacheKey, true);
+        stored.ValidUntil = DateTimeUtil::addMinutes(DateTimeUtil::utcNow(), -1);
+        stored.update();
+        ttscommit;
+        classFactory.globalObjectCache().clear(ETISTaxHttpClient::LoginCacheScope);
+
+        third = ETISTaxHttpClient::construct(parameters).loginToken();
+        this.assertTrue(third != first, 'New token');
+        this.assertEquals('/v1.1/api/Identity/login,/v1.1/api/Identity/login', this.mockPaths(), 'Logged in again');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testUnauthorizedLogsInAgainOnce</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testUnauthorizedLogsInAgainOnce()
+    {
+        ETISTaxDocumentSendService  service = new ETISTaxDocumentSendService();
+        ETISTaxParameters           parameters;
+        ETISTaxDocumentLog          log;
+
+        this.setupLogin();
+        parameters = ETISTaxParameters::find();
+
+        ETISTaxHttpClient::construct(parameters).loginToken();
+        this.mock('/admin/revoke');
+
+        log = this.enqueued(this.createInvoice('ETATEST-L3', 1));
+        service.sendOne(log.RecId, parameters, ETISTaxHttpClient::construct(parameters));
+        log = ETISTaxDocumentLog::find(log.RecId);
+
+        this.assertEquals('/v1.1/api/Identity/login,/v1.1/api/Receipt,/v1.1/api/Identity/login,/v1.1/api/Receipt', this.mockPaths(),
+            '401, one new login, one retry');
+        this.assertEquals(ETISTaxDocumentStatus::Valid, log.Status, 'Sent after the new login: ' + log.ErrorMessage);
+        this.assertEquals(1, log.Attempts, 'One attempt');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testLoginFailureIsRetried</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testLoginFailureIsRetried()
+    {
+        ETISTaxDocumentSendService  service = new ETISTaxDocumentSendService();
+        ETISTaxParameters           parameters;
+        ETISTaxDocumentLog          log;
+        ETISApiRequestLog           apiLog;
+        str                         wrongPassword = 'wrong-pass-7731';
+
+        this.setupLogin(wrongPassword);
+        parameters = ETISTaxParameters::find();
+
+        log = this.enqueued(this.createInvoice('ETATEST-L4', 1));
+        service.sendOne(log.RecId, parameters, ETISTaxHttpClient::construct(parameters));
+        log = ETISTaxDocumentLog::find(log.RecId);
+
+        this.assertEquals(ETISTaxDocumentStatus::Failed, log.Status, 'Failed, tried again later');
+        this.assertTrue(strScan(log.ErrorMessage, 'Tax provider login failed', 1, 1000) > 0, 'Reason: ' + log.ErrorMessage);
+        this.assertTrue(strScan(log.ErrorMessage, 'Invalid username or password', 1, 1000) > 0, 'Provider message: ' + log.ErrorMessage);
+        this.assertEquals('/v1.1/api/Identity/login', this.mockPaths(), 'No document sent without a token');
+
+        // The password is in no log.
+        this.assertFalse(strScan(log.ErrorMessage + log.RequestJson + log.ResponseJson, wrongPassword, 1, 100000) > 0, 'Not in the tax log');
+        select firstonly RecId from apiLog
+            where apiLog.ExternalReference == log.InvoiceId;
+        this.assertTrue(apiLog.RecId != 0, 'Attempt in the API request log');
+        while select apiLog
+            where apiLog.ExternalReference == log.InvoiceId
+        {
+            this.assertFalse(strScan(apiLog.RequestPayload + apiLog.ResponsePayload + apiLog.ErrorMessage, wrongPassword, 1, 100000) > 0,
+                'Not in the API request log');
+            this.assertFalse(strScan(apiLog.RequestPayload, '"password"', 1, 100000) > 0, 'No login body in the API request log');
+        }
+
+        // Test connection reports the failure.
+        this.assertFalse(ETISTaxHttpClient::testConnection(parameters), 'Test connection fails');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testConnectionWithLogin</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testConnectionWithLogin()
+    {
+        int infologStart = infologLine();
+
+        this.setupLogin();
+
+        this.assertTrue(ETISTaxHttpClient::testConnection(ETISTaxParameters::find()), 'Test connection');
+        this.assertTrue(strScan(ETISMagentoHttpSender::infologText(infologStart), 'Login to the tax provider succeeded', 1, 1000) > 0,
+            'Message: ' + ETISMagentoHttpSender::infologText(infologStart));
+        this.assertEquals('/v1.1/api/Identity/login', this.mockPaths(), 'Logged in');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testExpirationAndGenericAnswers</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testExpirationAndGenericAnswers()
+    {
+        ETISTaxResponseParser parser;
+
+        this.assertEquals(DateTimeUtil::newDateTime(15\12\2026, 55 * 60 + 30),
+            ETISTaxHttpClient::parseExpiration('2026-12-15T02:55:30.6534152+02:00'), 'Offset of the sample');
+        this.assertEquals(utcDateTimeNull(), ETISTaxHttpClient::parseExpiration('not a date'), 'Unreadable');
+        this.assertEquals(utcDateTimeNull(), ETISTaxHttpClient::parseExpiration(''), 'Missing');
+
+        parser = new ETISTaxResponseParser();
+        parser.read(200, '{"result":{"items":[{"Uuid":"U-1","LongId":"L-1","Status":"Submitted"}]},"SubmissionId":"S-1"}', '');
+        this.assertEquals(ETISTaxDocumentStatus::Submitted, parser.parmStatus(), 'Accepted');
+        this.assertEquals('U-1', parser.parmDocumentUuid(), 'UUID at any depth');
+        this.assertEquals('L-1', parser.parmLongId(), 'Long ID at any depth');
+        this.assertEquals('S-1', parser.parmSubmissionUuid(), 'Submission ID');
+
+        parser = new ETISTaxResponseParser();
+        parser.read(200, '{"success":false,"message":"Duplicate internal ID"}', '');
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, parser.parmStatus(), 'success = false');
+        this.assertEquals('Duplicate internal ID', parser.parmErrorMessage(), 'Message');
+
+        parser = new ETISTaxResponseParser();
+        parser.read(200, '{"accepted":[],"rejectedDocuments":[{"internalId":"X","reason":"Bad item"}]}', '');
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, parser.parmStatus(), 'Rejected list');
+
+        parser = new ETISTaxResponseParser();
+        parser.read(422, '{"data":{"errors":[{"message":"Invalid unit"}]}}', '');
+        this.assertEquals(ETISTaxDocumentStatus::Rejected, parser.parmStatus(), '4xx');
+        this.assertTrue(strScan(parser.parmErrorMessage(), 'Invalid unit', 1, 1000) > 0, 'Nested error: ' + parser.parmErrorMessage());
+
+        parser = new ETISTaxResponseParser();
+        parser.read(429, '{"message":"Too many requests"}', '');
+        this.assertEquals(ETISTaxDocumentStatus::Failed, parser.parmStatus(), '429 is retried');
     }
 
 ]]></Source>

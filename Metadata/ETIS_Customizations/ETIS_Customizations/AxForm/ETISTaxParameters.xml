@@ -42,7 +42,10 @@ public class ETISTaxParameters extends FormRun
         Auth_ClientId.enabled(authMode == ETISTaxAuthMode::OAuthClientCredentials);
         Auth_Scope.enabled(authMode == ETISTaxAuthMode::OAuthClientCredentials);
         Auth_ApiKeyHeaderName.enabled(authMode == ETISTaxAuthMode::ApiKeyHeader);
-        Auth_ClientSecret.enabled(authMode != ETISTaxAuthMode::None);
+        Auth_ClientSecret.enabled(authMode == ETISTaxAuthMode::OAuthClientCredentials || authMode == ETISTaxAuthMode::ApiKeyHeader);
+        Auth_LoginPath.enabled(authMode == ETISTaxAuthMode::TokenLogin);
+        Auth_Username.enabled(authMode == ETISTaxAuthMode::TokenLogin);
+        Auth_Password.enabled(authMode == ETISTaxAuthMode::TokenLogin);
     }
 
 ]]></Source>
@@ -165,6 +168,12 @@ public class ETISTaxParameters extends FormRun
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
 					<DataField>ClientId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>LoginPath</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Username</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
 					<DataField>Scope</DataField>
@@ -352,6 +361,39 @@ public class ETISTaxParameters extends FormRun
 										<DataField>AuthMode</DataField>
 										<DataSource>ETISTaxParameters</DataSource>
 										<Items />
+									</AxFormControl>
+									<AxFormControl xmlns=""
+										i:type="AxFormStringControl">
+										<Name>Auth_LoginPath</Name>
+										<AutoDeclaration>Yes</AutoDeclaration>
+										<Type>String</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>LoginPath</DataField>
+										<DataSource>ETISTaxParameters</DataSource>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+										i:type="AxFormStringControl">
+										<Name>Auth_Username</Name>
+										<AutoDeclaration>Yes</AutoDeclaration>
+										<Type>String</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataField>Username</DataField>
+										<DataSource>ETISTaxParameters</DataSource>
+									</AxFormControl>
+									<AxFormControl xmlns=""
+										i:type="AxFormStringControl">
+										<Name>Auth_Password</Name>
+										<AutoDeclaration>Yes</AutoDeclaration>
+										<HelpText>@ETISTax:ETISTaxPasswordHelp</HelpText>
+										<Type>String</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<DataMethod>editPassword</DataMethod>
+										<DataSource>ETISTaxParameters</DataSource>
+										<Label>@ETISTax:ETISTaxPassword</Label>
+										<PasswordStyle>Yes</PasswordStyle>
 									</AxFormControl>
 									<AxFormControl xmlns=""
 										i:type="AxFormStringControl">
