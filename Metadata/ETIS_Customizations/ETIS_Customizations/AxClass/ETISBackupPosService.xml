@@ -209,9 +209,7 @@ public class ETISBackupPosService
     /// </summary>
     private static WHSInventStatusId soldStatus(InventLocationId _inventLocationId)
     {
-        InventLocation warehouse = InventLocation::find(_inventLocationId);
-
-        return warehouse.DefaultStatusId ? warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
+        return ETISSalesOrderService::warehouseInventStatus(InventLocation::find(_inventLocationId));
     }
 
 ]]></Source>

@@ -34,6 +34,9 @@ public class ETISSalesOrderService
     public const str StatusExisting = 'Existing';
     public const str StatusError = 'Error';
 
+    /// Inventory status used when no default is set up.
+    public const str AvailableStatus = 'Available';
+
 }
 ]]></Declaration>
 		<Methods>
@@ -707,8 +710,7 @@ public class ETISSalesOrderService
 				<Name>defaultInventStatus</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// The inventory status an item is sold with: the default of the warehouse, else that of the warehouse management
-    /// parameters. D365 does not accept a blocking status as a default.
+    /// The inventory status an item is sold with, see warehouseInventStatus.
     /// </summary>
     /// <returns>Empty when the item does not use the inventory status.</returns>
     public static WHSInventStatusId defaultInventStatus(ItemId _itemId, InventLocation _warehouse)
@@ -718,7 +720,29 @@ public class ETISSalesOrderService
             return '';
         }
 
-        return _warehouse.DefaultStatusId ? _warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
+        return ETISSalesOrderService::warehouseInventStatus(_warehouse);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>warehouseInventStatus</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The inventory status of the stock sold from a warehouse: the default of the warehouse, else that of the warehouse
+    /// management parameters, else the status Available when it exists and is not blocking.
+    /// </summary>
+    /// <remarks>D365 does not accept a blocking status as a default.</remarks>
+    public static WHSInventStatusId warehouseInventStatus(InventLocation _warehouse)
+    {
+        WHSInventStatusId statusId = _warehouse.DefaultStatusId ? _warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
+
+        if (!statusId && WHSInventStatus::exist(AvailableStatus) && !WHSInventStatus::isBlockingStatus(AvailableStatus))
+        {
+            statusId = AvailableStatus;
+        }
+
+        return statusId;
     }
 
 ]]></Source>

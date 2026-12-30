@@ -314,6 +314,56 @@ public class ETISSalesOrderDimensionTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>clearDefaults</Name>
+				<Source><![CDATA[
+    /// Call it inside a transaction that is rolled back.
+    private void clearDefaults()
+    {
+        InventLocation  warehouse  = InventLocation::find(StoreWh, true);
+        WHSParameters   parameters = WHSParameters::find(true);
+
+        warehouse.DefaultStatusId = '';
+        warehouse.doUpdate();
+        parameters.DefaultStatusId = '';
+        parameters.doUpdate();
+        this.assertEquals('', WHSParameters::find().DefaultStatusId, 'Default not cleared');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testNoDefaultAnywhere</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testNoDefaultAnywhere()
+    {
+        WHSInventStatus status;
+        SalesLine       line;
+
+        ttsbegin;
+        this.clearDefaults();
+        line = this.salesLine(this.create(PlainItem, ETISSalesOrderService::PostingOptionInvoice));
+        this.assertEquals(SalesStatus::Invoiced, line.SalesStatus);
+        this.assertEquals(ETISSalesOrderService::AvailableStatus, line.inventDim().InventStatusId, 'Without serial number');
+        line = this.salesLine(this.create(SerialItem, ETISSalesOrderService::PostingOptionInvoice, true));
+        this.assertEquals(SalesStatus::Invoiced, line.SalesStatus);
+        this.assertEquals(ETISSalesOrderService::AvailableStatus, line.inventDim().InventStatusId, 'With serial number');
+        this.assertTrue(ETISBackupPosService::available(PlainItem, StoreWh) > 0, 'Backup POS');
+        ttsabort;
+
+        // Never a blocking status.
+        ttsbegin;
+        this.clearDefaults();
+        select firstonly forupdate status where status.InventStatusId == ETISSalesOrderService::AvailableStatus;
+        status.InventStatusBlocking = NoYes::Yes;
+        status.doUpdate();
+        this.assertEquals('', ETISSalesOrderService::warehouseInventStatus(InventLocation::find(StoreWh)), 'Blocking');
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>testItemWithoutStatus</Name>
 				<Source><![CDATA[
     [SysTestMethod]
