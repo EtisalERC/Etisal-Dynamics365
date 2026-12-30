@@ -593,6 +593,7 @@ public class ETISOrderUploadTest extends SysTestCase
                 salesLine.SalesPrice, salesLine.LineAmount, inventDim.InventLocationId, inventDim.wMSLocationId));
 
             this.assertEquals('Pcs', salesLine.SalesUnit, 'default unit');
+            this.assertEquals(ETISSalesOrderService::defaultInventStatus(salesLine.ItemId, InventLocation::find(StoreWh)), inventDim.InventStatusId, 'inventory status');
 
             if (lines == 1)
             {
@@ -992,6 +993,7 @@ public class ETISOrderUploadTest extends SysTestCase
                 info(strFmt('%1 %2 %3 %4', inventTrans.ItemId, inventTrans.Qty, inventTrans.StatusIssue, inventDim.inventSerialId));
                 this.assertEquals(enum2Str(StatusIssue::Picked), enum2Str(inventTrans.StatusIssue), 'picked');
                 this.assertTrue(inventDim.inventSerialId == serial1 || inventDim.inventSerialId == serial2, 'serial of the file');
+                this.assertEquals(ETISSalesOrderService::defaultInventStatus(itemId, InventLocation::find(StoreWh)), inventDim.InventStatusId, 'status picked');
                 picked++;
             }
             this.assertEquals(2, picked, 'both serial numbers');

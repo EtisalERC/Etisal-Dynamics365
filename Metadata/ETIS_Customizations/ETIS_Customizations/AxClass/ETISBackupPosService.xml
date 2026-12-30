@@ -146,6 +146,7 @@ public class ETISBackupPosService
         InventSum       inventSum;
         InventDim       inventDim;
         WMSLocationId   locationId = ETISStoreMapping::find(_inventLocationId).WMSLocationId;
+        WHSInventStatusId statusId = ETISBackupPosService::soldStatus(_inventLocationId);
 
         if (!_itemId || !_inventLocationId)
         {
@@ -159,6 +160,7 @@ public class ETISBackupPosService
                 where inventDim.inventDimId      == inventSum.InventDimId
                    && inventDim.InventLocationId == _inventLocationId
                    && (!locationId || inventDim.wMSLocationId  == locationId)
+                   && (!statusId   || !inventDim.InventStatusId || inventDim.InventStatusId == statusId)
                    && (!_serialId  || inventDim.inventSerialId == _serialId);
 
         return inventSum.AvailPhysical;
@@ -178,6 +180,7 @@ public class ETISBackupPosService
         InventSum       inventSum;
         InventDim       inventDim;
         WMSLocationId   locationId = ETISStoreMapping::find(_inventLocationId).WMSLocationId;
+        WHSInventStatusId statusId = ETISBackupPosService::soldStatus(_inventLocationId);
 
         while select ItemId from inventSum
             where inventSum.Closed        == NoYes::No
@@ -187,11 +190,28 @@ public class ETISBackupPosService
                    && inventDim.inventSerialId   == _serialId
                    && inventDim.InventLocationId == _inventLocationId
                    && (!locationId || inventDim.wMSLocationId == locationId)
+                   && (!statusId   || !inventDim.InventStatusId || inventDim.InventStatusId == statusId)
         {
             items.add(inventSum.ItemId);
         }
 
         return items;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>soldStatus</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The inventory status of the stock that can be sold from a warehouse: the status that the sales order line gets. Stock
+    /// without a status belongs to items that do not use it.
+    /// </summary>
+    private static WHSInventStatusId soldStatus(InventLocationId _inventLocationId)
+    {
+        InventLocation warehouse = InventLocation::find(_inventLocationId);
+
+        return warehouse.DefaultStatusId ? warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
     }
 
 ]]></Source>
@@ -209,6 +229,7 @@ public class ETISBackupPosService
         InventSum               inventSum;
         InventDim               inventDim;
         WMSLocationId           locationId = ETISStoreMapping::find(_inventLocationId).WMSLocationId;
+        WHSInventStatusId       statusId = ETISBackupPosService::soldStatus(_inventLocationId);
 
         ETISBackupPosService::checkWarehouse(_inventLocationId);
 
@@ -223,6 +244,7 @@ public class ETISBackupPosService
                        && inventDim.InventLocationId == _inventLocationId
                        && inventDim.inventSerialId   != ''
                        && (!locationId || inventDim.wMSLocationId == locationId)
+                       && (!statusId   || !inventDim.InventStatusId || inventDim.InventStatusId == statusId)
             {
                 if (inventSum.AvailPhysical >= 1)
                 {
@@ -244,6 +266,7 @@ public class ETISBackupPosService
                 where inventDim.inventDimId      == inventSum.InventDimId
                    && inventDim.InventLocationId == _inventLocationId
                    && (!locationId || inventDim.wMSLocationId == locationId)
+                   && (!statusId   || !inventDim.InventStatusId || inventDim.InventStatusId == statusId)
         {
             if (inventSum.AvailPhysical > 0)
             {

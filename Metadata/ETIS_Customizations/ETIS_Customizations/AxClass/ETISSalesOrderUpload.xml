@@ -172,6 +172,7 @@ public class ETISSalesOrderUpload extends ETISOrderUpload
 
         searchDim.InventSiteId     = _warehouse.InventSiteId;
         searchDim.InventLocationId = _warehouse.InventLocationId;
+        searchDim.InventStatusId   = ETISSalesOrderService::defaultInventStatus(_itemId, _warehouse);
 
         for (int i = 1; i <= conLen(serials); i++)
         {

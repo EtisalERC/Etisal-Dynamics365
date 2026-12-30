@@ -652,10 +652,10 @@ public class ETISSalesOrderService
     /// Finds the inventory dimensions of a line: the site and warehouse of the line, else those of the order.
     /// </summary>
     /// <remarks>
-    /// An item without serial numbers cannot be invoiced without an inventory status, when it uses one, and a location.
-    /// An empty status gets the default of the warehouse, else that of the warehouse management parameters. An empty location
-    /// is only filled in when the order is invoiced at once: for an open order it is decided when the item is picked.
-    /// Items with serial numbers get both from the serial number picked.
+    /// An empty inventory status gets the default, see defaultInventStatus: without it an item without serial numbers cannot
+    /// be invoiced. Only stock with the status of the line is sold. The location of such an item is only filled in when the
+    /// order is invoiced at once: for an open order it is decided when the item is picked. Items with serial numbers get
+    /// the location of the serial number picked.
     /// </remarks>
     private InventDim lineInventDim(SalesTable _salesTable, SalesLine _salesLine, ETISSalesOrderLineContract _line, int _lineNo, ETISStoreMapping _storeMapping, boolean _invoice)
     {
@@ -683,25 +683,42 @@ public class ETISSalesOrderService
             inventDim.wMSLocationId = _storeMapping.WMSLocationId;
         }
 
-        if (!ETISStorePortalTransfer::isSerialTracked(_salesLine.ItemId))
+        InventLocation warehouse = InventLocation::find(warehouseId);
+
+        if (!inventDim.InventStatusId)
         {
-            InventLocation warehouse = InventLocation::find(warehouseId);
+            inventDim.InventStatusId = ETISSalesOrderService::defaultInventStatus(_salesLine.ItemId, warehouse);
+        }
 
-            if (!inventDim.InventStatusId
-                && EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_salesLine.ItemId, fieldNum(InventDim, InventStatusId)))
-            {
-                inventDim.InventStatusId = warehouse.DefaultStatusId ? warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
-            }
-
-            if (_invoice
-                && !inventDim.wMSLocationId
-                && EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_salesLine.ItemId, fieldNum(InventDim, wMSLocationId)))
-            {
-                inventDim.wMSLocationId = ETISStorePortalTransfer::locationFor(_salesLine.ItemId, warehouse, inventDim.InventStatusId, true);
-            }
+        if (_invoice
+            && !inventDim.wMSLocationId
+            && !ETISStorePortalTransfer::isSerialTracked(_salesLine.ItemId)
+            && EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_salesLine.ItemId, fieldNum(InventDim, wMSLocationId)))
+        {
+            inventDim.wMSLocationId = ETISStorePortalTransfer::locationFor(_salesLine.ItemId, warehouse, inventDim.InventStatusId, true);
         }
 
         return InventDim::findOrCreate(inventDim);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultInventStatus</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The inventory status an item is sold with: the default of the warehouse, else that of the warehouse management
+    /// parameters. D365 does not accept a blocking status as a default.
+    /// </summary>
+    /// <returns>Empty when the item does not use the inventory status.</returns>
+    public static WHSInventStatusId defaultInventStatus(ItemId _itemId, InventLocation _warehouse)
+    {
+        if (!EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_itemId, fieldNum(InventDim, InventStatusId)))
+        {
+            return '';
+        }
+
+        return _warehouse.DefaultStatusId ? _warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
     }
 
 ]]></Source>
@@ -824,12 +841,14 @@ public class ETISSalesOrderService
         InventSiteId     siteId      = _lineDim.InventSiteId;
         InventLocationId warehouseId = _lineDim.InventLocationId;
         WMSLocationId    locationId  = _lineDim.wMSLocationId;
+        WHSInventStatusId statusId   = _lineDim.InventStatusId;
 
         while select inventDim
             where inventDim.inventSerialId == _serialId
                && (!siteId      || inventDim.InventSiteId     == siteId)
                && (!warehouseId || inventDim.InventLocationId == warehouseId)
                && (!locationId  || inventDim.wMSLocationId    == locationId)
+               && (!statusId    || inventDim.InventStatusId   == statusId)
             join inventSum
                 where inventSum.InventDimId == inventDim.inventDimId
                    && inventSum.ItemId      == _itemId

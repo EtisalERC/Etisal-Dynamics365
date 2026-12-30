@@ -15,10 +15,11 @@ public class ETISSalesOrderDimensionTest extends SysTestCase
 {
     public const str Customer    = 'B2C-86136';
     public const str Store       = 'E-Comm';
-    public const str Warehouse   = 'E-Commerce';
+    public const str StoreWh     = 'E-Commerce';
     public const str PlainItem   = 'TCLSPT766UG';
     public const str SerialItem  = '5301AQDK';
     public const str ServiceItem = 'Etisal-0001';
+    public const str OtherStatus = 'ZTEST';
 }
 ]]></Declaration>
 		<Methods>
@@ -67,7 +68,7 @@ public class ETISSalesOrderDimensionTest extends SysTestCase
         InventSum inventSum;
 
         select firstonly inventDim
-            where inventDim.InventLocationId == Warehouse
+            where inventDim.InventLocationId == StoreWh
                && inventDim.inventSerialId   != ''
             exists join inventSum
                 where inventSum.InventDimId   == inventDim.inventDimId
@@ -111,7 +112,7 @@ public class ETISSalesOrderDimensionTest extends SysTestCase
 				<Source><![CDATA[
     private WHSInventStatusId defaultStatus()
     {
-        WHSInventStatusId statusId = InventLocation::find(Warehouse).DefaultStatusId;
+        WHSInventStatusId statusId = InventLocation::find(StoreWh).DefaultStatusId;
 
         if (!statusId)
         {
@@ -133,7 +134,7 @@ public class ETISSalesOrderDimensionTest extends SysTestCase
 
         this.assertEquals(SalesStatus::Invoiced, line.SalesStatus);
         this.assertEquals(this.defaultStatus(), line.inventDim().InventStatusId, 'Status');
-        this.assertEquals(Warehouse, line.inventDim().InventLocationId, 'Warehouse');
+        this.assertEquals(StoreWh, line.inventDim().InventLocationId, 'Warehouse');
     }
 
 ]]></Source>
@@ -195,20 +196,118 @@ public class ETISSalesOrderDimensionTest extends SysTestCase
 			<Method>
 				<Name>testSerialItem</Name>
 				<Source><![CDATA[
-    /// Items with serial numbers get the status from the serial number picked; the line stays as it was.
+    /// Items with serial numbers get the status too, and the serial number sold has it.
     [SysTestMethod]
     public void testSerialItem()
     {
+        InventTrans         inventTrans;
+        InventTransOrigin   origin;
+
         ttsbegin;
         SalesLine line = this.salesLine(this.create(SerialItem, ETISSalesOrderService::PostingOptionInvoice, true));
-        this.assertEquals(SalesStatus::Invoiced, line.SalesStatus);
-        this.assertEquals('', line.inventDim().InventStatusId, 'Status');
+        this.checkInvoiced(line.SalesId);
+        select firstonly inventTrans
+            where inventTrans.StatusIssue == StatusIssue::Sold
+            exists join origin
+                where origin.RecId         == inventTrans.InventTransOrigin
+                   && origin.InventTransId == line.InventTransId;
+        this.assertEquals(this.defaultStatus(), inventTrans.inventDim().InventStatusId, 'Status sold');
+        this.assertTrue(inventTrans.inventDim().inventSerialId != '', 'Serial number sold');
         ttsabort;
 
         ttsbegin;
         line = this.salesLine(this.create(SerialItem, ETISSalesOrderService::PostingOptionOpen));
         this.assertEquals(SalesStatus::Backorder, line.SalesStatus);
-        this.assertEquals('', line.inventDim().InventStatusId, 'Status');
+        this.assertEquals(this.defaultStatus(), line.inventDim().InventStatusId, 'Status');
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refused</Name>
+				<Source><![CDATA[
+    /// The error rolls back everything, the changed default of the warehouse too.
+    private void refused(ItemId _itemId, boolean _serial, str _expected)
+    {
+        WHSInventStatus status;
+        InventLocation  warehouse;
+        int             start = infologLine();
+        boolean         isRefused;
+        str             text;
+
+        try
+        {
+            ttsbegin;
+            status.InventStatusId = OtherStatus;
+            status.Name           = OtherStatus;
+            status.doInsert();
+            warehouse = InventLocation::find(StoreWh, true);
+            warehouse.DefaultStatusId = OtherStatus;
+            warehouse.doUpdate();
+            this.create(_itemId, ETISSalesOrderService::PostingOptionInvoice, _serial);
+            ttsabort;
+        }
+        catch
+        {
+            isRefused = true;
+        }
+
+        for (int i = start + 1; i <= infologLine(); i++)
+        {
+            text += infolog.text(i) + ' | ';
+        }
+        infolog.clear(start);
+
+        this.assertTrue(isRefused, 'Stock with another status was sold');
+        this.assertTrue(strScan(text, _expected, 1, strLen(text)) > 0, text);
+        this.assertFalse(WHSInventStatus::exist(OtherStatus), 'Not rolled back');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testOtherStatusIsNotSold</Name>
+				<Source><![CDATA[
+    /// The stock has the status Available and the order another one: nothing is sold.
+    [SysTestMethod]
+    public void testOtherStatusIsNotSold()
+    {
+        InventDim lineDim;
+
+        this.refused(SerialItem, true, 'is not available in site');
+        this.refused(PlainItem, false, PlainItem);
+
+        InventSerialId serialId = this.freeSerial();
+        lineDim.InventLocationId = StoreWh;
+        lineDim.InventStatusId   = this.defaultStatus();
+        this.assertEquals(serialId, ETISSalesOrderService::findSerialOnHand(SerialItem, serialId, lineDim).inventSerialId, 'Same status');
+        lineDim.InventStatusId   = OtherStatus;
+        this.assertEquals('', ETISSalesOrderService::findSerialOnHand(SerialItem, serialId, lineDim).inventSerialId, 'Other status');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testBlockingStatus</Name>
+				<Source><![CDATA[
+    /// D365 refuses to sell stock with a blocking status, and does not accept such a status as a default.
+    [SysTestMethod]
+    public void testBlockingStatus()
+    {
+        WHSInventStatus status;
+        InventLocation  warehouse;
+
+        this.assertFalse(WHSInvent::transTypeCanHaveBlockingStatus(InventTransType::Sales, -1), 'Sales of blocked stock');
+
+        ttsbegin;
+        status.InventStatusId       = OtherStatus;
+        status.Name                 = OtherStatus;
+        status.InventStatusBlocking = NoYes::Yes;
+        status.doInsert();
+        warehouse = InventLocation::find(StoreWh, true);
+        warehouse.DefaultStatusId = OtherStatus;
+        this.assertFalse(warehouse.validateField(fieldNum(InventLocation, DefaultStatusId)), 'Blocking default');
         ttsabort;
     }
 
