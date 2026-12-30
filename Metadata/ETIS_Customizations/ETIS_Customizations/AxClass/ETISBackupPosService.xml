@@ -788,9 +788,7 @@ public class ETISBackupPosService
         posOrder.doUpdate();
         ttscommit;
 
-        ETISSalesOrderService salesOrderService = new ETISSalesOrderService();
-        salesOrderService.parmFillIssueDimensions(true);
-        response = salesOrderService.createSalesOrder(this.salesOrderRequest(posOrder));
+        response = new ETISSalesOrderService().createSalesOrder(this.salesOrderRequest(posOrder));
 
         if (response.parmSuccess())
         {

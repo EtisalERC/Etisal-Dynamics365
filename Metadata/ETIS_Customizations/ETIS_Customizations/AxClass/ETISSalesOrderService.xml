@@ -34,26 +34,9 @@ public class ETISSalesOrderService
     public const str StatusExisting = 'Existing';
     public const str StatusError = 'Error';
 
-    private boolean fillIssueDimensions;
 }
 ]]></Declaration>
 		<Methods>
-			<Method>
-				<Name>parmFillIssueDimensions</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// Fills in the inventory status and the location of items without serial numbers. Such items cannot be invoiced without
-    /// them. Used by the backup POS; off for the orders of Magento.
-    /// </summary>
-    public boolean parmFillIssueDimensions(boolean _fillIssueDimensions = fillIssueDimensions)
-    {
-        fillIssueDimensions = _fillIssueDimensions;
-
-        return fillIssueDimensions;
-    }
-
-]]></Source>
-			</Method>
 			<Method>
 				<Name>createSalesOrder</Name>
 				<Source><![CDATA[
@@ -286,7 +269,7 @@ public class ETISSalesOrderService
         {
             lineNo++;
             ETISSalesOrderLineContract line = enumerator.current();
-            SalesLine salesLine = this.createLine(salesTable, line, lineNo, orderSource.stockStore());
+            SalesLine salesLine = this.createLine(salesTable, line, lineNo, orderSource.stockStore(), postingOption == PostingOptionInvoice);
 
             List serials = this.pickSerials(salesLine, line.parmSerialNumbers(), lineNo);
             serialsByLine.insert(salesLine.InventTransId, serials);
@@ -580,7 +563,7 @@ public class ETISSalesOrderService
 			<Method>
 				<Name>createLine</Name>
 				<Source><![CDATA[
-    private SalesLine createLine(SalesTable _salesTable, ETISSalesOrderLineContract _line, int _lineNo, ETISStoreMapping _storeMapping)
+    private SalesLine createLine(SalesTable _salesTable, ETISSalesOrderLineContract _line, int _lineNo, ETISStoreMapping _storeMapping, boolean _invoice)
     {
         SalesLine salesLine;
 
@@ -626,7 +609,7 @@ public class ETISSalesOrderService
         salesLine.DefaultDimension = LedgerDimensionDefaultFacade::serviceMergeDefaultDimensions(
             inventTable.DefaultDimension, _salesTable.DefaultDimension);
 
-        InventDim inventDim = this.lineInventDim(_salesTable, salesLine, _line, _lineNo, _storeMapping);
+        InventDim inventDim = this.lineInventDim(_salesTable, salesLine, _line, _lineNo, _storeMapping, _invoice);
         salesLine.InventDimId = inventDim.inventDimId;
         salesLine.SalesQty    = _line.parmQuantity();
 
@@ -668,7 +651,13 @@ public class ETISSalesOrderService
     /// <summary>
     /// Finds the inventory dimensions of a line: the site and warehouse of the line, else those of the order.
     /// </summary>
-    private InventDim lineInventDim(SalesTable _salesTable, SalesLine _salesLine, ETISSalesOrderLineContract _line, int _lineNo, ETISStoreMapping _storeMapping)
+    /// <remarks>
+    /// An item without serial numbers cannot be invoiced without an inventory status, when it uses one, and a location.
+    /// An empty status gets the default of the warehouse, else that of the warehouse management parameters. An empty location
+    /// is only filled in when the order is invoiced at once: for an open order it is decided when the item is picked.
+    /// Items with serial numbers get both from the serial number picked.
+    /// </remarks>
+    private InventDim lineInventDim(SalesTable _salesTable, SalesLine _salesLine, ETISSalesOrderLineContract _line, int _lineNo, ETISStoreMapping _storeMapping, boolean _invoice)
     {
         InventDim           inventDim   = _salesLine.inventDim();
         InventSiteId        siteId      = _salesTable.InventSiteId;
@@ -694,7 +683,7 @@ public class ETISSalesOrderService
             inventDim.wMSLocationId = _storeMapping.WMSLocationId;
         }
 
-        if (fillIssueDimensions && !ETISStorePortalTransfer::isSerialTracked(_salesLine.ItemId))
+        if (!ETISStorePortalTransfer::isSerialTracked(_salesLine.ItemId))
         {
             InventLocation warehouse = InventLocation::find(warehouseId);
 
@@ -704,7 +693,8 @@ public class ETISSalesOrderService
                 inventDim.InventStatusId = warehouse.DefaultStatusId ? warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
             }
 
-            if (!inventDim.wMSLocationId
+            if (_invoice
+                && !inventDim.wMSLocationId
                 && EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_salesLine.ItemId, fieldNum(InventDim, wMSLocationId)))
             {
                 inventDim.wMSLocationId = ETISStorePortalTransfer::locationFor(_salesLine.ItemId, warehouse, inventDim.InventStatusId, true);

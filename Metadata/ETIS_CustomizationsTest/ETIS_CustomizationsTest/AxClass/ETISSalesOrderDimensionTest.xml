@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderDimensionTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the inventory status and location that ETISSalesOrderService gives to the lines of an order. Every order is made
+/// inside a transaction that is rolled back; only rows of the API request log stay. Nothing is sent to Magento or WhatsApp:
+/// both are off in company erc, which the test checks first.
+/// </summary>
+[SysTestTarget(classStr(ETISSalesOrderService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISSalesOrderDimensionTest extends SysTestCase
+{
+    public const str Customer    = 'B2C-86136';
+    public const str Store       = 'E-Comm';
+    public const str Warehouse   = 'E-Commerce';
+    public const str PlainItem   = 'TCLSPT766UG';
+    public const str SerialItem  = '5301AQDK';
+    public const str ServiceItem = 'Etisal-0001';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>create</Name>
+				<Source><![CDATA[
+    /// Creates an order of Magento with one line; call it inside a transaction.
+    private SalesId create(ItemId _itemId, str _postingOption, boolean _serial = false)
+    {
+        ETISSalesOrderCreateContract    request = new ETISSalesOrderCreateContract();
+        ETISSalesOrderLineContract      line = new ETISSalesOrderLineContract();
+
+        line.parmItemId(_itemId);
+        line.parmQuantity(1);
+        line.parmSalesPrice(100);
+        if (_serial)
+        {
+            List serials = new List(Types::String);
+            serials.addEnd(this.freeSerial());
+            line.parmSerialNumbers(serials);
+        }
+
+        request.parmCompany('erc');
+        request.parmCustomerAccount(Customer);
+        request.parmStoreCode(Store);
+        request.parmMagentoOrderNumber('MAG-DIM-' + guid2Str(newGuid()));
+        request.parmPostingOption(_postingOption);
+        request.parmLines(new List(Types::Class));
+        request.parmLines().addEnd(line);
+
+        ETISSalesOrderCreateResponse response = new ETISSalesOrderService().createSalesOrder(request);
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertTrue(SalesTable::find(response.parmSalesId()).ETISMagentoOrderNumber != '', 'Magento order number');
+
+        return response.parmSalesId();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>freeSerial</Name>
+				<Source><![CDATA[
+    private InventSerialId freeSerial()
+    {
+        InventDim inventDim;
+        InventSum inventSum;
+
+        select firstonly inventDim
+            where inventDim.InventLocationId == Warehouse
+               && inventDim.inventSerialId   != ''
+            exists join inventSum
+                where inventSum.InventDimId   == inventDim.inventDimId
+                   && inventSum.ItemId        == SerialItem
+                   && inventSum.Closed        == NoYes::No
+                   && inventSum.AvailPhysical >= 1;
+
+        this.assertTrue(inventDim.inventSerialId != '', 'No free serial number');
+
+        return inventDim.inventSerialId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>salesLine</Name>
+				<Source><![CDATA[
+    private SalesLine salesLine(SalesId _salesId)
+    {
+        SalesLine salesLine;
+
+        select firstonly salesLine where salesLine.SalesId == _salesId;
+
+        return salesLine;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>post</Name>
+				<Source><![CDATA[
+    private void post(SalesId _salesId, DocumentStatus _document, SalesUpdate _update)
+    {
+        SalesFormLetter::construct(_document).update(SalesTable::find(_salesId), systemDateGet(), _update, AccountOrder::None, NoYes::No, NoYes::No);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultStatus</Name>
+				<Source><![CDATA[
+    private WHSInventStatusId defaultStatus()
+    {
+        WHSInventStatusId statusId = InventLocation::find(Warehouse).DefaultStatusId;
+
+        if (!statusId)
+        {
+            statusId = WHSParameters::find().DefaultStatusId;
+        }
+        this.assertTrue(statusId != '', 'No default inventory status');
+
+        return statusId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkInvoiced</Name>
+				<Source><![CDATA[
+    private void checkInvoiced(SalesId _salesId)
+    {
+        SalesLine line = this.salesLine(_salesId);
+
+        this.assertEquals(SalesStatus::Invoiced, line.SalesStatus);
+        this.assertEquals(this.defaultStatus(), line.inventDim().InventStatusId, 'Status');
+        this.assertEquals(Warehouse, line.inventDim().InventLocationId, 'Warehouse');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setUpTestMethod</Name>
+				<Source><![CDATA[
+    public void setUpTestMethod()
+    {
+        ETISWhatsAppParameters whatsApp = ETISWhatsAppParameters::find();
+
+        this.assertFalse(whatsApp.ReceiptEnabled || whatsApp.OrderReceivedEnabled, 'WhatsApp is on');
+        this.assertEquals(NoYes::No, ETISMagentoOutboundParameters::find().Enabled, 'Sending to Magento is on');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testInvoiceOrder</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testInvoiceOrder()
+    {
+        ttsbegin;
+        this.checkInvoiced(this.create(PlainItem, ETISSalesOrderService::PostingOptionInvoice));
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testOpenOrder</Name>
+				<Source><![CDATA[
+    /// An open order is invoiced later: directly, or after a packing slip.
+    [SysTestMethod]
+    public void testOpenOrder()
+    {
+        SalesId salesId;
+
+        ttsbegin;
+        salesId = this.create(PlainItem, ETISSalesOrderService::PostingOptionOpen);
+        this.assertEquals(SalesStatus::Backorder, this.salesLine(salesId).SalesStatus);
+        this.assertEquals(this.defaultStatus(), this.salesLine(salesId).inventDim().InventStatusId, 'Status');
+        this.post(salesId, DocumentStatus::PackingSlip, SalesUpdate::All);
+        this.assertEquals(SalesStatus::Delivered, this.salesLine(salesId).SalesStatus);
+        this.post(salesId, DocumentStatus::Invoice, SalesUpdate::PackingSlip);
+        this.checkInvoiced(salesId);
+        ttsabort;
+
+        ttsbegin;
+        salesId = this.create(PlainItem, ETISSalesOrderService::PostingOptionOpen);
+        this.post(salesId, DocumentStatus::Invoice, SalesUpdate::All);
+        this.checkInvoiced(salesId);
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSerialItem</Name>
+				<Source><![CDATA[
+    /// Items with serial numbers get the status from the serial number picked; the line stays as it was.
+    [SysTestMethod]
+    public void testSerialItem()
+    {
+        ttsbegin;
+        SalesLine line = this.salesLine(this.create(SerialItem, ETISSalesOrderService::PostingOptionInvoice, true));
+        this.assertEquals(SalesStatus::Invoiced, line.SalesStatus);
+        this.assertEquals('', line.inventDim().InventStatusId, 'Status');
+        ttsabort;
+
+        ttsbegin;
+        line = this.salesLine(this.create(SerialItem, ETISSalesOrderService::PostingOptionOpen));
+        this.assertEquals(SalesStatus::Backorder, line.SalesStatus);
+        this.assertEquals('', line.inventDim().InventStatusId, 'Status');
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testItemWithoutStatus</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testItemWithoutStatus()
+    {
+        this.assertFalse(EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(ServiceItem, fieldNum(InventDim, InventStatusId)), 'The item uses the status');
+
+        ttsbegin;
+        SalesLine line = this.salesLine(this.create(ServiceItem, ETISSalesOrderService::PostingOptionOpen));
+        this.assertEquals('', line.inventDim().InventStatusId, 'Status');
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
