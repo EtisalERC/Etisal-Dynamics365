@@ -34,9 +34,26 @@ public class ETISSalesOrderService
     public const str StatusExisting = 'Existing';
     public const str StatusError = 'Error';
 
+    private boolean fillIssueDimensions;
 }
 ]]></Declaration>
 		<Methods>
+			<Method>
+				<Name>parmFillIssueDimensions</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fills in the inventory status and the location of items without serial numbers. Such items cannot be invoiced without
+    /// them. Used by the backup POS; off for the orders of Magento.
+    /// </summary>
+    public boolean parmFillIssueDimensions(boolean _fillIssueDimensions = fillIssueDimensions)
+    {
+        fillIssueDimensions = _fillIssueDimensions;
+
+        return fillIssueDimensions;
+    }
+
+]]></Source>
+			</Method>
 			<Method>
 				<Name>createSalesOrder</Name>
 				<Source><![CDATA[
@@ -675,6 +692,23 @@ public class ETISSalesOrderService
         if (_storeMapping.WMSLocationId && _storeMapping.InventLocationId == warehouseId)
         {
             inventDim.wMSLocationId = _storeMapping.WMSLocationId;
+        }
+
+        if (fillIssueDimensions && !ETISStorePortalTransfer::isSerialTracked(_salesLine.ItemId))
+        {
+            InventLocation warehouse = InventLocation::find(warehouseId);
+
+            if (!inventDim.InventStatusId
+                && EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_salesLine.ItemId, fieldNum(InventDim, InventStatusId)))
+            {
+                inventDim.InventStatusId = warehouse.DefaultStatusId ? warehouse.DefaultStatusId : WHSParameters::find().DefaultStatusId;
+            }
+
+            if (!inventDim.wMSLocationId
+                && EcoResDimensionGroupSetup::isInventoryDimensionActiveForItem(_salesLine.ItemId, fieldNum(InventDim, wMSLocationId)))
+            {
+                inventDim.wMSLocationId = ETISStorePortalTransfer::locationFor(_salesLine.ItemId, warehouse, inventDim.InventStatusId, true);
+            }
         }
 
         return InventDim::findOrCreate(inventDim);

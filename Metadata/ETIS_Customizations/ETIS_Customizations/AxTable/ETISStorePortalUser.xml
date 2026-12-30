@@ -36,6 +36,20 @@ public class ETISStorePortalUser extends common
             ret = checkFailed("The user name cannot contain spaces.");
         }
 
+        if (ret && this.D365UserId)
+        {
+            ETISStorePortalUser other;
+
+            select firstonly UserId from other
+                where other.D365UserId == this.D365UserId
+                   && other.RecId      != this.RecId;
+
+            if (other.UserId)
+            {
+                ret = checkFailed(strFmt("D365 user %1 is already linked to store portal user %2.", this.D365UserId, other.UserId));
+            }
+        }
+
         return ret;
     }
 
@@ -252,6 +266,27 @@ public class ETISStorePortalUser extends common
 
 ]]></Source>
 			</Method>
+			<Method>
+				<Name>findByD365User</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Finds the store portal user that a D365 user is linked to, active or not.
+    /// </summary>
+    public static ETISStorePortalUser findByD365User(UserId _d365UserId)
+    {
+        ETISStorePortalUser user;
+
+        if (_d365UserId)
+        {
+            select firstonly user
+                where user.D365UserId == _d365UserId;
+        }
+
+        return user;
+    }
+
+]]></Source>
+			</Method>
 		</Methods>
 	</SourceCode>
 	<DeveloperDocumentation>@ETISStorePortal:ETISStorePortalUserDev</DeveloperDocumentation>
@@ -339,6 +374,9 @@ public class ETISStorePortalUser extends common
 				<AxTableFieldGroupField>
 					<DataField>ManagerReports</DataField>
 				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>D365UserId</DataField>
+				</AxTableFieldGroupField>
 			</Fields>
 		</AxTableFieldGroup>
 		<AxTableFieldGroup>
@@ -397,6 +435,14 @@ public class ETISStorePortalUser extends common
 			<HelpText>@ETISStorePortal:ETISStorePortalManagerReportsHelp</HelpText>
 			<Label>@ETISStorePortal:ETISStorePortalManagerReports</Label>
 			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>D365UserId</Name>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>UserId</ExtendedDataType>
+			<HelpText>@ETISBackupPos:D365UserHelp</HelpText>
+			<Label>@ETISBackupPos:D365User</Label>
 		</AxTableField>
 		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">
@@ -481,6 +527,15 @@ public class ETISStorePortalUser extends common
 			<Fields>
 				<AxTableIndexField>
 					<DataField>UserId</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+		<AxTableIndex>
+			<Name>D365UserIdx</Name>
+			<AllowDuplicates>Yes</AllowDuplicates>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>D365UserId</DataField>
 				</AxTableIndexField>
 			</Fields>
 		</AxTableIndex>

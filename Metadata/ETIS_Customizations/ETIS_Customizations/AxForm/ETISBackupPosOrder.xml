@@ -1,0 +1,1115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+	<Name>ETISBackupPosOrder</Name>
+	<SourceCode>
+		<Methods xmlns="">
+			<Method>
+				<Name>classDeclaration</Name>
+				<Source><![CDATA[
+/// <summary>
+/// Backup POS: a store user enters a sale and creates the order, the invoice and the payment.
+/// </summary>
+[Form]
+public class ETISBackupPosOrder extends FormRun
+{
+    str setupProblem;
+}
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    public void init()
+    {
+        setupProblem = ETISBackupPosService::setupProblem();
+
+        super();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    public void run()
+    {
+        super();
+
+        if (setupProblem)
+        {
+            warning(setupProblem);
+        }
+
+        this.setAccess();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setAccess</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// An order can be changed until it is sent.
+    /// </summary>
+    public void setAccess()
+    {
+        boolean open    = !setupProblem && ETISBackupPosOrder.isOpen();
+        boolean saved   = ETISBackupPosOrder.RecId != 0;
+        boolean sending = ETISBackupPosOrder.Status == ETISBackupPosStatus::Sending;
+
+        ETISBackupPosOrder_ds.allowEdit(open);
+        ETISBackupPosOrder_ds.allowDelete(open);
+        ETISBackupPosOrder_ds.object(fieldNum(ETISBackupPosOrder, CustomerName)).allowEdit(open && !ETISBackupPosOrder.CustAccount);
+
+        ETISBackupPosOrderLine_ds.allowCreate(open);
+        ETISBackupPosOrderLine_ds.allowEdit(open);
+        ETISBackupPosOrderLine_ds.allowDelete(open);
+
+        ScanControl.enabled(open);
+        CreateButton.enabled(!setupProblem && (open || (saved && sending)));
+        CreateButton.text(sending ? "@ETISBackupPos:SendAgain" : "@ETISBackupPos:Create");
+        ReceiptButton.enabled(saved && ETISBackupPosOrder.Status == ETISBackupPosStatus::Created && ETISBackupPosOrder.InvoiceId != '');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setLineAccess</Name>
+				<Source><![CDATA[
+    public void setLineAccess()
+    {
+        boolean open   = !setupProblem && ETISBackupPosOrder.isOpen();
+        boolean serial = ETISBackupPosOrderLine.ItemId && ETISStorePortalTransfer::isSerialTracked(ETISBackupPosOrderLine.ItemId);
+
+        ETISBackupPosOrderLine_ds.object(fieldNum(ETISBackupPosOrderLine, Qty)).allowEdit(open && !serial);
+        ETISBackupPosOrderLine_ds.object(fieldNum(ETISBackupPosOrderLine, InventSerialId)).allowEdit(open && serial);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refreshTotal</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Shows the total that the lines wrote on the order.
+    /// </summary>
+    public void refreshTotal()
+    {
+        if (ETISBackupPosOrder.RecId)
+        {
+            ETISBackupPosOrder_ds.reread();
+            ETISBackupPosOrder_ds.refresh();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>saveAll</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Saves the order and the current item.
+    /// </summary>
+    /// <returns>true if everything is saved.</returns>
+    public boolean saveAll()
+    {
+        if (!ETISBackupPosOrder_ds.validateWrite())
+        {
+            return false;
+        }
+        ETISBackupPosOrder_ds.write();
+
+        if (ETISBackupPosOrderLine.ItemId)
+        {
+            if (!ETISBackupPosOrderLine_ds.validateWrite())
+            {
+                return false;
+            }
+            ETISBackupPosOrderLine_ds.write();
+        }
+
+        return ETISBackupPosOrder.RecId != 0;
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+		<DataSources xmlns="">
+			<DataSource>
+				<Name>ETISBackupPosOrder</Name>
+				<Methods>
+					<Method>
+						<Name>init</Name>
+						<Source><![CDATA[
+        public void init()
+        {
+            super();
+
+            QueryBuildDataSource    qbds       = this.query().dataSourceTable(tableNum(ETISBackupPosOrder));
+            container               warehouses = ETISBackupPosService::assignedWarehouses();
+            QueryBuildRange         warehouseRange;
+
+            // The newest first.
+            qbds.clearSortIndex();
+            qbds.addSortField(fieldNum(ETISBackupPosOrder, RecId), SortOrder::Descending);
+
+            // Only the warehouses of the user; without a warehouse, nothing.
+            for (int i = 1; i <= conLen(warehouses); i++)
+            {
+                warehouseRange = qbds.addRange(fieldNum(ETISBackupPosOrder, InventLocationId));
+                warehouseRange.value(queryValue(conPeek(warehouses, i)));
+                warehouseRange.status(RangeStatus::Locked);
+            }
+
+            if (!conLen(warehouses))
+            {
+                warehouseRange = qbds.addRange(fieldNum(ETISBackupPosOrder, InventLocationId));
+                warehouseRange.value(SysQuery::valueEmptyString());
+                warehouseRange.status(RangeStatus::Locked);
+            }
+
+            this.allowCreate(!setupProblem);
+        }
+
+]]></Source>
+					</Method>
+					<Method>
+						<Name>active</Name>
+						<Source><![CDATA[
+        public int active()
+        {
+            int ret = super();
+
+            element.setAccess();
+
+            return ret;
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+				<Fields>
+					<Field>
+						<DataField>InventLocationId</DataField>
+						<Methods>
+							<Method>
+								<Name>lookup</Name>
+								<Source><![CDATA[
+            public void lookup(FormControl _formControl, str _filterStr)
+            {
+                SysTableLookup          tableLookup = SysTableLookup::newParameters(tableNum(InventLocation), _formControl);
+                Query                   lookupQuery = new Query();
+                QueryBuildDataSource    qbds        = lookupQuery.addDataSource(tableNum(InventLocation));
+                container               warehouses  = ETISBackupPosService::assignedWarehouses();
+
+                if (!conLen(warehouses))
+                {
+                    qbds.addRange(fieldNum(InventLocation, InventLocationId)).value(SysQuery::valueEmptyString());
+                }
+
+                for (int i = 1; i <= conLen(warehouses); i++)
+                {
+                    qbds.addRange(fieldNum(InventLocation, InventLocationId)).value(queryValue(conPeek(warehouses, i)));
+                }
+
+                tableLookup.addLookupfield(fieldNum(InventLocation, InventLocationId), true);
+                tableLookup.addLookupfield(fieldNum(InventLocation, Name));
+                tableLookup.parmQuery(lookupQuery);
+                tableLookup.performFormLookup();
+            }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+					<Field>
+						<DataField>Phone</DataField>
+						<Methods>
+							<Method>
+								<Name>modified</Name>
+								<Source><![CDATA[
+            public void modified()
+            {
+                super();
+
+                element.setAccess();
+                ETISBackupPosOrder_ds.refresh();
+            }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+					<Field>
+						<DataField>PaymentMethod</DataField>
+						<Methods>
+							<Method>
+								<Name>lookup</Name>
+								<Source><![CDATA[
+            public void lookup(FormControl _formControl, str _filterStr)
+            {
+                SysTableLookup          tableLookup = SysTableLookup::newParameters(tableNum(ETISPaymentMethodMapping), _formControl);
+                Query                   lookupQuery = new Query();
+                QueryBuildDataSource    qbds        = lookupQuery.addDataSource(tableNum(ETISPaymentMethodMapping));
+
+                // Every active method of the store and of all the stores.
+                qbds.addRange(fieldNum(ETISPaymentMethodMapping, Active)).value(queryValue(NoYes::Yes));
+                qbds.addRange(fieldNum(ETISPaymentMethodMapping, StoreCode)).value(SysQuery::valueEmptyString());
+
+                if (ETISBackupPosOrder.StoreCode)
+                {
+                    qbds.addRange(fieldNum(ETISPaymentMethodMapping, StoreCode)).value(queryValue(ETISBackupPosOrder.StoreCode));
+                }
+
+                tableLookup.addLookupfield(fieldNum(ETISPaymentMethodMapping, MagentoPaymentMethod), true);
+                tableLookup.addLookupfield(fieldNum(ETISPaymentMethodMapping, Description));
+                tableLookup.parmQuery(lookupQuery);
+                tableLookup.performFormLookup();
+            }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+				</Fields>
+			</DataSource>
+			<DataSource>
+				<Name>ETISBackupPosOrderLine</Name>
+				<Methods>
+					<Method>
+						<Name>active</Name>
+						<Source><![CDATA[
+        public int active()
+        {
+            int ret = super();
+
+            element.setLineAccess();
+
+            return ret;
+        }
+
+]]></Source>
+					</Method>
+					<Method>
+						<Name>write</Name>
+						<Source><![CDATA[
+        public void write()
+        {
+            super();
+
+            element.refreshTotal();
+        }
+
+]]></Source>
+					</Method>
+					<Method>
+						<Name>delete</Name>
+						<Source><![CDATA[
+        public void delete()
+        {
+            super();
+
+            element.refreshTotal();
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+				<Fields>
+					<Field>
+						<DataField>ItemId</DataField>
+						<Methods>
+							<Method>
+								<Name>lookup</Name>
+								<Source><![CDATA[
+            public void lookup(FormControl _formControl, str _filterStr)
+            {
+                SysTableLookup          tableLookup = SysTableLookup::newParameters(tableNum(ETISBackupPosStockTmp), _formControl);
+                Query                   lookupQuery = new Query();
+                QueryBuildDataSource    qbds        = lookupQuery.addDataSource(tableNum(ETISBackupPosStockTmp));
+                ETISBackupPosStockTmp   stock       = ETISBackupPosService::stock(ETISBackupPosOrder.InventLocationId);
+
+                qbds.addSortField(fieldNum(ETISBackupPosStockTmp, ItemId));
+
+                tableLookup.addLookupfield(fieldNum(ETISBackupPosStockTmp, ItemId), true);
+                tableLookup.addLookupfield(fieldNum(ETISBackupPosStockTmp, ItemName));
+                tableLookup.addLookupfield(fieldNum(ETISBackupPosStockTmp, AvailableQty));
+                tableLookup.parmQuery(lookupQuery);
+                tableLookup.parmTmpBuffer(stock);
+                tableLookup.performFormLookup();
+            }
+
+]]></Source>
+							</Method>
+							<Method>
+								<Name>modified</Name>
+								<Source><![CDATA[
+            public void modified()
+            {
+                super();
+
+                element.setLineAccess();
+                ETISBackupPosOrderLine_ds.refresh();
+            }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+					<Field>
+						<DataField>InventSerialId</DataField>
+						<Methods>
+							<Method>
+								<Name>lookup</Name>
+								<Source><![CDATA[
+            public void lookup(FormControl _formControl, str _filterStr)
+            {
+                SysTableLookup          tableLookup = SysTableLookup::newParameters(tableNum(ETISBackupPosStockTmp), _formControl);
+                Query                   lookupQuery = new Query();
+                QueryBuildDataSource    qbds        = lookupQuery.addDataSource(tableNum(ETISBackupPosStockTmp));
+                ETISBackupPosStockTmp   stock;
+
+                if (ETISBackupPosOrderLine.ItemId)
+                {
+                    stock = ETISBackupPosService::stock(ETISBackupPosOrder.InventLocationId, ETISBackupPosOrderLine.ItemId);
+                }
+
+                qbds.addSortField(fieldNum(ETISBackupPosStockTmp, InventSerialId));
+
+                tableLookup.addLookupfield(fieldNum(ETISBackupPosStockTmp, InventSerialId), true);
+                tableLookup.addLookupfield(fieldNum(ETISBackupPosStockTmp, ItemId));
+                tableLookup.parmQuery(lookupQuery);
+                tableLookup.parmTmpBuffer(stock);
+                tableLookup.performFormLookup();
+            }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+					<Field>
+						<DataField>Qty</DataField>
+						<Methods>
+							<Method>
+								<Name>modified</Name>
+								<Source><![CDATA[
+            public void modified()
+            {
+                super();
+
+                ETISBackupPosOrderLine_ds.refresh();
+            }
+
+]]></Source>
+							</Method>
+						</Methods>
+					</Field>
+				</Fields>
+			</DataSource>
+		</DataSources>
+		<DataControls xmlns="">
+			<Control>
+				<Name>CreateButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            // An order that was sent is not saved again: the same request is repeated.
+            if (ETISBackupPosOrder.isOpen() && !element.saveAll())
+            {
+                return;
+            }
+
+            str question = strFmt("Create the order and the invoice?\n\nCustomer: %1, %2\nTotal to pay: %3 EGP\nPayment method: %4",
+                ETISBackupPosOrder.CustomerName, ETISBackupPosOrder.Phone, ETISBackupPosOrder.TotalAmount, ETISBackupPosOrder.PaymentMethod);
+
+            if (Box::yesNo(question, DialogButton::No) == DialogButton::Yes)
+            {
+                ETISBackupPosOrder result = ETISBackupPosService::construct().create(ETISBackupPosOrder.RecId);
+
+                if (result.Status == ETISBackupPosStatus::Created)
+                {
+                    info(strFmt("Sales order %1 and invoice %2 are created. Amount: %3 EGP.", result.SalesId, result.InvoiceId, result.InvoiceAmount));
+                }
+
+                ETISBackupPosOrder_ds.research(true);
+                ETISBackupPosOrderLine_ds.research();
+                element.setAccess();
+            }
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+			<Control>
+				<Name>ReceiptButton</Name>
+				<Type>Button</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+
+            File::SendFileToUser(ETISBackupPosService::receipt(ETISBackupPosOrder.RecId), strFmt('Receipt %1.pdf', ETISBackupPosOrder.InvoiceId));
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+			<Control>
+				<Name>ScanControl</Name>
+				<Type>String</Type>
+				<Methods>
+					<Method>
+						<Name>modified</Name>
+						<Source><![CDATA[
+        public boolean modified()
+        {
+            boolean ret  = super();
+            str     text = strLRTrim(this.text());
+
+            if (text)
+            {
+                // Ready for the next scan, also when this one is refused.
+                this.text('');
+
+                if (element.saveAll())
+                {
+                    ETISBackupPosService::scan(ETISBackupPosOrder.RecId, text);
+                    ETISBackupPosOrderLine_ds.research();
+                    element.refreshTotal();
+                }
+
+                this.setFocus();
+            }
+
+            return ret;
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+		</DataControls>
+		<Members xmlns="" />
+	</SourceCode>
+	<DataSources>
+		<AxFormDataSource xmlns="">
+			<Name>ETISBackupPosOrder</Name>
+			<Table>ETISBackupPosOrder</Table>
+			<Fields>
+				<AxFormDataSourceField>
+					<DataField>OrderNumber</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InventLocationId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>StoreCode</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Phone</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CustomerName</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>CustAccount</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>PaymentMethod</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>PaymentReference</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>TotalAmount</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Status</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>SalesId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InvoiceId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InvoiceAmount</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Message</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>SoldBy</DataField>
+				</AxFormDataSourceField>
+			</Fields>
+			<ReferencedDataSources />
+			<InsertIfEmpty>No</InsertIfEmpty>
+			<DataSourceLinks />
+			<DerivedDataSources />
+		</AxFormDataSource>
+		<AxFormDataSource xmlns="">
+			<Name>ETISBackupPosOrderLine</Name>
+			<Table>ETISBackupPosOrderLine</Table>
+			<Fields>
+				<AxFormDataSourceField>
+					<DataField>BackupPosOrder</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>LineNum</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>ItemId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>InventSerialId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>Qty</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>SalesPrice</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>LineAmount</DataField>
+				</AxFormDataSourceField>
+			</Fields>
+			<ReferencedDataSources />
+			<JoinSource>ETISBackupPosOrder</JoinSource>
+			<InsertIfEmpty>No</InsertIfEmpty>
+			<DataSourceLinks />
+			<DerivedDataSources />
+		</AxFormDataSource>
+	</DataSources>
+	<Design>
+		<Caption xmlns="">@ETISBackupPos:Menu</Caption>
+		<DataSource xmlns="">ETISBackupPosOrder</DataSource>
+		<Pattern xmlns="">SimpleListDetails-Grid</Pattern>
+		<PatternVersion xmlns="">1.4</PatternVersion>
+		<Style xmlns="">SimpleListDetails</Style>
+		<TitleDataSource xmlns="">ETISBackupPosOrder</TitleDataSource>
+		<Controls xmlns="">
+			<AxFormControl xmlns=""
+				i:type="AxFormActionPaneControl">
+				<Name>ActionPaneMain</Name>
+				<Type>ActionPane</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormActionPaneTabControl">
+						<Name>ActionPaneTabMain</Name>
+						<Type>ActionPaneTab</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormButtonGroupControl">
+								<Name>ButtonGroupOrder</Name>
+								<Type>ButtonGroup</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormButtonControl">
+	<Name>CreateButton</Name>
+	<AutoDeclaration>Yes</AutoDeclaration>
+	<HelpText>@ETISBackupPos:CreateHelp</HelpText>
+	<Type>Button</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Text>@ETISBackupPos:Create</Text>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormButtonControl">
+	<Name>ReceiptButton</Name>
+	<AutoDeclaration>Yes</AutoDeclaration>
+	<HelpText>@ETISBackupPos:ReceiptHelp</HelpText>
+	<Type>Button</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Text>@ETISBackupPos:Receipt</Text>
+</AxFormControl>
+								</Controls>
+								<Caption>@ETISBackupPos:Order</Caption>
+								<DataSource>ETISBackupPosOrder</DataSource>
+							</AxFormControl>
+						</Controls>
+						<Caption>@ETISBackupPos:Menu</Caption>
+					</AxFormControl>
+				</Controls>
+				<DataSource>ETISBackupPosOrder</DataSource>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>GridContainer</Name>
+				<HeightMode>SizeToAvailable</HeightMode>
+				<Type>Group</Type>
+				<Width>300</Width>
+				<WidthMode>Manual</WidthMode>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl>
+						<Name>QuickFilterControl</Name>
+						<WidthMode>SizeToAvailable</WidthMode>
+						<FormControlExtension>
+							<Name>QuickFilterControl</Name>
+							<ExtensionComponents />
+							<ExtensionProperties>
+								<AxFormControlExtensionProperty>
+									<Name>targetControlName</Name>
+									<Type>String</Type>
+									<Value>Grid</Value>
+								</AxFormControlExtensionProperty>
+								<AxFormControlExtensionProperty>
+									<Name>placeholderText</Name>
+									<Type>String</Type>
+								</AxFormControlExtensionProperty>
+								<AxFormControlExtensionProperty>
+									<Name>defaultColumnName</Name>
+									<Type>String</Type>
+									<Value>Grid_CustomerName</Value>
+								</AxFormControlExtensionProperty>
+							</ExtensionProperties>
+						</FormControlExtension>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormGridControl">
+						<Name>Grid</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>Grid</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_OrderNumber</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>OrderNumber</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_CustomerName</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CustomerName</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormRealControl">
+	<Name>Grid_TotalAmount</Name>
+	<Type>Real</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>TotalAmount</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Grid_Status</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Status</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_SalesId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>SalesId</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_Phone</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Phone</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Grid_InventLocationId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InventLocationId</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormDateTimeControl">
+	<Name>Grid_CreatedDateTime</Name>
+	<Type>DateTime</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CreatedDateTime</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+						</Controls>
+						<DataSource>ETISBackupPosOrder</DataSource>
+						<MultiSelect>No</MultiSelect>
+						<ShowRowLabels>No</ShowRowLabels>
+						<Style>Tabular</Style>
+					</AxFormControl>
+				</Controls>
+				<FrameType>None</FrameType>
+				<Style>SidePanel</Style>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>ListDetailSplitter</Name>
+				<AutoDeclaration>Yes</AutoDeclaration>
+				<Type>Group</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls />
+				<HideIfEmpty>No</HideIfEmpty>
+				<Style>SplitterVerticalContainer</Style>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormGroupControl">
+				<Name>DetailsHeader</Name>
+				<Pattern>FieldsFieldGroups</Pattern>
+				<PatternVersion>1.1</PatternVersion>
+				<Type>Group</Type>
+				<WidthMode>SizeToAvailable</WidthMode>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>GroupCustomer</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_InventLocationId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InventLocationId</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_Phone</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Phone</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_CustomerName</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CustomerName</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_CustAccount</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>CustAccount</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+	</Controls>
+	<Caption>@ETISBackupPos:GroupCustomer</Caption>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>GroupPayment</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormRealControl">
+	<Name>Header_TotalAmount</Name>
+	<Type>Real</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>TotalAmount</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+	<FontSize>20</FontSize>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_PaymentMethod</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>PaymentMethod</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_PaymentReference</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>PaymentReference</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+	</Controls>
+	<Caption>@ETISBackupPos:GroupPayment</Caption>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>GroupScan</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>ScanControl</Name>
+	<AutoDeclaration>Yes</AutoDeclaration>
+	<HelpText>@ETISBackupPos:ScanHelp</HelpText>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Label>@ETISBackupPos:Scan</Label>
+</AxFormControl>
+	</Controls>
+	<Caption>@ETISBackupPos:GroupScan</Caption>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormGroupControl">
+	<Name>GroupResult</Name>
+	<Type>Group</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_OrderNumber</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>OrderNumber</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormComboBoxControl">
+	<Name>Header_Status</Name>
+	<Type>ComboBox</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Status</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+	<Items />
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_SalesId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>SalesId</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_InvoiceId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InvoiceId</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormRealControl">
+	<Name>Header_InvoiceAmount</Name>
+	<Type>Real</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InvoiceAmount</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_SoldBy</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>SoldBy</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_Message</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Message</DataField>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+	</Controls>
+	<Caption>@ETISBackupPos:GroupResult</Caption>
+	<DataSource>ETISBackupPosOrder</DataSource>
+</AxFormControl>
+				</Controls>
+				<ColumnsMode>Fill</ColumnsMode>
+				<FrameType>None</FrameType>
+			</AxFormControl>
+			<AxFormControl xmlns=""
+				i:type="AxFormTabControl">
+				<Name>Tab</Name>
+				<Type>Tab</Type>
+				<FormControlExtension
+					i:nil="true" />
+				<Controls>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>TabLines</Name>
+						<Pattern>ToolbarList</Pattern>
+						<PatternVersion>1.2</PatternVersion>
+						<Type>TabPage</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormActionPaneControl">
+								<Name>LinesActionPane</Name>
+								<Type>ActionPane</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<Controls>
+									<AxFormControl xmlns=""
+										i:type="AxFormButtonGroupControl">
+										<Name>LinesNewDelete</Name>
+										<Type>ButtonGroup</Type>
+										<FormControlExtension
+											i:nil="true" />
+										<Controls>
+											<AxFormControl xmlns=""
+												i:type="AxFormCommandButtonControl">
+												<Name>LinesNew</Name>
+												<Type>CommandButton</Type>
+												<FormControlExtension
+													i:nil="true" />
+												<Command>New</Command>
+											</AxFormControl>
+											<AxFormControl xmlns=""
+												i:type="AxFormCommandButtonControl">
+												<Name>LinesDelete</Name>
+												<Type>CommandButton</Type>
+												<FormControlExtension
+													i:nil="true" />
+												<Command>DeleteRecord</Command>
+											</AxFormControl>
+										</Controls>
+										<DataSource>ETISBackupPosOrderLine</DataSource>
+									</AxFormControl>
+								</Controls>
+								<DataSource>ETISBackupPosOrderLine</DataSource>
+								<Style>Strip</Style>
+							</AxFormControl>
+							<AxFormControl xmlns=""
+								i:type="AxFormGridControl">
+								<Name>LinesGrid</Name>
+								<Type>Grid</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<Controls>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_ItemId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>ItemId</DataField>
+	<DataSource>ETISBackupPosOrderLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_displayItemName</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataMethod>displayItemName</DataMethod>
+	<DataSource>ETISBackupPosOrderLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Lines_InventSerialId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>InventSerialId</DataField>
+	<DataSource>ETISBackupPosOrderLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormRealControl">
+	<Name>Lines_Qty</Name>
+	<Type>Real</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>Qty</DataField>
+	<DataSource>ETISBackupPosOrderLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormRealControl">
+	<Name>Lines_SalesPrice</Name>
+	<Type>Real</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>SalesPrice</DataField>
+	<DataSource>ETISBackupPosOrderLine</DataSource>
+</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormRealControl">
+	<Name>Lines_LineAmount</Name>
+	<Type>Real</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>LineAmount</DataField>
+	<DataSource>ETISBackupPosOrderLine</DataSource>
+</AxFormControl>
+								</Controls>
+								<DataSource>ETISBackupPosOrderLine</DataSource>
+								<ShowRowLabels>No</ShowRowLabels>
+								<Style>Tabular</Style>
+							</AxFormControl>
+						</Controls>
+						<Caption>@ETISBackupPos:Items</Caption>
+						<DataSource>ETISBackupPosOrderLine</DataSource>
+					</AxFormControl>
+				</Controls>
+				<Style>FastTabs</Style>
+			</AxFormControl>
+		</Controls>
+	</Design>
+	<Parts />
+</AxForm>

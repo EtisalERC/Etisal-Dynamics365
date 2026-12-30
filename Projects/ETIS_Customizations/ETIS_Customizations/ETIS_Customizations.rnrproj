@@ -1772,6 +1772,61 @@
       <Name>ETISWhatsApp_en-US</Name>
       <Link>Label Files\ETISWhatsApp_en-US</Link>
     </Content>
+    <Content Include="AxLabelFile\ETISBackupPos_en-US">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPos_en-US</Name>
+      <Link>Label Files\ETISBackupPos_en-US</Link>
+    </Content>
+    <Content Include="AxEnum\ETISBackupPosStatus">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosStatus</Name>
+      <Link>Base Enums\ETISBackupPosStatus</Link>
+    </Content>
+    <Content Include="AxTable\ETISBackupPosOrder">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosOrder</Name>
+      <Link>Tables\ETISBackupPosOrder</Link>
+    </Content>
+    <Content Include="AxTable\ETISBackupPosOrderLine">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosOrderLine</Name>
+      <Link>Tables\ETISBackupPosOrderLine</Link>
+    </Content>
+    <Content Include="AxTable\ETISBackupPosStockTmp">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosStockTmp</Name>
+      <Link>Tables\ETISBackupPosStockTmp</Link>
+    </Content>
+    <Content Include="AxClass\ETISBackupPosService">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosService</Name>
+      <Link>Classes\ETISBackupPosService</Link>
+    </Content>
+    <Content Include="AxForm\ETISBackupPosOrder">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosOrder</Name>
+      <Link>Forms\ETISBackupPosOrder</Link>
+    </Content>
+    <Content Include="AxMenuItemDisplay\ETISBackupPosOrder">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosOrder</Name>
+      <Link>Display Menu Items\ETISBackupPosOrder</Link>
+    </Content>
+    <Content Include="AxSecurityPrivilege\ETISBackupPosSell">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosSell</Name>
+      <Link>Security Privileges\ETISBackupPosSell</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISBackupPosSell">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosSell</Name>
+      <Link>Security Duties\ETISBackupPosSell</Link>
+    </Content>
+    <Content Include="AxSecurityRole\ETISBackupPosSeller">
+      <SubType>Content</SubType>
+      <Name>ETISBackupPosSeller</Name>
+      <Link>Security Roles\ETISBackupPosSeller</Link>
+    </Content>
 </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.Common.targets" />
   <Import Project="$(BuildTasksDirectory)\Microsoft.Dynamics.Framework.Tools.BuildTasks.17.0.targets" />

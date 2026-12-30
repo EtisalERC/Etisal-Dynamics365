@@ -74,6 +74,9 @@ public class ETISStorePortalUser extends FormRun
 					<DataField>Active</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
+					<DataField>D365UserId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
 					<DataField>FailedLoginCount</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
@@ -306,6 +309,15 @@ public class ETISStorePortalUser extends FormRun
 						<DataField>ManagerReports</DataField>
 						<DataSource>ETISStorePortalUser</DataSource>
 					</AxFormControl>
+<AxFormControl xmlns=""
+	i:type="AxFormStringControl">
+	<Name>Header_D365UserId</Name>
+	<Type>String</Type>
+	<FormControlExtension
+		i:nil="true" />
+	<DataField>D365UserId</DataField>
+	<DataSource>ETISStorePortalUser</DataSource>
+</AxFormControl>
 				</Controls>
 				<ColumnsMode>Fill</ColumnsMode>
 				<FrameType>None</FrameType>

@@ -35,6 +35,9 @@
 		<AxSecurityDutyReference>
 			<Name>ETISWhatsAppMaintain</Name>
 		</AxSecurityDutyReference>
+		<AxSecurityDutyReference>
+			<Name>ETISBackupPosSell</Name>
+		</AxSecurityDutyReference>
 	</Duties>
 	<Privileges />
 	<SubRoles />

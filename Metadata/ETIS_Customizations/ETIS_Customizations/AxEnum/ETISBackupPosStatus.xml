@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISBackupPosStatus</Name>
+	<Help>@ETISBackupPos:StatusHelp</Help>
+	<Label>@ETISBackupPos:Status</Label>
+	<UseEnumValue>No</UseEnumValue>
+	<EnumValues>
+		<AxEnumValue>
+			<Name>Draft</Name>
+			<Label>@ETISBackupPos:StatusDraft</Label>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Sending</Name>
+			<Label>@ETISBackupPos:StatusSending</Label>
+			<Value>1</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Created</Name>
+			<Label>@ETISBackupPos:StatusCreated</Label>
+			<Value>2</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>Failed</Name>
+			<Label>@ETISBackupPos:StatusFailed</Label>
+			<Value>3</Value>
+		</AxEnumValue>
+	</EnumValues>
+	<IsExtensible>true</IsExtensible>
+</AxEnum>

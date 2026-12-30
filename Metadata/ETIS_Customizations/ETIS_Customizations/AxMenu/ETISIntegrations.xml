@@ -5,6 +5,18 @@
 	<Elements>
 		<AxMenuElement xmlns=""
 			i:type="AxMenuElementSubMenu">
+			<Name>BackupPos</Name>
+			<Label>@ETISBackupPos:Menu</Label>
+			<Elements>
+				<AxMenuElement xmlns=""
+					i:type="AxMenuElementMenuItem">
+					<Name>ETISBackupPosOrder</Name>
+					<MenuItemName>ETISBackupPosOrder</MenuItemName>
+				</AxMenuElement>
+			</Elements>
+		</AxMenuElement>
+		<AxMenuElement xmlns=""
+			i:type="AxMenuElementSubMenu">
 			<Name>CourierReturns</Name>
 			<Label>@ETISCourierReturn:Returns</Label>
 			<Elements>

@@ -1,0 +1,719 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISBackupPosTest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Tests the backup POS in company erc. Everything is made inside transactions that are rolled back; only rows of the API
+/// request log stay. Nothing is sent to Magento, WhatsApp or the tax provider.
+/// </summary>
+[SysTestTarget(classStr(ETISBackupPosService), UtilElementType::Class),
+ SysTestTransaction(TestTransactionMode::None),
+ SysTestCaseDataDependency('erc')]
+public class ETISBackupPosTest extends SysTestCase
+{
+    public const str TestUser       = 'TEST.BACKUPPOS';
+    public const str Warehouse      = 'E-Commerce';
+    public const str StoreCode      = 'E-Comm';
+    public const str OtherWarehouse = 'RET-Alex';
+    public const str SerialItem     = '5301AQDK';
+    public const str OtherItem      = '8806097657644';
+    public const str PlainItem      = 'TCLSPT766UG';
+    public const str NewPhone       = '01099911223';
+    public const str OldCustomer    = 'B2C-86136';
+    public const str TestBarCode      = 'BPOS-TEST-1';
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>seller</Name>
+				<Source><![CDATA[
+    private void seller(boolean _active = true, InventLocationId _warehouse = Warehouse)
+    {
+        ETISStorePortalUser             portalUser;
+        ETISStorePortalUserWarehouse    userWarehouse;
+
+        portalUser.initValue();
+        portalUser.UserId     = TestUser;
+        portalUser.D365UserId = curUserId();
+        portalUser.Active     = _active;
+        this.assertTrue(portalUser.validateWrite(), 'Portal user');
+        portalUser.insert();
+
+        if (_warehouse)
+        {
+            userWarehouse.UserId           = TestUser;
+            userWarehouse.InventLocationId = _warehouse;
+            userWarehouse.insert();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setPrice</Name>
+				<Source><![CDATA[
+    private void setPrice(ItemId _itemId, AmountCur _amount)
+    {
+        PriceDiscTable  price;
+        TransDate       today = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+
+        delete_from price
+            where price.Relation     == PriceType::PriceSales
+               && price.ItemRelation == _itemId;
+
+        price.clear();
+        price.Relation     = PriceType::PriceSales;
+        price.Module       = ModuleInventCustVend::Cust;
+        price.ItemCode     = PriceDiscProductCodeType::Table;
+        price.ItemRelation = _itemId;
+        price.AccountCode  = PriceDiscPartyCodeType::All;
+        price.Currency     = 'EGP';
+        price.UnitId       = InventTableModule::find(_itemId, ModuleInventPurchSales::Sales).UnitId;
+        price.InventDimId  = InventDim::inventDimIdBlank();
+        price.PriceUnit    = 1;
+        price.Amount       = _amount;
+        price.FromDate     = today - 1;
+        price.ToDate       = today + 1;
+        price.doInsert();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>newOrder</Name>
+				<Source><![CDATA[
+    private ETISBackupPosOrder newOrder(str _phone = NewPhone, str _name = 'Backup POS test customer')
+    {
+        ETISBackupPosOrder posOrder;
+
+        posOrder.initValue();
+        posOrder.InventLocationId = Warehouse;
+        posOrder.modifiedField(fieldNum(ETISBackupPosOrder, InventLocationId));
+        posOrder.Phone = _phone;
+        posOrder.modifiedField(fieldNum(ETISBackupPosOrder, Phone));
+
+        if (!posOrder.CustAccount)
+        {
+            posOrder.CustomerName = _name;
+        }
+        posOrder.PaymentMethod = 'CASH';
+        posOrder.insert();
+
+        return posOrder;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>freeSerial</Name>
+				<Source><![CDATA[
+    private InventSerialId freeSerial(ItemId _itemId, InventLocationId _warehouse, InventSerialId _not = '')
+    {
+        InventDim inventDim;
+        InventSum inventSum;
+
+        select firstonly inventDim
+            order by inventDim.inventSerialId
+            where inventDim.InventLocationId == _warehouse
+               && inventDim.inventSerialId   != ''
+               && inventDim.inventSerialId   != _not
+            exists join inventSum
+                where inventSum.InventDimId   == inventDim.inventDimId
+                   && inventSum.ItemId        == _itemId
+                   && inventSum.Closed        == NoYes::No
+                   && inventSum.AvailPhysical >= 1;
+
+        this.assertTrue(inventDim.inventSerialId != '', 'No free serial number of ' + _itemId);
+
+        return inventDim.inventSerialId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>create</Name>
+				<Source><![CDATA[
+    private ETISBackupPosOrder create(RefRecId _recId)
+    {
+        return new ETISBackupPosServiceForTest().create(_recId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>countOrders</Name>
+				<Source><![CDATA[
+    private int64 countOrders(ETISBackupPosOrder _posOrder)
+    {
+        SalesTable  salesTable;
+        CustRef     reference = ETISBackupPosService::customerReference(_posOrder);
+
+        select count(RecId) from salesTable
+            where salesTable.CustomerRef == reference;
+
+        return salesTable.RecId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>scenario</Name>
+				<Source><![CDATA[
+    private void scenario(str _name)
+    {
+        ETISBackupPosOrder      posOrder;
+        ETISBackupPosOrderLine  line;
+        ETISStorePortalUser     portalUser;
+        ETISStoreMapping        mapping;
+        InventSerialId          serialId;
+
+        if (_name != 'NoLink')
+        {
+            this.seller();
+        }
+        this.setPrice(SerialItem, 1000);
+        this.setPrice(PlainItem, 300);
+        posOrder = this.newOrder();
+
+        switch (_name)
+        {
+            case 'NoLink':
+                break;
+
+            case 'Inactive':
+                portalUser = ETISStorePortalUser::find(TestUser, true);
+                portalUser.Active = NoYes::No;
+                portalUser.doUpdate();
+                break;
+
+            case 'NotAssigned':
+                posOrder.InventLocationId = OtherWarehouse;
+                posOrder.doUpdate();
+                break;
+
+            case 'NoMapping':
+                ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+                mapping = ETISStoreMapping::find(Warehouse, true);
+                mapping.Active = NoYes::No;
+                mapping.doUpdate();
+                break;
+
+            case 'NoItems':
+                break;
+
+            case 'OtherWarehouseSerial':
+                this.setPrice(OtherItem, 500);
+                ETISBackupPosService::scan(posOrder.RecId, this.freeSerial(OtherItem, OtherWarehouse));
+                return;
+
+            case 'Unknown':
+                ETISBackupPosService::scan(posOrder.RecId, 'NO-SUCH-CODE');
+                return;
+
+            case 'NoPrice':
+                ETISBackupPosService::scan(posOrder.RecId, '5109BKDN');
+                return;
+
+            case 'MissingSerial':
+                ETISBackupPosService::scan(posOrder.RecId, SerialItem);
+                break;
+
+            case 'SerialTwice':
+                serialId = this.freeSerial(SerialItem, Warehouse);
+                ETISBackupPosService::scan(posOrder.RecId, serialId);
+                ETISBackupPosService::scan(posOrder.RecId, serialId);
+                return;
+
+            case 'SerialTwiceStored':
+                serialId = this.freeSerial(SerialItem, Warehouse);
+                line = ETISBackupPosService::scan(posOrder.RecId, serialId);
+                line.LineNum = 2;
+                line.doInsert();
+                break;
+
+            case 'TooMuch':
+                line = ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+                line.selectForUpdate(true);
+                line.reread();
+                line.Qty = 999;
+                line.doUpdate();
+                break;
+
+            case 'NoPayment':
+                ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+                posOrder = ETISBackupPosOrder::find(posOrder.RecId, true);
+                posOrder.PaymentMethod = 'NO-SUCH-METHOD';
+                posOrder.doUpdate();
+                break;
+
+            case 'ShortPhone':
+                ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+                posOrder = ETISBackupPosOrder::find(posOrder.RecId, true);
+                posOrder.Phone = '12345678';
+                posOrder.doUpdate();
+                break;
+
+            case 'WithoutVat':
+                CustTable custTable = CustTable::find(OldCustomer, true);
+                custTable.InclTax = NoYes::No;
+                custTable.doUpdate();
+                ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+                posOrder = ETISBackupPosOrder::find(posOrder.RecId, true);
+                posOrder.Phone = custTable.phone();
+                posOrder.doUpdate();
+                break;
+
+            case 'ChangeAfterCreate':
+                ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+                posOrder = ETISBackupPosOrder::find(posOrder.RecId, true);
+                posOrder.Status = ETISBackupPosStatus::Created;
+                posOrder.doUpdate();
+                ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+                return;
+        }
+
+        this.create(posOrder.RecId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refused</Name>
+				<Source><![CDATA[
+    /// The error rolls back everything the scenario made.
+    private void refused(str _scenario, str _expected)
+    {
+        int     start = infologLine();
+        boolean isRefused;
+        str     text;
+
+        try
+        {
+            ttsbegin;
+            this.scenario(_scenario);
+            ttsabort;
+        }
+        catch
+        {
+            isRefused = true;
+        }
+
+        for (int i = start + 1; i <= infologLine(); i++)
+        {
+            text += infolog.text(i) + ' | ';
+        }
+        infolog.clear(start);
+
+        this.assertTrue(isRefused, _scenario + ' must be refused. ' + text);
+        this.assertTrue(strScan(text, _expected, 1, strLen(text)) > 0, _scenario + ': ' + text);
+        this.assertFalse(ETISStorePortalUser::exist(TestUser), 'Not rolled back');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSellerRefused</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSellerRefused()
+    {
+        this.refused('NoLink', 'is not assigned to you');
+        this.refused('Inactive', 'is not assigned to you');
+        this.refused('NotAssigned', 'Warehouse RET-Alex is not assigned to you');
+        this.refused('NoMapping', 'Setup > Store mapping');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testOrderRefused</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testOrderRefused()
+    {
+        this.refused('NoItems', 'Add at least one item');
+        this.refused('OtherWarehouseSerial', 'is not a serial number available in warehouse E-Commerce');
+        this.refused('Unknown', 'an item number or a bar code');
+        this.refused('NoPrice', 'has no sales price today');
+        this.refused('MissingSerial', 'needs a serial number');
+        this.refused('SerialTwice', 'is on the order twice');
+        this.refused('SerialTwiceStored', 'is on the order twice');
+        this.refused('TooMuch', 'available in warehouse E-Commerce');
+        this.refused('NoPayment', 'is not active for this store');
+        this.refused('ShortPhone', 'at least 10 digits');
+        this.refused('WithoutVat', 'do not include VAT');
+        this.refused('ChangeAfterCreate', 'was already sent');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testSetupMessages</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testSetupMessages()
+    {
+        this.assertTrue(strScan(ETISBackupPosService::setupProblem(), 'is not linked to a store', 1, 500) > 0, 'No link');
+        this.assertEquals(0, conLen(ETISBackupPosService::assignedWarehouses()));
+
+        ttsbegin;
+        this.seller(false);
+        this.assertTrue(strScan(ETISBackupPosService::setupProblem(), 'is not active', 1, 500) > 0, 'Inactive');
+        this.assertEquals(0, conLen(ETISBackupPosService::assignedWarehouses()), 'Inactive');
+        ttsabort;
+
+        ttsbegin;
+        this.seller(true, '');
+        this.assertTrue(strScan(ETISBackupPosService::setupProblem(), 'has no warehouse', 1, 500) > 0, 'No warehouse');
+
+        ETISStorePortalUser second;
+        second.initValue();
+        second.UserId     = TestUser + '2';
+        second.D365UserId = curUserId();
+        this.assertFalse(second.validateWrite(), 'One D365 user on two portal users');
+        ttsabort;
+
+        ttsbegin;
+        this.seller();
+        this.assertEquals('', ETISBackupPosService::setupProblem());
+        ETISBackupPosOrder posOrder;
+        posOrder.initValue();
+        this.assertEquals(Warehouse, posOrder.InventLocationId, 'The only warehouse is filled in');
+        this.assertEquals(StoreCode, posOrder.StoreCode);
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testScan</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testScan()
+    {
+        ETISBackupPosOrder      posOrder;
+        ETISBackupPosOrderLine  line;
+        InventItemBarcode       barcode;
+        InventSerialId          first, second;
+
+        ttsbegin;
+
+        this.seller();
+        this.setPrice(SerialItem, 1000);
+        this.setPrice(PlainItem, 300);
+        posOrder = this.newOrder();
+        first    = this.freeSerial(SerialItem, Warehouse);
+        second   = this.freeSerial(SerialItem, Warehouse, first);
+
+        line = ETISBackupPosService::scan(posOrder.RecId, ' ' + first + ' ');
+        this.assertEquals(SerialItem, line.ItemId, 'Serial number');
+        this.assertEquals(first, line.InventSerialId);
+        this.assertEquals(1000, line.SalesPrice);
+
+        // By item number: the line waits for its serial number, and the next serial number goes there.
+        line = ETISBackupPosService::scan(posOrder.RecId, SerialItem);
+        this.assertEquals('', line.InventSerialId);
+        RecId waiting = line.RecId;
+        line = ETISBackupPosService::scan(posOrder.RecId, second);
+        this.assertEquals(waiting, line.RecId, 'Fills the waiting line');
+        this.assertEquals(second, line.InventSerialId);
+
+        line = ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+        this.assertEquals(1, line.Qty, 'Item number');
+
+        barcode.itemId      = PlainItem;
+        barcode.itemBarCode = TestBarCode;
+        barcode.inventDimId = InventDim::inventDimIdBlank();
+        barcode.doInsert();
+        line = ETISBackupPosService::scan(posOrder.RecId, TestBarCode);
+        this.assertEquals(PlainItem, line.ItemId, 'Bar code');
+        this.assertEquals(2, line.Qty, 'The same item gets one more');
+        this.assertEquals(600, line.LineAmount);
+
+        posOrder = ETISBackupPosOrder::find(posOrder.RecId);
+        this.assertEquals(2600, posOrder.TotalAmount, 'Total');
+
+        select firstonly forupdate line
+            where line.BackupPosOrder == posOrder.RecId
+               && line.ItemId         == PlainItem;
+        line.delete();
+        this.assertEquals(2000, ETISBackupPosOrder::find(posOrder.RecId).TotalAmount, 'Total after removing an item');
+
+        ETISBackupPosStockTmp stock = ETISBackupPosService::stock(Warehouse);
+        select firstonly stock where stock.ItemId == PlainItem;
+        this.assertTrue(stock.AvailableQty > 0 && stock.ItemName != '', 'Item lookup');
+        stock = ETISBackupPosService::stock(Warehouse, SerialItem);
+        select firstonly stock where stock.InventSerialId == first;
+        this.assertEquals(first, stock.InventSerialId, 'Serial number lookup');
+
+        posOrder = ETISBackupPosOrder::find(posOrder.RecId, true);
+        this.assertTrue(posOrder.validateDelete(), 'Draft can be deleted');
+        posOrder.delete();
+        select count(RecId) from line where line.BackupPosOrder == posOrder.RecId;
+        this.assertEquals(0, line.RecId, 'The items go with the order');
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testPriceChanged</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testPriceChanged()
+    {
+        ETISBackupPosOrder posOrder;
+
+        ttsbegin;
+
+        this.seller();
+        this.setPrice(PlainItem, 300);
+        posOrder = this.newOrder();
+        ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+        this.setPrice(PlainItem, 350);
+
+        posOrder = this.create(posOrder.RecId);
+        this.assertEquals(ETISBackupPosStatus::Draft, posOrder.Status, 'Not sent');
+        this.assertEquals(350, posOrder.TotalAmount, 'New total');
+        this.assertEquals(0, this.countOrders(posOrder), 'No order');
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sell</Name>
+				<Source><![CDATA[
+    /// Sells one piece with a serial number and two without, and checks everything that was made.
+    private ETISBackupPosOrder sell(str _phone)
+    {
+        ETISBackupPosOrder          posOrder;
+        SalesTable                  salesTable;
+        SalesLine                   salesLine;
+        CustInvoiceJour             custInvoiceJour;
+        LedgerJournalTrans          payment;
+        ETISWhatsAppNotification    notification;
+        ETISMagentoOutboundQueue    queue;
+        InventSerialId              serialId = this.freeSerial(SerialItem, Warehouse);
+
+        posOrder = this.newOrder(_phone);
+        ETISBackupPosService::scan(posOrder.RecId, serialId);
+        ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+        ETISBackupPosService::scan(posOrder.RecId, PlainItem);
+
+        posOrder = this.create(posOrder.RecId);
+        this.assertEquals(ETISBackupPosStatus::Created, posOrder.Status, posOrder.Message);
+        this.assertEquals('', posOrder.Message);
+        this.assertEquals(1600, posOrder.TotalAmount);
+        this.assertEquals(1600, posOrder.InvoiceAmount, 'Invoice amount');
+
+        SalesId salesId = posOrder.SalesId;
+        salesTable = SalesTable::find(salesId);
+        this.assertEquals(SalesStatus::Invoiced, salesTable.SalesStatus);
+        this.assertEquals('BACKUP-POS ' + posOrder.OrderNumber, salesTable.CustomerRef);
+        this.assertEquals('', salesTable.ETISMagentoOrderNumber, 'Magento order number');
+        this.assertEquals(Warehouse, salesTable.InventLocationId, 'Warehouse');
+        this.assertEquals(ETISOrderChannel::POS, salesTable.ETISOrderChannel);
+        this.assertEquals(ETISOrderType::PickupSameStore, salesTable.ETISOrderType);
+        this.assertEquals(StoreCode, salesTable.ETISSourceStoreCode);
+        this.assertEquals(curUserId(), salesTable.ETISOrderCreatedByUser);
+        this.assertEquals(posOrder.CustAccount, salesTable.CustAccount);
+
+        while select salesLine where salesLine.SalesId == salesId
+        {
+            this.assertEquals(Warehouse, salesLine.inventDim().InventLocationId, 'Line warehouse');
+        }
+
+        select firstonly custInvoiceJour where custInvoiceJour.SalesId == salesId;
+        this.assertEquals(posOrder.InvoiceId, custInvoiceJour.InvoiceId);
+
+        str paymentText = strFmt('Payment for sales order %1 CASH', salesId);
+        select firstonly payment where payment.Txt == paymentText;
+        this.assertEquals(1600, payment.AmountCurCredit, 'Payment');
+        this.assertEquals(posOrder.OrderNumber, payment.PaymReference, 'Payment reference');
+
+        // On-hand itself is only updated when the transaction is committed.
+        InventTrans inventTrans;
+        InventDim   inventDim;
+        select firstonly inventTrans
+            where inventTrans.ItemId      == SerialItem
+               && inventTrans.StatusIssue == StatusIssue::Sold
+               && inventTrans.InvoiceId   == custInvoiceJour.InvoiceId
+            join inventDim
+                where inventDim.inventDimId == inventTrans.InventDimId;
+        this.assertEquals(serialId, inventDim.inventSerialId, 'Serial number sold');
+        this.assertEquals(Warehouse, inventDim.InventLocationId, 'Sold from the warehouse');
+
+        select firstonly RecId from notification where notification.SalesId == salesId;
+        this.assertEquals(0, notification.RecId, 'WhatsApp');
+        select firstonly RecId from queue where queue.SalesId == salesId;
+        this.assertEquals(0, queue.RecId, 'Magento');
+        ETISCodSettlementTmp cod = ETISCodSettlementCalc::construct(dateNull(), dateNull()).run();
+        select firstonly cod where cod.SalesId == salesId;
+        this.assertEquals(0, cod.RecId, 'Cash on delivery report');
+
+        return posOrder;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testCreate</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testCreate()
+    {
+        ETISBackupPosOrder  posOrder, again;
+        CustTable           custTable;
+
+        ttsbegin;
+
+        this.seller();
+        this.setPrice(SerialItem, 1000);
+        this.setPrice(PlainItem, 300);
+
+        this.assertEquals('', conPeek(ETISBackupPosService::customerByPhone(NewPhone), 1), 'The test phone number is in use');
+        posOrder = this.sell(NewPhone);
+
+        custTable = CustTable::find(posOrder.CustAccount);
+        this.assertEquals('Backup POS test customer', custTable.name(), 'New customer');
+        this.assertEquals(NoYes::Yes, custTable.InclTax);
+
+        // Creating again gives the same order.
+        again = this.create(posOrder.RecId);
+        this.assertEquals(posOrder.SalesId, again.SalesId);
+
+        // After a crash before the result was saved.
+        again = ETISBackupPosOrder::find(posOrder.RecId, true);
+        again.Status        = ETISBackupPosStatus::Sending;
+        again.SalesId       = '';
+        again.InvoiceId     = '';
+        again.InvoiceAmount = 0;
+        again.doUpdate();
+        again = this.create(posOrder.RecId);
+        this.assertEquals(ETISBackupPosStatus::Created, again.Status);
+        this.assertEquals(posOrder.SalesId, again.SalesId, 'Send again');
+        this.assertEquals(posOrder.InvoiceId, again.InvoiceId);
+        this.assertEquals(1, this.countOrders(posOrder), 'One sales order only');
+
+        System.IO.MemoryStream receipt = ETISBackupPosService::receipt(posOrder.RecId);
+        this.assertTrue(receipt.get_Length() > 1000, 'Receipt');
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testExistingCustomer</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testExistingCustomer()
+    {
+        ttsbegin;
+
+        this.seller();
+        this.setPrice(SerialItem, 1000);
+        this.setPrice(PlainItem, 300);
+
+        str         phone   = CustTable::find(OldCustomer).phone();
+        CustAccount account = conPeek(ETISBackupPosService::customerByPhone(phone), 1);
+        this.assertTrue(account != '', 'Existing customer');
+        this.assertEquals(account, this.sell(phone).CustAccount);
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testWithoutAdministratorRights</Name>
+				<Source><![CDATA[
+    /// The administrator rights are switched off in this session only; no user or role is changed. What is left is less than
+    /// a user with the roles System user and Backup POS seller has.
+    [SysTestMethod]
+    public void testWithoutAdministratorRights()
+    {
+        boolean         isAdministrator;
+        AccessRight     customerRight, journalRight;
+        str             account;
+
+        ttsbegin;
+
+        this.seller();
+        this.setPrice(SerialItem, 1000);
+        this.setPrice(PlainItem, 300);
+
+        try
+        {
+            SecurityUtil::sysAdminMode(false);
+
+            SecurityRights rights = SecurityRights::construct();
+            isAdministrator = rights.isSystemAdministrator();
+            customerRight   = rights.menuItemAccessRight(SecurableType::MenuItemDisplay, menuItemDisplayStr(CustTableListPage));
+            journalRight    = rights.menuItemAccessRight(SecurableType::MenuItemDisplay, menuItemDisplayStr(LedgerJournalTable5));
+
+            account = this.sell(NewPhone).CustAccount;
+        }
+        finally
+        {
+            SecurityUtil::sysAdminMode(true);
+        }
+
+        info(strFmt('Administrator: %1. Customers: %2. Payment journal: %3. Customer made: %4', isAdministrator, customerRight, journalRight, account));
+        this.assertFalse(isAdministrator, 'Still administrator: this test proves nothing');
+        this.assertEquals(AccessRight::NoAccess, customerRight, 'Customers');
+
+        ttsabort;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openForm</Name>
+				<Source><![CDATA[
+    private void openForm(boolean _mayCreate)
+    {
+        FormRun formRun = classFactory.formRunClass(new Args(formStr(ETISBackupPosOrder)));
+
+        formRun.init();
+        formRun.run();
+        this.assertNotNull(formRun.design().controlName('ScanControl'), 'Scan');
+        this.assertNotNull(formRun.design().controlName('CreateButton'), 'Create');
+        FormDataSource formDataSource = formRun.dataSource(1);
+        this.assertEquals(_mayCreate, formDataSource.allowCreate(), 'New');
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testForms</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testForms()
+    {
+        this.openForm(false);
+
+        ttsbegin;
+        this.seller();
+        this.setPrice(PlainItem, 300);
+        ETISBackupPosService::scan(this.newOrder().RecId, PlainItem);
+        this.openForm(true);
+        ttsabort;
+
+        FormRun formRun = classFactory.formRunClass(new Args(formStr(ETISStorePortalUser)));
+        formRun.init();
+        formRun.run();
+        this.assertNotNull(formRun.design().controlName('Header_D365UserId'), 'D365 user');
+        formRun.close();
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

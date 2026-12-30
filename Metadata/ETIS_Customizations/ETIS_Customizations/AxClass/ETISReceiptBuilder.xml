@@ -38,6 +38,7 @@ public final class ETISReceiptBuilder
     boolean                 mixedRates;
     boolean                 isSample;           // made-up data, for the test message
     boolean                 isSampleInvoice;
+    boolean                 isBackupPos;        // sold in the backup POS: no Magento order number
     ETISWhatsAppLanguage    sampleLanguage;
 }
 ]]></Declaration>
@@ -56,6 +57,24 @@ public final class ETISReceiptBuilder
         {
             throw error("@ETISWhatsApp:InvoiceNotFound");
         }
+
+        return builder.build(SalesTable::find(_custInvoiceJour.SalesId), _custInvoiceJour);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>backupPosPdf</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The receipt of an order of the backup POS: the "Invoice order" PDF with the D365 order number, marked as not a tax
+    /// receipt while the tax authority has not accepted it.
+    /// </summary>
+    public static System.IO.MemoryStream backupPosPdf(CustInvoiceJour _custInvoiceJour)
+    {
+        ETISReceiptBuilder builder = new ETISReceiptBuilder();
+
+        builder.isBackupPos = true;
 
         return builder.build(SalesTable::find(_custInvoiceJour.SalesId), _custInvoiceJour);
     }
@@ -489,6 +508,11 @@ public final class ETISReceiptBuilder
 
         if (!taxLog.DocumentUuid || !(taxLog.Status == ETISTaxDocumentStatus::Submitted || taxLog.Status == ETISTaxDocumentStatus::Valid))
         {
+            if (isBackupPos)
+            {
+                this.centered('Not a tax receipt', SizeNormal, true);
+                y += 4;
+            }
             return;
         }
 
@@ -770,7 +794,7 @@ public final class ETISReceiptBuilder
         {
             this.pair('Invoice No.', custInvoiceJour.InvoiceId);
             this.pair('Date', created ? ETISReceiptBuilder::dateTimeText(created) : ETISSalesOrderService::dateText(custInvoiceJour.InvoiceDate));
-            this.pair('Order No.', salesTable.ETISMagentoOrderNumber);
+            this.pair('Order No.', isBackupPos ? salesTable.SalesId : salesTable.ETISMagentoOrderNumber);
             this.pair('POS S/N', parameters.PosSerialNumber ? parameters.PosSerialNumber : ETISTaxParameters::find().PosSerialNumber);
         }
         else

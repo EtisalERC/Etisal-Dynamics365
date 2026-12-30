@@ -1,0 +1,974 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISBackupPosService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Backup POS: a store user sells from D365 itself while the Magento POS is down.
+/// </summary>
+/// <remarks>
+/// The store portal decides which warehouses a D365 user may sell from (ETISStorePortalUser.D365UserId). The order, the
+/// invoice and the payment are made by ETISSalesOrderService, the same code as for a Magento order, without a Magento
+/// order number: so nothing is sent to Magento or WhatsApp, and the order is not in the cash on delivery report.
+/// </remarks>
+public class ETISBackupPosService
+{
+    /// Text before the order number in the customer reference of the sales order.
+    public const str  ReferencePrefix = 'BACKUP-POS ';
+    public const int  MinPhoneDigits  = 10;
+    public const real AmountTolerance = 0.05;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>construct</Name>
+				<Source><![CDATA[
+    public static ETISBackupPosService construct()
+    {
+        return new ETISBackupPosService();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assignedWarehouses</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The warehouses the current user may sell from, as assigned to the active store portal user linked to them.
+    /// </summary>
+    public static container assignedWarehouses()
+    {
+        container                       warehouses;
+        ETISStorePortalUser             portalUser = ETISStorePortalUser::findByD365User(curUserId());
+        ETISStorePortalUserWarehouse    userWarehouse;
+
+        if (portalUser.RecId && portalUser.Active)
+        {
+            while select InventLocationId from userWarehouse
+                order by InventLocationId
+                where userWarehouse.UserId == portalUser.UserId
+            {
+                warehouses += userWarehouse.InventLocationId;
+            }
+        }
+
+        return warehouses;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isAssigned</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks whether the current user may sell from a warehouse. Administrators have no exception.
+    /// </summary>
+    public static boolean isAssigned(InventLocationId _inventLocationId)
+    {
+        ETISStorePortalUser portalUser = ETISStorePortalUser::findByD365User(curUserId());
+
+        return portalUser.RecId != 0
+            && portalUser.Active == NoYes::Yes
+            && ETISStorePortalUserWarehouse::exist(portalUser.UserId, _inventLocationId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkWarehouse</Name>
+				<Source><![CDATA[
+    public static void checkWarehouse(InventLocationId _inventLocationId)
+    {
+        if (!ETISBackupPosService::isAssigned(_inventLocationId))
+        {
+            throw error(strFmt("Warehouse %1 is not assigned to you. Ask the administrator to assign it in Etisal integrations > Store portal > Store portal users.", _inventLocationId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setupProblem</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Why the current user cannot sell, with what the administrator must set up; empty when the user can sell.
+    /// </summary>
+    public static str setupProblem()
+    {
+        ETISStorePortalUser portalUser = ETISStorePortalUser::findByD365User(curUserId());
+
+        if (!portalUser.RecId)
+        {
+            return strFmt("You cannot sell yet: D365 user %1 is not linked to a store. The administrator must fill in the field D365 user in Etisal integrations > Store portal > Store portal users.", curUserId());
+        }
+
+        if (!portalUser.Active)
+        {
+            return strFmt("You cannot sell: store portal user %1 is not active. The administrator can activate it in Etisal integrations > Store portal > Store portal users.", portalUser.UserId);
+        }
+
+        if (!conLen(ETISBackupPosService::assignedWarehouses()))
+        {
+            return strFmt("You cannot sell yet: store portal user %1 has no warehouse. The administrator must add one in Etisal integrations > Store portal > Store portal users.", portalUser.UserId);
+        }
+
+        return '';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>storeProblem</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Why a warehouse cannot be used for sales; empty when its store mapping is complete.
+    /// </summary>
+    public static str storeProblem(InventLocationId _inventLocationId)
+    {
+        ETISStoreMapping store = ETISStoreMapping::find(_inventLocationId);
+
+        return store.RecId && store.Active && store.StoreCode
+            ? ''
+            : strFmt("Warehouse %1 has no active store code. Add it in Etisal integrations > Setup > Store mapping.", _inventLocationId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>available</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The quantity that can be sold now from a warehouse, at the location of the store mapping when it has one.
+    /// </summary>
+    /// <param name = "_serialId">Only this serial number; empty for the whole item.</param>
+    public static InventQty available(ItemId _itemId, InventLocationId _inventLocationId, InventSerialId _serialId = '')
+    {
+        InventSum       inventSum;
+        InventDim       inventDim;
+        WMSLocationId   locationId = ETISStoreMapping::find(_inventLocationId).WMSLocationId;
+
+        if (!_itemId || !_inventLocationId)
+        {
+            return 0;
+        }
+
+        select sum(AvailPhysical) from inventSum
+            where inventSum.ItemId == _itemId
+               && inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == _inventLocationId
+                   && (!locationId || inventDim.wMSLocationId  == locationId)
+                   && (!_serialId  || inventDim.inventSerialId == _serialId);
+
+        return inventSum.AvailPhysical;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>itemsOfSerial</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The items that have a serial number available in a warehouse: normally one.
+    /// </summary>
+    private static Set itemsOfSerial(InventSerialId _serialId, InventLocationId _inventLocationId)
+    {
+        Set             items = new Set(Types::String);
+        InventSum       inventSum;
+        InventDim       inventDim;
+        WMSLocationId   locationId = ETISStoreMapping::find(_inventLocationId).WMSLocationId;
+
+        while select ItemId from inventSum
+            where inventSum.Closed        == NoYes::No
+               && inventSum.AvailPhysical >= 1
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.inventSerialId   == _serialId
+                   && inventDim.InventLocationId == _inventLocationId
+                   && (!locationId || inventDim.wMSLocationId == locationId)
+        {
+            items.add(inventSum.ItemId);
+        }
+
+        return items;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>stock</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// What can be sold now from a warehouse, for the lookups.
+    /// </summary>
+    /// <param name = "_itemId">Empty: one row per item. Else one row per serial number of this item.</param>
+    public static ETISBackupPosStockTmp stock(InventLocationId _inventLocationId, ItemId _itemId = '')
+    {
+        ETISBackupPosStockTmp   stock;
+        InventSum               inventSum;
+        InventDim               inventDim;
+        WMSLocationId           locationId = ETISStoreMapping::find(_inventLocationId).WMSLocationId;
+
+        ETISBackupPosService::checkWarehouse(_inventLocationId);
+
+        if (_itemId)
+        {
+            while select sum(AvailPhysical) from inventSum
+                where inventSum.ItemId == _itemId
+                   && inventSum.Closed == NoYes::No
+                join inventSerialId from inventDim
+                    group by inventSerialId
+                    where inventDim.inventDimId      == inventSum.InventDimId
+                       && inventDim.InventLocationId == _inventLocationId
+                       && inventDim.inventSerialId   != ''
+                       && (!locationId || inventDim.wMSLocationId == locationId)
+            {
+                if (inventSum.AvailPhysical >= 1)
+                {
+                    stock.clear();
+                    stock.ItemId         = _itemId;
+                    stock.InventSerialId = inventDim.inventSerialId;
+                    stock.AvailableQty   = inventSum.AvailPhysical;
+                    stock.insert();
+                }
+            }
+
+            return stock;
+        }
+
+        while select ItemId, sum(AvailPhysical) from inventSum
+            group by ItemId
+            where inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == _inventLocationId
+                   && (!locationId || inventDim.wMSLocationId == locationId)
+        {
+            if (inventSum.AvailPhysical > 0)
+            {
+                stock.clear();
+                stock.ItemId       = inventSum.ItemId;
+                stock.ItemName     = InventTable::find(inventSum.ItemId).defaultProductName();
+                stock.AvailableQty = inventSum.AvailPhysical;
+                stock.insert();
+            }
+        }
+
+        return stock;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>price</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Today's sales price of an item for all customers, including VAT: the trade agreement (also used by the price upload),
+    /// else the base sales price of the item. Zero when the item has neither.
+    /// </summary>
+    public static SalesPrice price(ItemId _itemId)
+    {
+        PriceDiscTable      priceDiscTable;
+        InventTableModule   salesSetup = InventTableModule::find(_itemId, ModuleInventPurchSales::Sales);
+        InventDimId         blankDimId = InventDim::inventDimIdBlank();
+        TransDate           today      = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+        CurrencyCode        currency   = ETISSalesOrderService::DefaultCurrency;
+
+        // The same rule as ETISUploadedPriceCalc.currentPrice.
+        select firstonly priceDiscTable
+            order by FromDate desc
+            where priceDiscTable.Relation           == PriceType::PriceSales
+               && priceDiscTable.ItemCode           == PriceDiscProductCodeType::Table
+               && priceDiscTable.ItemRelation       == _itemId
+               && priceDiscTable.AccountCode        == PriceDiscPartyCodeType::All
+               && priceDiscTable.UnitId             == salesSetup.UnitId
+               && priceDiscTable.Currency           == currency
+               && priceDiscTable.InventDimId        == blankDimId
+               && priceDiscTable.QuantityAmountFrom <= 1
+               && priceDiscTable.QuantityAmountTo   == 0
+               && priceDiscTable.FromDate           <= today
+               && (priceDiscTable.ToDate            >= today || priceDiscTable.ToDate == dateNull());
+
+        if (priceDiscTable.RecId && priceDiscTable.price() > 0)
+        {
+            return priceDiscTable.price() / (priceDiscTable.PriceUnit ? priceDiscTable.PriceUnit : 1);
+        }
+
+        return max(0, salesSetup.price());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>customerByPhone</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The customer with a phone number: [account, number of customers with it]. The lowest account, as the customer API does.
+    /// </summary>
+    public static container customerByPhone(Phone _phone)
+    {
+        Set             accounts = ETISCustomerService::findCustomersByPhone(_phone);
+        SetEnumerator   enumerator = accounts.getEnumerator();
+
+        return enumerator.moveNext() ? [enumerator.current(), accounts.elements()] : ['', 0];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>scan</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Adds a scanned or typed code to an order: a serial number, an item number or an item bar code, in this order.
+    /// </summary>
+    public static ETISBackupPosOrderLine scan(RefRecId _backupPosOrder, str _text)
+    {
+        ETISBackupPosOrder      posOrder;
+        ETISBackupPosOrderLine  line;
+        ItemId                  itemId;
+        InventSerialId          serialId;
+        str                     text = strLRTrim(_text);
+
+        if (!text)
+        {
+            return line;
+        }
+
+        ttsbegin;
+
+        posOrder = ETISBackupPosOrder::lockOpen(_backupPosOrder);
+        ETISBackupPosService::checkWarehouse(posOrder.InventLocationId);
+
+        // A longer text would be cut and could match another serial number.
+        serialId = text;
+        if (serialId == text)
+        {
+            Set items = ETISBackupPosService::itemsOfSerial(serialId, posOrder.InventLocationId);
+
+            if (items.elements() > 1)
+            {
+                line = ETISBackupPosService::lineWithoutSerial(posOrder.RecId, items);
+
+                if (!line.RecId)
+                {
+                    throw error(strFmt("Several items have serial number %1. Scan or choose the item first, then the serial number.", text));
+                }
+                itemId = line.ItemId;
+            }
+            else if (items.elements() == 1)
+            {
+                SetEnumerator found = items.getEnumerator();
+                found.moveNext();
+                itemId = found.current();
+                line   = ETISBackupPosService::lineWithoutSerial(posOrder.RecId, items);
+            }
+        }
+
+        if (itemId)
+        {
+            // The serial number goes to the line that waits for it, when there is one.
+            if (line.RecId)
+            {
+                line.selectForUpdate(true);
+                line.reread();
+                line.InventSerialId = serialId;
+            }
+            else
+            {
+                line.initLine(posOrder.RecId, itemId);
+                line.InventSerialId = serialId;
+            }
+        }
+        else
+        {
+            itemId = ETISBackupPosService::findItem(text);
+
+            if (!itemId)
+            {
+                throw error(strFmt("%1 is not a serial number available in warehouse %2, an item number or a bar code.", text, posOrder.InventLocationId));
+            }
+
+            if (!ETISStorePortalTransfer::isSerialTracked(itemId))
+            {
+                select firstonly forupdate line
+                    where line.BackupPosOrder == posOrder.RecId
+                       && line.ItemId         == itemId;
+            }
+
+            if (line.RecId)
+            {
+                line.Qty += 1;
+            }
+            else
+            {
+                line.initLine(posOrder.RecId, itemId);
+            }
+        }
+
+        if (!line.validateWrite())
+        {
+            throw error(strFmt("%1 was not added.", text));
+        }
+
+        line.write();
+
+        ttscommit;
+
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lineWithoutSerial</Name>
+				<Source><![CDATA[
+    private static ETISBackupPosOrderLine lineWithoutSerial(RefRecId _backupPosOrder, Set _items)
+    {
+        ETISBackupPosOrderLine line;
+
+        while select line
+            order by LineNum
+            where line.BackupPosOrder == _backupPosOrder
+               && line.InventSerialId == ''
+        {
+            if (_items.in(line.ItemId))
+            {
+                return line;
+            }
+        }
+
+        line.clear();
+
+        return line;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findItem</Name>
+				<Source><![CDATA[
+    private static ItemId findItem(str _text)
+    {
+        InventItemBarcode   barcode;
+        ItemId              itemId = _text;
+        ItemBarCode         code   = _text;
+
+        if (itemId == _text)
+        {
+            itemId = InventTable::find(itemId).ItemId;
+
+            if (itemId)
+            {
+                return itemId;
+            }
+        }
+
+        if (code == _text)
+        {
+            select firstonly barcode
+                where barcode.itemBarCode == code
+                   && barcode.Blocked     == NoYes::No;
+        }
+
+        return barcode.itemId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refusesOpenTransaction</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The status must be committed before the order is sent; only the tests change this.
+    /// </summary>
+    protected boolean refusesOpenTransaction()
+    {
+        return true;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>create</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates the sales order, the invoice and the payment of a backup POS order. For an order that was sent but not
+    /// confirmed, the same request is sent again: the existing sales order is returned, never a second one.
+    /// </summary>
+    /// <returns>The backup POS order with the result. When a price changed, nothing is sent and the order stays open.</returns>
+    public ETISBackupPosOrder create(RefRecId _backupPosOrder)
+    {
+        ETISBackupPosOrder posOrder = ETISBackupPosOrder::find(_backupPosOrder);
+
+        if (this.refusesOpenTransaction() && appl.ttsLevel() != 0)
+        {
+            throw error("The order cannot be created inside another transaction.");
+        }
+
+        if (!posOrder.RecId)
+        {
+            throw error("The order does not exist any more.");
+        }
+
+        ETISBackupPosService::checkWarehouse(posOrder.InventLocationId);
+
+        if (posOrder.Status == ETISBackupPosStatus::Created)
+        {
+            info(strFmt("Sales order %1 was already created for this order.", posOrder.SalesId));
+            return posOrder;
+        }
+
+        if (posOrder.Status != ETISBackupPosStatus::Sending && !this.startSending(_backupPosOrder))
+        {
+            return ETISBackupPosOrder::find(_backupPosOrder);
+        }
+
+        return this.send(_backupPosOrder);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>startSending</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks the order and moves it to Sending. The row is locked, so two windows cannot both send it.
+    /// </summary>
+    /// <returns>false when a price changed: the lines have the new prices and the user must check the total first.</returns>
+    private boolean startSending(RefRecId _backupPosOrder)
+    {
+        ETISBackupPosOrder  posOrder;
+        AmountCur           oldTotal;
+        boolean             started;
+
+        ttsbegin;
+
+        posOrder = ETISBackupPosOrder::lockOpen(_backupPosOrder);
+        oldTotal = posOrder.TotalAmount;
+
+        if (!this.checkOrder(posOrder))
+        {
+            throw error("The order was not created. Correct it and try again.");
+        }
+
+        if (!this.refreshPrices(posOrder))
+        {
+            posOrder.StoreCode = ETISStoreMapping::find(posOrder.InventLocationId).StoreCode;
+            posOrder.SoldBy    = curUserId();
+            posOrder.Message   = '';
+            posOrder.Status    = ETISBackupPosStatus::Sending;
+            posOrder.doUpdate();
+            started = true;
+        }
+
+        ttscommit;
+
+        if (!started)
+        {
+            warning(strFmt("Prices changed: the total was %1 and is now %2. Nothing was created yet. Check the new total with the customer, then create the order again.",
+                oldTotal, ETISBackupPosOrder::find(_backupPosOrder).TotalAmount));
+        }
+
+        return started;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Checks everything that can be checked before sending; every problem is in the infolog.
+    /// </summary>
+    private boolean checkOrder(ETISBackupPosOrder _posOrder)
+    {
+        boolean                 ok = true;
+        ETISBackupPosOrderLine  line;
+        Set                     serials    = new Set(Types::String);
+        Map                     quantities = new Map(Types::String, Types::Real);
+        CustAccount             custAccount;
+        int                     lines, matches;
+        str                     storeProblem = ETISBackupPosService::storeProblem(_posOrder.InventLocationId);
+
+        if (storeProblem)
+        {
+            ok = checkFailed(storeProblem);
+        }
+        else if (!ETISPaymentMethodMapping::findByPaymentMethod(_posOrder.PaymentMethod, ETISStoreMapping::find(_posOrder.InventLocationId).StoreCode).RecId)
+        {
+            ok = checkFailed(_posOrder.PaymentMethod
+                ? strFmt("Payment method %1 is not active for this store.", _posOrder.PaymentMethod)
+                : "Choose the payment method.");
+        }
+
+        if (strLen(strKeep(_posOrder.Phone, '0123456789')) < MinPhoneDigits)
+        {
+            ok = checkFailed(strFmt("The phone number must have at least %1 digits.", MinPhoneDigits));
+        }
+        else
+        {
+            [custAccount, matches] = ETISBackupPosService::customerByPhone(_posOrder.Phone);
+
+            if (custAccount && CustTable::find(custAccount).InclTax == NoYes::No)
+            {
+                ok = checkFailed(strFmt("The prices of customer %1 do not include VAT, so the invoice would be higher than the total here. Ask the accountant to set Prices include sales tax on the customer.", custAccount));
+            }
+        }
+
+        if (!strLRTrim(_posOrder.CustomerName))
+        {
+            ok = checkFailed("Enter the name of the customer.");
+        }
+
+        while select line
+            order by LineNum
+            where line.BackupPosOrder == _posOrder.RecId
+        {
+            lines++;
+
+            if (line.Qty <= 0 || frac(line.Qty) != 0)
+            {
+                ok = checkFailed(strFmt("Item %1: the quantity must be a whole number above zero.", line.ItemId));
+            }
+
+            if (!ETISBackupPosService::price(line.ItemId))
+            {
+                ok = checkFailed(strFmt("Item %1 has no sales price today.", line.ItemId));
+            }
+
+            if (ETISStorePortalTransfer::isSerialTracked(line.ItemId))
+            {
+                str key = line.ItemId + '|' + line.InventSerialId;
+
+                if (!line.InventSerialId)
+                {
+                    ok = checkFailed(strFmt("Item %1 needs a serial number.", line.ItemId));
+                }
+                else if (serials.in(key))
+                {
+                    ok = checkFailed(strFmt("Serial number %1 is on the order twice.", line.InventSerialId));
+                }
+                else if (line.Qty != 1)
+                {
+                    ok = checkFailed(strFmt("Item %1: one line for each serial number, with quantity 1.", line.ItemId));
+                }
+                else if (ETISBackupPosService::available(line.ItemId, _posOrder.InventLocationId, line.InventSerialId) < 1)
+                {
+                    ok = checkFailed(strFmt("Serial number %1 of item %2 is not available in warehouse %3.", line.InventSerialId, line.ItemId, _posOrder.InventLocationId));
+                }
+
+                serials.add(key);
+            }
+            else
+            {
+                quantities.insert(line.ItemId, line.Qty + (quantities.exists(line.ItemId) ? quantities.lookup(line.ItemId) : 0));
+            }
+        }
+
+        if (!lines)
+        {
+            ok = checkFailed("Add at least one item.");
+        }
+
+        MapEnumerator enumerator = quantities.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            InventQty available = ETISBackupPosService::available(enumerator.currentKey(), _posOrder.InventLocationId);
+
+            if (enumerator.currentValue() > available)
+            {
+                ok = checkFailed(strFmt("Item %1: only %2 available in warehouse %3.", enumerator.currentKey(), available, _posOrder.InventLocationId));
+            }
+        }
+
+        return ok;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refreshPrices</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Reads the prices again.
+    /// </summary>
+    /// <returns>true if a price changed; the lines and the total then have the new prices.</returns>
+    private boolean refreshPrices(ETISBackupPosOrder _posOrder)
+    {
+        ETISBackupPosOrderLine  line;
+        boolean                 changed;
+
+        while select forupdate line
+            where line.BackupPosOrder == _posOrder.RecId
+        {
+            AmountCur oldAmount = line.LineAmount;
+
+            line.setPrice();
+
+            if (line.LineAmount != oldAmount || line.SalesPrice != line.orig().SalesPrice)
+            {
+                line.doUpdate();
+                changed = true;
+            }
+        }
+
+        // A total that does not follow the lines is also corrected first: it is the amount of the payment.
+        return _posOrder.updateTotal() || changed;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>customerReference</Name>
+				<Source><![CDATA[
+    public static CustRef customerReference(ETISBackupPosOrder _posOrder)
+    {
+        return ReferencePrefix + _posOrder.OrderNumber;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findSalesTable</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The sales order already created for a backup POS order. The request log alone is not enough: after a crash it can
+    /// miss an order that was committed.
+    /// </summary>
+    private SalesTable findSalesTable(ETISBackupPosOrder _posOrder)
+    {
+        SalesTable  salesTable;
+        CustRef     reference = ETISBackupPosService::customerReference(_posOrder);
+
+        if (_posOrder.CustAccount)
+        {
+            select firstonly salesTable
+                where salesTable.CustAccount == _posOrder.CustAccount
+                   && salesTable.CustomerRef == reference;
+        }
+
+        return salesTable;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>send</Name>
+				<Source><![CDATA[
+    private ETISBackupPosOrder send(RefRecId _backupPosOrder)
+    {
+        ETISBackupPosOrder              posOrder = ETISBackupPosOrder::find(_backupPosOrder);
+        SalesTable                      salesTable = this.findSalesTable(posOrder);
+        ETISCustomerFindOrCreateRequest customerRequest;
+        ETISSalesOrderCreateResponse    response;
+
+        if (salesTable.RecId)
+        {
+            return this.saveCreated(_backupPosOrder, salesTable.SalesId);
+        }
+
+        // No request ID: the phone number decides, as in the screen.
+        customerRequest = new ETISCustomerFindOrCreateRequest();
+        customerRequest.parmCompany(curExt());
+        customerRequest.parmPhone(posOrder.Phone);
+        customerRequest.parmName(posOrder.CustomerName);
+
+        ETISCustomerFindOrCreateResponse customer = new ETISCustomerService().findOrCreateCustomer(customerRequest);
+
+        if (!customer.parmSuccess())
+        {
+            return this.saveNotCreated(_backupPosOrder, ETISBackupPosStatus::Failed, customer.parmMessage());
+        }
+
+        // Saved before the order is sent, so that the order can be found again after a crash.
+        ttsbegin;
+        posOrder = ETISBackupPosOrder::find(_backupPosOrder, true);
+        posOrder.CustAccount = customer.parmCustomerAccount();
+        posOrder.doUpdate();
+        ttscommit;
+
+        ETISSalesOrderService salesOrderService = new ETISSalesOrderService();
+        salesOrderService.parmFillIssueDimensions(true);
+        response = salesOrderService.createSalesOrder(this.salesOrderRequest(posOrder));
+
+        if (response.parmSuccess())
+        {
+            return this.saveCreated(_backupPosOrder, response.parmSalesId());
+        }
+
+        salesTable = this.findSalesTable(posOrder);
+
+        if (salesTable.RecId)
+        {
+            return this.saveCreated(_backupPosOrder, salesTable.SalesId);
+        }
+
+        boolean stillRunning = strScan(response.parmMessage(), 'still being processed', 1, strLen(response.parmMessage())) != 0;
+
+        return this.saveNotCreated(_backupPosOrder, stillRunning ? ETISBackupPosStatus::Sending : ETISBackupPosStatus::Failed, response.parmMessage());
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>salesOrderRequest</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The request for the sales order service. The Magento order number stays empty on purpose.
+    /// </summary>
+    private ETISSalesOrderCreateContract salesOrderRequest(ETISBackupPosOrder _posOrder)
+    {
+        ETISSalesOrderCreateContract    contract = new ETISSalesOrderCreateContract();
+        ETISSalesOrderPaymentContract   payment  = new ETISSalesOrderPaymentContract();
+        List                            lines    = new List(Types::Class);
+        ETISBackupPosOrderLine          line;
+
+        contract.parmCompany(curExt());
+        contract.parmRequestId(_posOrder.OrderNumber);
+        contract.parmCustomerAccount(_posOrder.CustAccount);
+        contract.parmCustomerReference(ETISBackupPosService::customerReference(_posOrder));
+        contract.parmPostingOption(ETISSalesOrderService::PostingOptionInvoice);
+        contract.parmOrderChannel(enum2Symbol(enumNum(ETISOrderChannel), enum2int(ETISOrderChannel::POS)));
+        contract.parmOrderType(enum2Symbol(enumNum(ETISOrderType), enum2int(ETISOrderType::PickupSameStore)));
+        contract.parmSourceStoreCode(_posOrder.StoreCode);
+        contract.parmFulfillmentStoreCode(_posOrder.StoreCode);
+        contract.parmCreatedByUser(_posOrder.SoldBy);
+
+        while select line
+            order by LineNum
+            where line.BackupPosOrder == _posOrder.RecId
+        {
+            ETISSalesOrderLineContract lineContract = new ETISSalesOrderLineContract();
+
+            lineContract.parmItemId(line.ItemId);
+            lineContract.parmQuantity(line.Qty);
+            lineContract.parmSalesPrice(line.SalesPrice);
+
+            if (line.InventSerialId)
+            {
+                List serials = new List(Types::String);
+                serials.addEnd(line.InventSerialId);
+                lineContract.parmSerialNumbers(serials);
+            }
+
+            lines.addEnd(lineContract);
+        }
+        contract.parmLines(lines);
+
+        payment.parmPaymentMethod(_posOrder.PaymentMethod);
+        payment.parmAmount(_posOrder.TotalAmount);
+        payment.parmPaymentReference(_posOrder.PaymentReference ? _posOrder.PaymentReference : _posOrder.OrderNumber);
+        contract.parmPayment(payment);
+
+        return contract;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>saveCreated</Name>
+				<Source><![CDATA[
+    private ETISBackupPosOrder saveCreated(RefRecId _backupPosOrder, SalesId _salesId)
+    {
+        ETISBackupPosOrder  posOrder;
+        CustInvoiceJour     custInvoiceJour;
+
+        select firstonly custInvoiceJour
+            order by RecId desc
+            where custInvoiceJour.SalesId == _salesId;
+
+        ttsbegin;
+
+        posOrder = ETISBackupPosOrder::find(_backupPosOrder, true);
+        posOrder.Status        = ETISBackupPosStatus::Created;
+        posOrder.SalesId       = _salesId;
+        posOrder.InvoiceId     = custInvoiceJour.InvoiceId;
+        posOrder.InvoiceAmount = custInvoiceJour.InvoiceAmount;
+        posOrder.Message       = '';
+
+        if (!custInvoiceJour.RecId)
+        {
+            posOrder.Message = "The sales order exists but has no invoice. Tell the accountant.";
+        }
+        else if (abs(posOrder.InvoiceAmount - posOrder.TotalAmount) >= AmountTolerance)
+        {
+            posOrder.Message = strFmt("The invoice amount %1 is different from the total %2. Tell the accountant.", posOrder.InvoiceAmount, posOrder.TotalAmount);
+        }
+
+        posOrder.doUpdate();
+
+        ttscommit;
+
+        if (posOrder.Message)
+        {
+            warning(posOrder.Message);
+        }
+
+        return posOrder;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>saveNotCreated</Name>
+				<Source><![CDATA[
+    private ETISBackupPosOrder saveNotCreated(RefRecId _backupPosOrder, ETISBackupPosStatus _status, str _message)
+    {
+        ETISBackupPosOrder posOrder;
+
+        ttsbegin;
+
+        posOrder = ETISBackupPosOrder::find(_backupPosOrder, true);
+
+        // Another window may have finished it in the meantime.
+        if (posOrder.Status != ETISBackupPosStatus::Created)
+        {
+            posOrder.Status  = _status;
+            posOrder.Message = subStr(_message, 1, 255);
+            posOrder.doUpdate();
+        }
+
+        ttscommit;
+
+        if (posOrder.Status != ETISBackupPosStatus::Created)
+        {
+            warning(_message);
+        }
+
+        return posOrder;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>receipt</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The receipt of a created order, as a PDF.
+    /// </summary>
+    public static System.IO.MemoryStream receipt(RefRecId _backupPosOrder)
+    {
+        ETISBackupPosOrder  posOrder = ETISBackupPosOrder::find(_backupPosOrder);
+        CustInvoiceJour     custInvoiceJour;
+
+        ETISBackupPosService::checkWarehouse(posOrder.InventLocationId);
+
+        select firstonly custInvoiceJour
+            order by RecId desc
+            where custInvoiceJour.SalesId   == posOrder.SalesId
+               && custInvoiceJour.InvoiceId == posOrder.InvoiceId;
+
+        if (posOrder.Status != ETISBackupPosStatus::Created || !posOrder.InvoiceId || !custInvoiceJour.RecId)
+        {
+            throw error("The receipt can be printed after the order is created and invoiced.");
+        }
+
+        return ETISReceiptBuilder::backupPosPdf(custInvoiceJour);
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
