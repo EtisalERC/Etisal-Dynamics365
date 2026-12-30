@@ -26,12 +26,33 @@ public class ETISBackupPosTest extends SysTestCase
 ]]></Declaration>
 		<Methods>
 			<Method>
+				<Name>unlink</Name>
+				<Source><![CDATA[
+    /// The user who runs the tests may be linked to a store: takes the link away until the transaction is rolled back.
+    private void unlink()
+    {
+        ETISStorePortalUser linkedUser;
+        UserId              userId = curUserId();
+
+        this.assertTrue(appl.ttsLevel() > 0, 'Not in a transaction');
+
+        linkedUser.skipDataMethods(true);
+        update_recordset linkedUser
+            setting D365UserId = ''
+            where linkedUser.D365UserId == userId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>seller</Name>
 				<Source><![CDATA[
     private void seller(boolean _active = true, InventLocationId _warehouse = Warehouse)
     {
         ETISStorePortalUser             portalUser;
         ETISStorePortalUserWarehouse    userWarehouse;
+
+        this.unlink();
 
         portalUser.initValue();
         portalUser.UserId     = TestUser;
@@ -179,6 +200,7 @@ public class ETISBackupPosTest extends SysTestCase
         switch (_name)
         {
             case 'NoLink':
+                this.unlink();
                 break;
 
             case 'Inactive':
@@ -354,8 +376,11 @@ public class ETISBackupPosTest extends SysTestCase
     [SysTestMethod]
     public void testSetupMessages()
     {
+        ttsbegin;
+        this.unlink();
         this.assertTrue(strScan(ETISBackupPosService::setupProblem(), 'is not linked to a store', 1, 500) > 0, 'No link');
         this.assertEquals(0, conLen(ETISBackupPosService::assignedWarehouses()));
+        ttsabort;
 
         ttsbegin;
         this.seller(false);
@@ -696,7 +721,10 @@ public class ETISBackupPosTest extends SysTestCase
     [SysTestMethod]
     public void testForms()
     {
+        ttsbegin;
+        this.unlink();
         this.openForm(false);
+        ttsabort;
 
         ttsbegin;
         this.seller();
