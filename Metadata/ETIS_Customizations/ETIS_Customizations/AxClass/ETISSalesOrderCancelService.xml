@@ -4,18 +4,22 @@
 	<SourceCode>
 		<Declaration><![CDATA[
 /// <summary>
-/// Custom service that cancels an open Magento order.
+/// Custom service that cancels a Magento order: an open order is cancelled, an invoiced order is returned.
 /// Exposed as /api/services/ETISSalesOrderServices/ETISSalesOrderCancelService/cancelSalesOrder.
 /// </summary>
 /// <remarks>
-/// Only an order that is still completely open can be cancelled: nothing picked, shipped or invoiced.
-/// The reason is optional. The order stays in Dynamics 365 with status Canceled and its reservations are released.
-/// A payment of the order is left as it is: nothing is refunded or reversed.
+/// Open means nothing picked, shipped or invoiced. The order gets status Canceled and its reservations are released.
+/// A payment of an open order is left as it is: nothing is refunded or reversed.
+/// A completely invoiced order is returned at once: the stock comes back, a credit note is posted and its payments are
+/// returned, see ETISSalesOrderReturn and ETISSalesOrderRefund. The order itself keeps status Invoiced.
+/// An order in between (picked, shipped or partly invoiced) is refused.
+/// The reason is optional.
 /// A repeated call changes nothing and answers Existing.
 /// </remarks>
 public class ETISSalesOrderCancelService
 {
     public const str StatusCancelled = 'Cancelled';
+    public const str StatusReturned  = 'Returned';
     public const str StatusExisting  = 'Existing';
     public const str StatusError     = 'Error';
 }
@@ -25,10 +29,10 @@ public class ETISSalesOrderCancelService
 				<Name>cancelSalesOrder</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Cancels an open sales order.
+    /// Cancels an open sales order, or returns an invoiced one.
     /// </summary>
     /// <param name = "_contract">The order and, when there is one, the reason.</param>
-    /// <returns>The cancelled order, or the reason why it was not cancelled.</returns>
+    /// <returns>The cancelled or returned order, or the reason why nothing was done.</returns>
     public ETISSalesOrderCancelResponse cancelSalesOrder(ETISSalesOrderCancelRequest _contract)
     {
         ETISSalesOrderCancelResponse response;
@@ -123,25 +127,62 @@ public class ETISSalesOrderCancelService
     private ETISSalesOrderCancelResponse process(ETISSalesOrderCancelRequest _contract)
     {
         ETISSalesOrderCancelResponse response;
+        str notes;
 
         ttsbegin;
 
-        // Locks the order: a second call for the same order waits here, then finds it cancelled.
-        SalesTable  salesTable  = this.findOrder(_contract);
-        boolean     isDuplicate = salesTable.SalesStatus == SalesStatus::Canceled;
+        // Locks the order: a second call for the same order waits here, then finds it cancelled or returned.
+        SalesTable              salesTable  = this.findOrder(_contract);
+        boolean                 isDuplicate = salesTable.SalesStatus == SalesStatus::Canceled || salesTable.ETISReturnSalesId != '';
+        ETISCancellationReason  reason      = strLRTrim(_contract.parmCancellationReason());
 
         if (!isDuplicate)
         {
-            ETISSalesOrderCancelService::checkOpen(salesTable);
+            if (salesTable.SalesStatus == SalesStatus::Invoiced)
+            {
+                notes = this.returnOrder(salesTable.SalesId, reason);
+            }
+            else
+            {
+                ETISSalesOrderCancelService::checkOpen(salesTable);
 
-            this.cancelOrder(salesTable.SalesId, strLRTrim(_contract.parmCancellationReason()));
+                this.cancelOrder(salesTable.SalesId, reason);
+            }
         }
 
-        response = this.buildResponse(salesTable.SalesId, isDuplicate);
+        response = this.buildResponse(salesTable.SalesId, isDuplicate, notes);
 
         ttscommit;
 
         return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>returnOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Returns an invoiced order: the stock, the invoice and the payments, all or nothing.
+    /// </summary>
+    /// <returns>What finance still has to look at; empty when everything is returned.</returns>
+    private str returnOrder(SalesId _salesId, ETISCancellationReason _reason)
+    {
+        SalesTable              salesTable  = SalesTable::find(_salesId);
+        ETISSalesOrderReturn    orderReturn = ETISSalesOrderReturn::newFromSalesTable(salesTable);
+
+        orderReturn.run();
+
+        ETISSalesOrderRefund refund = ETISSalesOrderRefund::newFromReturn(salesTable, orderReturn);
+        refund.run();
+
+        salesTable = SalesTable::find(_salesId, true);
+        salesTable.ETISReturnSalesId      = orderReturn.returnOrder().SalesId;
+        salesTable.ETISCancellationReason = _reason;
+        salesTable.ETISCancelledDateTime  = DateTimeUtil::utcNow();
+        salesTable.update();
+
+        return refund.notes();
     }
 
 ]]></Source>
@@ -211,9 +252,9 @@ public class ETISSalesOrderCancelService
         select firstonly InvoiceId from invoiceTrans
             where invoiceTrans.OrigSalesId == _salesTable.SalesId;
 
-        if (_salesTable.SalesStatus == SalesStatus::Invoiced || invoiceTrans.InvoiceId)
+        if (invoiceTrans.InvoiceId)
         {
-            throw error(strFmt("Order %1 is already invoiced, so it cannot be cancelled.", _salesTable.SalesId));
+            throw error(strFmt("Order %1 is only partly invoiced, so it cannot be cancelled or returned automatically.", _salesTable.SalesId));
         }
 
         while select packingSlip
@@ -315,31 +356,94 @@ public class ETISSalesOrderCancelService
 			<Method>
 				<Name>buildResponse</Name>
 				<Source><![CDATA[
-    private ETISSalesOrderCancelResponse buildResponse(SalesId _salesId, boolean _isDuplicate)
+    private ETISSalesOrderCancelResponse buildResponse(SalesId _salesId, boolean _isDuplicate, str _notes)
     {
         ETISSalesOrderCancelResponse response = new ETISSalesOrderCancelResponse();
-        SalesTable      salesTable = SalesTable::find(_salesId);
-        LedgerJournalId paymentJournalNum = ETISSalesOrderCancelService::paymentJournal(salesTable);
-        str             message = _isDuplicate
-            ? strFmt("Sales order %1 was already cancelled. Nothing was changed.", _salesId)
-            : strFmt("Sales order %1 is cancelled.", _salesId);
-
-        if (paymentJournalNum)
-        {
-            message += ' ' + strFmt("Its payment in journal %1 is not refunded or reversed.", paymentJournalNum);
-        }
+        SalesTable  salesTable = SalesTable::find(_salesId);
+        str         message;
 
         response.parmSuccess(true);
-        response.parmStatus(_isDuplicate ? StatusExisting : StatusCancelled);
         response.parmIsDuplicate(_isDuplicate);
-        response.parmMessage(message);
         response.parmCompany(salesTable.DataAreaId);
         response.parmMagentoOrderNumber(salesTable.ETISMagentoOrderNumber);
         response.parmSalesId(salesTable.SalesId);
         response.parmSalesStatus(enum2Symbol(enumNum(SalesStatus), enum2int(salesTable.SalesStatus)));
         response.parmCancellationReason(salesTable.ETISCancellationReason);
 
+        if (salesTable.ETISReturnSalesId)
+        {
+            response.parmStatus(_isDuplicate ? StatusExisting : StatusReturned);
+            message = this.addReturn(response, salesTable, _isDuplicate);
+        }
+        else
+        {
+            LedgerJournalId paymentJournalNum = ETISSalesOrderCancelService::paymentJournal(salesTable);
+
+            response.parmStatus(_isDuplicate ? StatusExisting : StatusCancelled);
+            message = _isDuplicate
+                ? strFmt("Sales order %1 was already cancelled. Nothing was changed.", _salesId)
+                : strFmt("Sales order %1 is cancelled.", _salesId);
+
+            if (paymentJournalNum)
+            {
+                message += ' ' + strFmt("Its payment in journal %1 is not refunded or reversed.", paymentJournalNum);
+            }
+        }
+
+        response.parmMessage(message + (_notes ? ' ' + _notes : ''));
+
         return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addReturn</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fills in the return order, the credit note and the refund of a returned order.
+    /// </summary>
+    /// <returns>The message.</returns>
+    private str addReturn(ETISSalesOrderCancelResponse _response, SalesTable _salesTable, boolean _isDuplicate)
+    {
+        CustInvoiceJour creditNote;
+        AmountCur       refunded;
+        boolean         posted = true;
+        str             journals;
+
+        select firstonly creditNote
+            order by RecId desc
+            where creditNote.SalesId == _salesTable.ETISReturnSalesId;
+
+        ListEnumerator enumerator = ETISSalesOrderRefund::journalLines(_salesTable, ETISSalesOrderRefund::refundText(_salesTable.SalesId)).getEnumerator();
+        while (enumerator.moveNext())
+        {
+            LedgerJournalTrans journalTrans = LedgerJournalTrans::findRecId(enumerator.current(), false);
+
+            refunded += journalTrans.AmountCurDebit;
+            journals += (journals ? ', ' : '') + journalTrans.JournalNum;
+            posted    = posted && LedgerJournalTable::find(journalTrans.JournalNum).Posted;
+        }
+
+        _response.parmReturnSalesId(_salesTable.ETISReturnSalesId);
+        _response.parmCreditNoteId(creditNote.InvoiceId);
+        _response.parmCreditNoteAmount(-creditNote.InvoiceAmount);
+        _response.parmRefundJournalNum(journals);
+        _response.parmRefundAmount(refunded);
+        _response.parmRefundPosted(journals != '' && posted);
+
+        str message = _isDuplicate
+            ? strFmt("Sales order %1 was already returned with order %2, credit note %3. Nothing was changed.", _salesTable.SalesId, _salesTable.ETISReturnSalesId, creditNote.InvoiceId)
+            : strFmt("Sales order %1 is returned with order %2, credit note %3.", _salesTable.SalesId, _salesTable.ETISReturnSalesId, creditNote.InvoiceId);
+
+        if (journals)
+        {
+            message += ' ' + (posted
+                ? strFmt("The payment is returned in journal %1.", journals)
+                : strFmt("The refund is in journal %1, which finance still has to post.", journals));
+        }
+
+        return message;
     }
 
 ]]></Source>

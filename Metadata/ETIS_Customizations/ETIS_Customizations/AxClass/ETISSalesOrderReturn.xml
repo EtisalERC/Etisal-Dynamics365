@@ -1,0 +1,367 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderReturn</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Returns an invoiced Magento order: takes the stock back and posts the credit note, in one step.
+/// </summary>
+/// <remarks>
+/// Creates a sales order with the invoiced lines as negative quantities, each linked to the line it returns, and invoices it.
+/// Price, discount, tax, serial numbers, warehouse and financial dimensions come from the original invoice.
+/// The stock returns at once: the cancellation in Magento is the store's confirmation that it has the products.
+/// What is still open of the original invoice is settled with the credit note; ETISSalesOrderRefund returns the payments.
+/// Runs inside the transaction of the caller, so a failure leaves nothing behind.
+/// </remarks>
+public final class ETISSalesOrderReturn
+{
+    SalesTable      original;
+    SalesTable      returnTable;
+    CustInvoiceJour creditNote;
+
+    /// Record IDs of the invoices of the order.
+    Set             invoices;
+
+    /// Record IDs of the customer transactions of these invoices.
+    Set             invoiceTransactions;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newFromSalesTable</Name>
+				<Source><![CDATA[
+    public static ETISSalesOrderReturn newFromSalesTable(SalesTable _salesTable)
+    {
+        ETISSalesOrderReturn orderReturn = new ETISSalesOrderReturn();
+        orderReturn.init(_salesTable);
+
+        return orderReturn;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(SalesTable _salesTable)
+    {
+        original            = _salesTable;
+        invoices            = new Set(Types::Int64);
+        invoiceTransactions = new Set(Types::Int64);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>returnOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The sales order that returns the products; filled by run.
+    /// </summary>
+    public SalesTable returnOrder()
+    {
+        return returnTable;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>creditNote</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The posted credit note; filled by run.
+    /// </summary>
+    public CustInvoiceJour creditNote()
+    {
+        return creditNote;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>invoiceTransactions</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The customer transactions of the original invoices; filled by run.
+    /// </summary>
+    public Set invoiceTransactions()
+    {
+        return invoiceTransactions;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Returns the whole order.
+    /// </summary>
+    public void run()
+    {
+        if (appl.ttsLevel() == 0)
+        {
+            throw error(Error::wrongUseOfFunction(funcName()));
+        }
+
+        List lines = this.linesToReturn();
+
+        this.createHeader();
+
+        ListEnumerator enumerator = lines.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            this.createLine(CustInvoiceTrans::findRecId(enumerator.current()));
+        }
+
+        this.markInvoices();
+
+        creditNote = new ETISSalesOrderService().postInvoice(returnTable.SalesId);
+
+        this.checkAmount();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>linesToReturn</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Collects the invoiced lines and throws when a part of the order is returned already.
+    /// </summary>
+    /// <returns>Record IDs of the invoice lines.</returns>
+    private List linesToReturn()
+    {
+        CustInvoiceTrans    invoiceTrans;
+        SalesLine           returnedLine;
+        List                lines = new List(Types::Int64);
+
+        while select invoiceTrans
+            order by InvoiceDate, InvoiceId, LineNum
+            where invoiceTrans.OrigSalesId == original.SalesId
+        {
+            if (invoiceTrans.Qty < 0)
+            {
+                throw error(strFmt("Order %1 already has credit note %2, so it cannot be returned automatically. Return the rest in Dynamics 365.",
+                    original.SalesId, invoiceTrans.InvoiceId));
+            }
+
+            if (invoiceTrans.InventTransId)
+            {
+                select firstonly SalesId from returnedLine
+                    where returnedLine.InventTransIdReturn == invoiceTrans.InventTransId
+                       && returnedLine.SalesStatus         != SalesStatus::Canceled;
+
+                if (returnedLine.SalesId)
+                {
+                    throw error(strFmt("Order %1 is already returned, in full or in part, with order %2 in Dynamics 365. Nothing was changed.",
+                        original.SalesId, returnedLine.SalesId));
+                }
+            }
+
+            lines.addEnd(invoiceTrans.RecId);
+            this.addInvoice(invoiceTrans.custInvoiceJour());
+        }
+
+        if (!lines.elements())
+        {
+            throw error(strFmt("Order %1 has no invoice to return.", original.SalesId));
+        }
+
+        return lines;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addInvoice</Name>
+				<Source><![CDATA[
+    private void addInvoice(CustInvoiceJour _invoice)
+    {
+        if (!_invoice.RecId)
+        {
+            throw error(strFmt("The invoice of order %1 could not be found.", original.SalesId));
+        }
+
+        if (!invoices.in(_invoice.RecId))
+        {
+            invoices.add(_invoice.RecId);
+
+            CustTrans custTrans = _invoice.custTrans();
+            while (custTrans)
+            {
+                invoiceTransactions.add(custTrans.RecId);
+                next custTrans;
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createHeader</Name>
+				<Source><![CDATA[
+    private void createHeader()
+    {
+        SetEnumerator enumerator = invoices.getEnumerator();
+        enumerator.moveNext();
+
+        returnTable.clear();
+        returnTable.SalesId = NumberSeq::newGetNum(SalesParameters::numRefSalesId()).num();
+        returnTable.initValue(SalesType::Sales);
+        returnTable.CustAccount = original.CustAccount;
+        returnTable.initFromCustTable();
+        returnTable.InvoiceAccount = original.InvoiceAccount;
+        returnTable.initFromCustInvoiceJour(CustInvoiceJour::findRecId(enumerator.current()));
+
+        returnTable.InventSiteId          = original.InventSiteId;
+        returnTable.InventLocationId      = original.InventLocationId;
+        returnTable.DefaultDimension      = original.DefaultDimension;
+        returnTable.DeliveryPostalAddress = original.DeliveryPostalAddress;
+        returnTable.DeliveryName          = original.DeliveryName;
+        returnTable.CustomerRef           = original.CustomerRef;
+        returnTable.PurchOrderFormNum     = original.PurchOrderFormNum;
+        returnTable.SalesPoolId           = original.SalesPoolId;
+        returnTable.DiscPercent           = original.DiscPercent;
+        returnTable.EndDisc               = original.EndDisc;
+        returnTable.Reservation           = ItemReservation::None;
+        returnTable.SettleVoucher         = SettlementType::None;
+
+        // Where the sale came from, so that the reports show the return in the same place. The Magento order number stays
+        // on the original order only: an order is found by it.
+        returnTable.ETISOrderChannel         = original.ETISOrderChannel;
+        returnTable.ETISOrderType            = original.ETISOrderType;
+        returnTable.ETISSourceStoreCode      = original.ETISSourceStoreCode;
+        returnTable.ETISFulfillmentStoreCode = original.ETISFulfillmentStoreCode;
+        returnTable.ETISReturnOfSalesId      = original.SalesId;
+
+        if (!returnTable.validateWrite())
+        {
+            throw error(strFmt("The return of order %1 could not be validated.", original.SalesId));
+        }
+
+        returnTable.insert();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createLine</Name>
+				<Source><![CDATA[
+    private void createLine(CustInvoiceTrans _invoiceTrans)
+    {
+        SalesLine salesLine;
+
+        salesLine.SalesId = returnTable.SalesId;
+        salesLine.initValue(returnTable.SalesType);
+        salesLine.initFromSalesTable(returnTable);
+        salesLine.ItemId = _invoiceTrans.ItemId;
+
+        // Negative quantity; the price, discount, tax, warehouse, status and dimensions of the invoice line.
+        salesLine.initFromCustInvoiceTrans(_invoiceTrans, true, true, true, -_invoiceTrans.Qty, -_invoiceTrans.PdsCWQty);
+
+        // The link gives the stock its original cost, and names the original invoice in the tax document.
+        salesLine.InventTransIdReturn     = _invoiceTrans.InventTransId;
+        salesLine.RefReturnInvoiceTrans_W = _invoiceTrans.RecId;
+        salesLine.Reservation             = ItemReservation::None;
+        salesLine.setPriceDiscChangePolicy(PriceDiscSystemSource::CopyFromSalesOrder);
+        salesLine.LineAmount = salesLine.calcLineAmount();
+
+        salesLine.createLine(
+            true,       // validation
+            false,      // initFromSalesTable: done above
+            false,      // initFromInventTable: done above
+            true,       // calcInventQty
+            false,      // searchMarkup
+            false);     // searchPrice: the price of the invoice
+
+        // The serial numbers sold on the invoice line are the ones that come back.
+        if (salesLine.isStocked())
+        {
+            InventTransInvoice::updateDimensionsFromInvoice(
+                InventTransOrigin::findByInventTransId(_invoiceTrans.InventTransId).RecId,
+                _invoiceTrans.InvoiceId,
+                _invoiceTrans.InvoiceDate,
+                InventTransOriginSalesLine::findInventTransOriginId(salesLine.DataAreaId, salesLine.InventTransId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>markInvoices</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Marks what is still open of the original invoices, so that posting the credit note settles it.
+    /// </summary>
+    /// <remarks>
+    /// An amount that a payment journal already marks is left to that journal: ETISSalesOrderRefund covers it.
+    /// </remarks>
+    private void markInvoices()
+    {
+        SpecTransManager    specTransManager = SpecTransManager::newFromSpec(returnTable);
+        CustTransOpen       custTransOpen;
+        boolean             marked;
+
+        SetEnumerator enumerator = invoiceTransactions.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            RefRecId custTransRecId = enumerator.current();
+
+            while select custTransOpen
+                where custTransOpen.RefRecId == custTransRecId
+            {
+                AmountCur amount = specTransManager.findUnmarkedAmountForRef(
+                    custTransOpen.AmountCur, custTransOpen.DataAreaId, custTransOpen.TableId, custTransOpen.RecId);
+
+                if (amount > 0)
+                {
+                    specTransManager.insert(
+                        custTransOpen.DataAreaId,
+                        custTransOpen.TableId,
+                        custTransOpen.RecId,
+                        amount,
+                        CustTrans::find(custTransRecId).CurrencyCode);
+                    marked = true;
+                }
+            }
+        }
+
+        if (marked)
+        {
+            returnTable = SalesTable::find(returnTable.SalesId, true);
+            returnTable.SettleVoucher = SettlementType::SelectedTransact;
+            returnTable.update();
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkAmount</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Throws when the credit note is not exactly the invoiced amount, for example because of charges added by hand.
+    /// </summary>
+    private void checkAmount()
+    {
+        AmountCur invoiced;
+
+        SetEnumerator enumerator = invoices.getEnumerator();
+        while (enumerator.moveNext())
+        {
+            invoiced += CustInvoiceJour::findRecId(enumerator.current()).InvoiceAmount;
+        }
+
+        if (abs(invoiced + creditNote.InvoiceAmount) >= 0.01)
+        {
+            throw error(strFmt("The credit note of order %1 would be %2, but %3 was invoiced. Nothing was changed. Return this order in Dynamics 365.",
+                original.SalesId, -creditNote.InvoiceAmount, invoiced));
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

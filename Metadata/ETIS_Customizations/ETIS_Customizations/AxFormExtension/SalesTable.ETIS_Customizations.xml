@@ -131,6 +131,26 @@
 						<DataField>ETISCancellationReason</DataField>
 						<DataSource>SalesTable</DataSource>
 					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>SalesTable_ETISReturnSalesId</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISReturnSalesId</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormStringControl">
+						<Name>SalesTable_ETISReturnOfSalesId</Name>
+						<AllowEdit>No</AllowEdit>
+						<Type>String</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>ETISReturnOfSalesId</DataField>
+						<DataSource>SalesTable</DataSource>
+					</AxFormControl>
 				</Controls>
 				<Caption>@ETISOrderSource:ETISCancellation</Caption>
 			</FormControl>

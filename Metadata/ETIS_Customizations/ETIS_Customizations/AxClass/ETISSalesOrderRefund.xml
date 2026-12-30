@@ -1,0 +1,403 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISSalesOrderRefund</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Returns the payments that the sales order API recorded for an order, after ETISSalesOrderReturn posted its credit note.
+/// </summary>
+/// <remarks>
+/// Each payment gets a journal that mirrors it: same journal name, bank account, method of payment and amount, with debit and
+/// credit swapped. It is posted when the payment itself is posted, and otherwise waits for finance next to the payment.
+/// A payment that finance reversed, or used for something else, is not refunded a second time.
+/// Runs inside the transaction of the caller.
+/// </remarks>
+public final class ETISSalesOrderRefund
+{
+    SalesTable      original;
+    CustInvoiceJour creditNote;
+    Set             invoiceTransactions;
+    str             notes;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newFromReturn</Name>
+				<Source><![CDATA[
+    public static ETISSalesOrderRefund newFromReturn(SalesTable _original, ETISSalesOrderReturn _return)
+    {
+        ETISSalesOrderRefund refund = new ETISSalesOrderRefund();
+        refund.init(_original, _return);
+
+        return refund;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>init</Name>
+				<Source><![CDATA[
+    private void init(SalesTable _original, ETISSalesOrderReturn _return)
+    {
+        original            = _original;
+        creditNote          = _return.creditNote();
+        invoiceTransactions = _return.invoiceTransactions();
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>notes</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// What finance still has to look at; empty when everything is returned.
+    /// </summary>
+    public str notes()
+    {
+        return notes;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addNote</Name>
+				<Source><![CDATA[
+    private void addNote(str _note)
+    {
+        notes += (notes ? ' ' : '') + _note;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>paymentText</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The text ETISSalesOrderService.createPayment writes on the payment line, without the payment method.
+    /// </summary>
+    public static str paymentText(SalesId _salesId)
+    {
+        return strFmt("Payment for sales order %1", _salesId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refundText</Name>
+				<Source><![CDATA[
+    public static str refundText(SalesId _salesId)
+    {
+        return strFmt("Refund for sales order %1", _salesId);
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>journalLines</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The customer journal lines of an order whose text starts with the given text.
+    /// </summary>
+    /// <returns>Record IDs of the journal lines, oldest first.</returns>
+    public static List journalLines(SalesTable _salesTable, str _text)
+    {
+        LedgerJournalTrans  journalTrans;
+        List                lines = new List(Types::Int64);
+        CustAccount         custAccount = _salesTable.InvoiceAccount ? _salesTable.InvoiceAccount : _salesTable.CustAccount;
+        RecId               ledgerDimension = LedgerDynamicAccountHelper::getDynamicAccountFromAccountNumber(custAccount, LedgerJournalACType::Cust);
+        str                 pattern = _text + '*';
+
+        while select RecId, Txt from journalTrans
+            order by RecId
+            where journalTrans.AccountType     == LedgerJournalACType::Cust
+               && journalTrans.LedgerDimension == ledgerDimension
+               && journalTrans.Txt             like pattern
+        {
+            // The order number must end there: SO-1 is not SO-10.
+            if (journalTrans.Txt == _text || subStr(journalTrans.Txt, strLen(_text) + 1, 1) == ' ')
+            {
+                lines.addEnd(journalTrans.RecId);
+            }
+        }
+
+        return lines;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Refunds every payment of the order.
+    /// </summary>
+    public void run()
+    {
+        if (appl.ttsLevel() == 0)
+        {
+            throw error(Error::wrongUseOfFunction(funcName()));
+        }
+
+        ListEnumerator enumerator = ETISSalesOrderRefund::journalLines(original, ETISSalesOrderRefund::paymentText(original.SalesId)).getEnumerator();
+        while (enumerator.moveNext())
+        {
+            this.refundPayment(LedgerJournalTrans::findRecId(enumerator.current(), false));
+        }
+
+        AmountCur open = this.creditOpen();
+        if (open)
+        {
+            this.addNote(strFmt("%1 of credit note %2 is not settled: finance has to check the customer account.", -open, creditNote.InvoiceId));
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refundPayment</Name>
+				<Source><![CDATA[
+    private void refundPayment(LedgerJournalTrans _payment)
+    {
+        CustTransOpen   paymentOpen;
+        AmountCur       amount = _payment.AmountCurCredit - _payment.AmountCurDebit;
+        AmountCur       unused;
+        boolean         posted = LedgerJournalTable::find(_payment.JournalNum).Posted;
+
+        if (amount <= 0)
+        {
+            return;
+        }
+
+        if (posted)
+        {
+            CustTrans paymentTrans = ETISSalesOrderRefund::paymentTransaction(_payment);
+
+            select firstonly paymentOpen
+                where paymentOpen.RefRecId == paymentTrans.RecId;
+
+            if (paymentOpen.RecId)
+            {
+                unused = -SpecTransManager::newFromSpec(_payment).findUnmarkedAmountForRef(
+                    paymentOpen.AmountCur, paymentOpen.DataAreaId, paymentOpen.TableId, paymentOpen.RecId);
+                unused = max(unused, 0);
+            }
+
+            // Only what is still open or was used for this order: the rest was reversed or used for something else.
+            AmountCur refundable = min(amount, unused + this.settledWithOrder(paymentTrans.RecId));
+
+            if (refundable < amount)
+            {
+                this.addNote(strFmt("%1 of the payment in journal %2 is not refunded, because finance already reversed it or used it elsewhere.",
+                    amount - refundable, _payment.JournalNum));
+            }
+
+            amount = refundable;
+        }
+
+        if (amount > 0)
+        {
+            this.createJournal(_payment, amount, paymentOpen, min(unused, amount), posted);
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>paymentTransaction</Name>
+				<Source><![CDATA[
+    private static CustTrans paymentTransaction(LedgerJournalTrans _payment)
+    {
+        CustTrans   custTrans;
+        CustAccount custAccount = _payment.parmAccount();
+
+        select firstonly custTrans
+            where custTrans.AccountNum == custAccount
+               && custTrans.Voucher    == _payment.Voucher
+               && custTrans.TransDate  == _payment.TransDate
+               && custTrans.AmountCur  <  0;
+
+        return custTrans;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>settledWithOrder</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// How much of a payment is settled with the invoices of this order. A settlement that was undone counts as nothing.
+    /// </summary>
+    private AmountCur settledWithOrder(RefRecId _paymentTrans)
+    {
+        CustSettlement  settlement;
+        AmountCur       settled;
+
+        if (_paymentTrans)
+        {
+            SetEnumerator enumerator = invoiceTransactions.getEnumerator();
+            while (enumerator.moveNext())
+            {
+                RefRecId invoiceTrans = enumerator.current();
+
+                select sum(SettleAmountCur) from settlement
+                    where settlement.TransRecId  == _paymentTrans
+                       && settlement.OffsetRecid == invoiceTrans;
+
+                settled += abs(settlement.SettleAmountCur);
+            }
+        }
+
+        return settled;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>creditOpen</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// What is still open of the credit note and not marked by a refund; negative.
+    /// </summary>
+    private AmountCur creditOpen()
+    {
+        CustTransOpen   custTransOpen;
+        CustTrans       custTrans = creditNote.custTrans();
+        AmountCur       open;
+
+        while select custTransOpen
+            where custTransOpen.RefRecId == custTrans.RecId
+        {
+            open += SpecTransManager::newFromSpec(creditNote).findUnmarkedAmountForRef(
+                custTransOpen.AmountCur, custTransOpen.DataAreaId, custTransOpen.TableId, custTransOpen.RecId);
+        }
+
+        return open;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createJournal</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates the journal that pays an amount back: debit the customer, credit the bank account of the payment.
+    /// </summary>
+    /// <param name = "_payment">The payment to return.</param>
+    /// <param name = "_amount">The amount to return.</param>
+    /// <param name = "_paymentOpen">The open transaction of the payment, when a part of it is not used yet.</param>
+    /// <param name = "_unused">The part of the amount that settles the payment itself; the rest settles the credit note.</param>
+    /// <param name = "_post">true to post the journal.</param>
+    private void createJournal(LedgerJournalTrans _payment, AmountCur _amount, CustTransOpen _paymentOpen, AmountCur _unused, boolean _post)
+    {
+        LedgerJournalTable  journalTable;
+        LedgerJournalTrans  journalTrans;
+        LedgerJournalName   journalName = LedgerJournalName::find(LedgerJournalTable::find(_payment.JournalNum).JournalName);
+        TransDate           refundDate  = DateTimeUtil::getSystemDate(DateTimeUtil::getCompanyTimeZone());
+        str                 text        = ETISSalesOrderRefund::refundText(original.SalesId);
+
+        journalTable.JournalName = journalName.JournalName;
+        journalTable.initFromLedgerJournalName();
+        journalTable.Name = text;
+        journalTable.insert();
+
+        journalTrans.JournalNum   = journalTable.JournalNum;
+        journalTrans.CurrencyCode = _payment.CurrencyCode;
+        journalTrans.initValue();
+        journalTrans.TransDate    = refundDate;
+        journalTrans.DocumentDate = refundDate;
+        journalTrans.Voucher      = NumberSeq::newGetVoucherFromId(journalName.NumberSequenceTable).voucher();
+
+        ExchangeRateHelper exchangeRateHelper = ExchangeRateHelper::newExchangeDate(Ledger::current(), _payment.CurrencyCode, refundDate);
+        journalTrans.ExchRate       = exchangeRateHelper.getExchangeRate1();
+        journalTrans.ExchRateSecond = exchangeRateHelper.getExchangeRate2();
+
+        journalTrans.parmAccount(_payment.parmAccount(), LedgerJournalACType::Cust);
+        journalTrans.parmOffsetAccount(_payment.parmOffsetAccount(), _payment.OffsetAccountType);
+        journalTrans.DefaultDimension       = _payment.DefaultDimension;
+        journalTrans.OffsetDefaultDimension = _payment.OffsetDefaultDimension;
+        journalTrans.TransactionType        = LedgerTransType::Payment;
+        journalTrans.PostingProfile         = _payment.PostingProfile;
+        journalTrans.SettleVoucher          = SettlementType::None;
+        journalTrans.AmountCurDebit         = _amount;
+        journalTrans.PaymMode               = _payment.PaymMode;
+        journalTrans.BankTransType          = _payment.BankTransType;
+        journalTrans.PaymReference          = _payment.PaymReference;
+        journalTrans.Txt                    = text + subStr(_payment.Txt, strLen(ETISSalesOrderRefund::paymentText(original.SalesId)) + 1, strLen(_payment.Txt));
+        journalTrans.markAsApprovedByCurrentUser();
+
+        if (!journalTrans.validateWrite())
+        {
+            throw error(strFmt("The refund of order %1 could not be validated.", original.SalesId));
+        }
+
+        journalTrans.insert();
+
+        this.markForSettlement(journalTrans, _amount, _paymentOpen, _unused);
+
+        if (_post)
+        {
+            LedgerJournalCheckPost::newLedgerJournalTable(journalTable, NoYes::Yes).run();
+
+            if (!LedgerJournalTable::find(journalTable.JournalNum).Posted)
+            {
+                throw error(strFmt("The refund of order %1 could not be posted.", original.SalesId));
+            }
+        }
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>markForSettlement</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Marks what the refund settles when it is posted: the unused part of the payment, and the credit note for the rest.
+    /// </summary>
+    private void markForSettlement(LedgerJournalTrans _refund, AmountCur _amount, CustTransOpen _paymentOpen, AmountCur _unused)
+    {
+        SpecTransManager    specTransManager = SpecTransManager::newFromSpec(_refund);
+        AmountCur           left = _amount - _unused;
+        boolean             marked;
+
+        if (_unused > 0)
+        {
+            specTransManager.insert(_paymentOpen.DataAreaId, _paymentOpen.TableId, _paymentOpen.RecId, -_unused, _refund.CurrencyCode);
+            marked = true;
+        }
+
+        // Only in the same currency: the accountant settles it otherwise.
+        if (left > 0 && creditNote.CurrencyCode == _refund.CurrencyCode)
+        {
+            CustTransOpen   custTransOpen;
+            CustTrans       custTrans = creditNote.custTrans();
+
+            while select custTransOpen
+                where custTransOpen.RefRecId == custTrans.RecId
+            {
+                AmountCur open = -specTransManager.findUnmarkedAmountForRef(
+                    custTransOpen.AmountCur, custTransOpen.DataAreaId, custTransOpen.TableId, custTransOpen.RecId);
+                AmountCur amount = min(open, left);
+
+                if (amount > 0)
+                {
+                    specTransManager.insert(custTransOpen.DataAreaId, custTransOpen.TableId, custTransOpen.RecId, -amount, _refund.CurrencyCode);
+                    left  -= amount;
+                    marked = true;
+                }
+            }
+        }
+
+        if (marked)
+        {
+            _refund.selectForUpdate(true);
+            _refund.reread();
+            _refund.SettleVoucher = SettlementType::SelectedTransact;
+            _refund.update();
+        }
+    }
+
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

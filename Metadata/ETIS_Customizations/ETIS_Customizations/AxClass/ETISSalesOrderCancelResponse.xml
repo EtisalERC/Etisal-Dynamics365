@@ -19,6 +19,12 @@ public final class ETISSalesOrderCancelResponse
     str salesId;
     str salesStatus;
     str cancellationReason;
+    str returnSalesId;
+    str creditNoteId;
+    real creditNoteAmount;
+    str refundJournalNum;
+    real refundAmount;
+    boolean refundPosted;
 }
 ]]></Declaration>
 		<Methods>
@@ -138,6 +144,78 @@ public final class ETISSalesOrderCancelResponse
     {
         cancellationReason = _value;
         return cancellationReason;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmReturnSalesId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('ReturnSalesId')]
+    public str parmReturnSalesId(str _value = returnSalesId)
+    {
+        returnSalesId = _value;
+        return returnSalesId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCreditNoteId</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CreditNoteId')]
+    public str parmCreditNoteId(str _value = creditNoteId)
+    {
+        creditNoteId = _value;
+        return creditNoteId;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCreditNoteAmount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('CreditNoteAmount')]
+    public real parmCreditNoteAmount(real _value = creditNoteAmount)
+    {
+        creditNoteAmount = _value;
+        return creditNoteAmount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRefundJournalNum</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('RefundJournalNum')]
+    public str parmRefundJournalNum(str _value = refundJournalNum)
+    {
+        refundJournalNum = _value;
+        return refundJournalNum;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRefundAmount</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('RefundAmount')]
+    public real parmRefundAmount(real _value = refundAmount)
+    {
+        refundAmount = _value;
+        return refundAmount;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRefundPosted</Name>
+				<Source><![CDATA[
+    [DataMemberAttribute('RefundPosted')]
+    public boolean parmRefundPosted(boolean _value = refundPosted)
+    {
+        refundPosted = _value;
+        return refundPosted;
     }
 
 ]]></Source>

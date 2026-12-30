@@ -1012,6 +1012,16 @@
       <Name>ETISShipmentStatusService</Name>
       <Link>Classes\ETISShipmentStatusService</Link>
     </Content>
+    <Content Include="AxClass\ETISSalesOrderRefund">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderRefund</Name>
+      <Link>Classes\ETISSalesOrderRefund</Link>
+    </Content>
+    <Content Include="AxClass\ETISSalesOrderReturn">
+      <SubType>Content</SubType>
+      <Name>ETISSalesOrderReturn</Name>
+      <Link>Classes\ETISSalesOrderReturn</Link>
+    </Content>
     <Content Include="AxClass\ETISSalesOrderCancelService">
       <SubType>Content</SubType>
       <Name>ETISSalesOrderCancelService</Name>

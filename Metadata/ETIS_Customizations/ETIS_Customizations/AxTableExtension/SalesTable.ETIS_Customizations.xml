@@ -111,6 +111,24 @@
 			<Label>@ETISOrderSource:ETISCancelledDateTime</Label>
 		</AxTableField>
 		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ETISReturnSalesId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>SalesIdBase</ExtendedDataType>
+			<HelpText>@ETISOrderSource:ETISReturnSalesIdHelp</HelpText>
+			<Label>@ETISOrderSource:ETISReturnSalesId</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ETISReturnOfSalesId</Name>
+			<AllowEdit>No</AllowEdit>
+			<AssetClassification>Customer Content</AssetClassification>
+			<ExtendedDataType>SalesIdBase</ExtendedDataType>
+			<HelpText>@ETISOrderSource:ETISReturnOfSalesIdHelp</HelpText>
+			<Label>@ETISOrderSource:ETISReturnOfSalesId</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
 			i:type="AxTableFieldEnum">
 			<Name>ETISWhatsAppConsent</Name>
 			<AllowEdit>No</AllowEdit>

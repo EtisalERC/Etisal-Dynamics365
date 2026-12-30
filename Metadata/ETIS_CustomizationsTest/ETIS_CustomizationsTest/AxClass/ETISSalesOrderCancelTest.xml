@@ -5,7 +5,7 @@
 		<Declaration><![CDATA[
 /// <summary>
 /// End-to-end test of the order cancellation API in company erc: creates Magento orders in different states and cancels them.
-/// Commits: leaves the orders, one payment journal, one picking list, packing slips and one invoice.
+/// Commits: leaves the orders, payment and refund journals, one picking list, packing slips, invoices and credit notes.
 /// Results go to C:\Temp\ETISSalesOrderCancelTest.
 /// </summary>
 [SysTestTarget(classStr(ETISSalesOrderCancelService), UtilElementType::Class),
@@ -36,7 +36,7 @@ public class ETISSalesOrderCancelTest extends SysTestCase
 			<Method>
 				<Name>order</Name>
 				<Source><![CDATA[
-    private ETISSalesOrderCreateResponse order(str _suffix, Qty _qty = 1, str _serial = '', real _payment = 0)
+    private ETISSalesOrderCreateResponse order(str _suffix, Qty _qty = 1, str _serial = '', real _payment = 0, boolean _invoice = false, boolean _postPayment = false)
     {
         ETISSalesOrderCreateContract request = new ETISSalesOrderCreateContract();
         request.parmCompany('erc');
@@ -59,11 +59,17 @@ public class ETISSalesOrderCancelTest extends SysTestCase
 
         request.parmLines().addEnd(line);
 
+        if (_invoice)
+        {
+            request.parmPostingOption('Invoice');
+        }
+
         if (_payment)
         {
             ETISSalesOrderPaymentContract payment = new ETISSalesOrderPaymentContract();
             payment.parmPaymentMethod('CASH');
             payment.parmAmount(_payment);
+            payment.parmPost(_postPayment);
             request.parmPayment(payment);
         }
 
@@ -238,13 +244,11 @@ public class ETISSalesOrderCancelTest extends SysTestCase
         salesId = this.order('C', 1, ETISSalesOrderCancelTest::freeSerial()).parmSalesId();
         this.refused('C', salesId, 'already picked');
 
-        // D. Packing slip posted, then invoiced.
+        // D. Packing slip posted: refused. Invoiced: see testReturn.
         salesId = this.order('D').parmSalesId();
         this.reserve(salesId, 1);
         this.post(salesId, DocumentStatus::PackingSlip, SalesUpdate::DeliverNow);
         this.refused('D', salesId, 'already picked with packing slip');
-        this.post(salesId, DocumentStatus::Invoice, SalesUpdate::PackingSlip);
-        this.refused('D', salesId, 'already invoiced');
 
         // E. One of two units shipped.
         salesId = this.order('E', 2).parmSalesId();
@@ -292,6 +296,165 @@ public class ETISSalesOrderCancelTest extends SysTestCase
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>onHandSerial</Name>
+				<Source><![CDATA[
+    private static Qty onHandSerial(InventSerialId _serial)
+    {
+        InventSum   inventSum;
+        InventDim   inventDim;
+
+        select sum(AvailPhysical) from inventSum
+            where inventSum.ItemId == Item
+               && inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.InventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == 'E-Commerce'
+                   && inventDim.inventSerialId   == _serial;
+
+        return inventSum.AvailPhysical;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>openAmount</Name>
+				<Source><![CDATA[
+    /// The open amount of an invoice or a credit note.
+    private static AmountCur openAmount(SalesId _salesId)
+    {
+        CustInvoiceJour jour;
+        CustTransOpen   custTransOpen;
+
+        select firstonly jour where jour.SalesId == _salesId;
+        CustTrans custTrans = jour.custTrans();
+        select sum(AmountCur) from custTransOpen where custTransOpen.RefRecId == custTrans.RecId;
+
+        return custTransOpen.AmountCur;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>returned</Name>
+				<Source><![CDATA[
+    /// The call returns the order; the credit note mirrors the invoice and is linked to it.
+    private ETISSalesOrderCancelResponse returned(str _suffix, SalesId _salesId, str _reason = '')
+    {
+        ETISSalesOrderCancelResponse response = this.cancel(_suffix, _reason);
+        CustInvoiceJour invoice;
+        CustInvoiceJour creditNote;
+        SalesLine       salesLine;
+        SalesLine       returnLine;
+        SalesId         returnSalesId = response.parmReturnSalesId();
+
+        this.assertTrue(response.parmSuccess(), _suffix + ': ' + response.parmMessage());
+        this.assertEquals('Returned', response.parmStatus());
+        this.assertEquals('Invoiced', response.parmSalesStatus());
+
+        SalesTable salesTable = SalesTable::find(_salesId);
+        this.assertEquals(returnSalesId, salesTable.ETISReturnSalesId);
+        this.assertEquals(_reason, salesTable.ETISCancellationReason);
+        this.assertTrue(salesTable.ETISCancelledDateTime != utcDateTimeNull(), 'Cancelled at is filled');
+
+        SalesTable returnTable = SalesTable::find(returnSalesId);
+        this.assertEquals(_salesId, returnTable.ETISReturnOfSalesId);
+        this.assertEquals(SalesStatus::Invoiced, returnTable.SalesStatus);
+        this.assertEquals('', returnTable.ETISMagentoOrderNumber, 'An order is found by its Magento number only once');
+
+        select firstonly invoice    where invoice.SalesId    == _salesId;
+        select firstonly creditNote where creditNote.SalesId == returnSalesId;
+        this.assertEquals(-invoice.InvoiceAmount, creditNote.InvoiceAmount);
+        this.assertEquals(-invoice.SumTax, creditNote.SumTax);
+        this.assertEquals(invoice.InvoiceAmount, response.parmCreditNoteAmount());
+
+        select firstonly salesLine  where salesLine.SalesId  == _salesId;
+        select firstonly returnLine where returnLine.SalesId == returnSalesId;
+        this.assertEquals(salesLine.InventTransId, returnLine.InventTransIdReturn);
+        this.assertEquals(-salesLine.SalesQty, returnLine.SalesQty);
+        this.assertEquals(salesLine.SalesPrice, returnLine.SalesPrice);
+        this.assertEquals(salesLine.DefaultDimension, returnLine.DefaultDimension);
+
+        return response;
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>repeated</Name>
+				<Source><![CDATA[
+    /// A repeated call answers the same return and creates nothing.
+    private void repeated(str _suffix, SalesId _salesId, ETISSalesOrderCancelResponse _first)
+    {
+        SalesTable                      returnTable;
+        ETISSalesOrderCancelResponse    response = this.cancel(_suffix, 'Again');
+
+        this.assertTrue(response.parmSuccess(), response.parmMessage());
+        this.assertEquals('Existing', response.parmStatus());
+        this.assertEquals(_first.parmReturnSalesId(), response.parmReturnSalesId());
+        this.assertEquals(_first.parmCreditNoteId(), response.parmCreditNoteId());
+        this.assertEquals(_first.parmRefundJournalNum(), response.parmRefundJournalNum());
+
+        select count(RecId) from returnTable where returnTable.ETISReturnOfSalesId == _salesId;
+        this.assertEquals(1, any2Int(returnTable.RecId), 'Only one return order');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>testReturn</Name>
+				<Source><![CDATA[
+    [SysTestMethod]
+    public void testReturn()
+    {
+        ETISSalesOrderCancelResponse response;
+        SalesId         salesId;
+        InventSerialId  serial;
+
+        stamp = strRem(strRem(strRem(DateTimeUtil::toStr(DateTimeUtil::utcNow()), '-'), ':'), 'T');
+
+        // R1. Invoiced, paid and the payment posted.
+        serial   = ETISSalesOrderCancelTest::freeSerial();
+        salesId  = this.order('R1', 1, serial, 1000, true, true).parmSalesId();
+        this.assertEquals(0, ETISSalesOrderCancelTest::onHandSerial(serial), 'R1 is sold');
+        response = this.returned('R1', salesId, 'Customer changed their mind');
+        this.assertEquals(1, ETISSalesOrderCancelTest::onHandSerial(serial), 'The same serial number is back');
+        this.assertEquals(1000, response.parmRefundAmount());
+        this.assertTrue(response.parmRefundPosted(), 'The refund is posted like the payment');
+        this.assertEquals(0, ETISSalesOrderCancelTest::openAmount(salesId), 'The invoice is settled');
+        this.assertEquals(0, ETISSalesOrderCancelTest::openAmount(response.parmReturnSalesId()), 'The credit note is settled');
+        this.repeated('R1', salesId, response);
+        this.assertEquals(salesId, this.order('R1').parmSalesId(), 'The same number does not create a new order');
+
+        // The serial number can be sold again.
+        this.order('R1B', 1, serial, 0, true);
+
+        // R2. Invoiced and paid, but finance did not post the payment yet.
+        serial   = ETISSalesOrderCancelTest::freeSerial();
+        salesId  = this.order('R2', 1, serial, 1000, true, false).parmSalesId();
+        response = this.returned('R2', salesId);
+        this.assertEquals(1000, response.parmRefundAmount());
+        this.assertFalse(response.parmRefundPosted(), 'The refund waits like the payment');
+        this.repeated('R2', salesId, response);
+
+        // R3. Cash on delivery: invoiced without a payment. The credit note settles the invoice, nothing is refunded.
+        serial   = ETISSalesOrderCancelTest::freeSerial();
+        salesId  = this.order('R3', 1, serial, 0, true).parmSalesId();
+        response = this.returned('R3', salesId);
+        this.assertEquals('', response.parmRefundJournalNum());
+        this.assertEquals(0, ETISSalesOrderCancelTest::openAmount(salesId), 'The invoice is settled');
+        this.assertEquals(0, ETISSalesOrderCancelTest::openAmount(response.parmReturnSalesId()), 'The credit note is settled');
+
+        // R4. Returned by hand before Magento cancels: refused, no second return.
+        salesId = this.order('R4', 1, ETISSalesOrderCancelTest::freeSerial(), 0, true).parmSalesId();
+        ttsbegin;
+        ETISSalesOrderReturn::newFromSalesTable(SalesTable::find(salesId)).run();
+        ttscommit;
+        this.refused('R4', salesId, 'already returned');
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>openForm</Name>
 				<Source><![CDATA[
     private void openForm(FormName _formName, str _controlName)
@@ -313,6 +476,7 @@ public class ETISSalesOrderCancelTest extends SysTestCase
     public void testScreens()
     {
         this.openForm(formStr(SalesTable), 'SalesTable_ETISCancellationReason');
+        this.openForm(formStr(SalesTable), 'SalesTable_ETISReturnSalesId');
         this.assertEquals('All courier returns', new MenuFunction(menuItemDisplayStr(ETISCourierReturnsAll), MenuItemType::Display).label());
         this.assertEquals('Courier returns to confirm', new MenuFunction(menuItemDisplayStr(ETISCourierReturnsToConfirm), MenuItemType::Display).label());
     }

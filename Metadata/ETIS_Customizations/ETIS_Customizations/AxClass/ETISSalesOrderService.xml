@@ -912,9 +912,9 @@ public class ETISSalesOrderService
 				<Name>postInvoice</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// Posts the invoice of the whole order, dated today.
+    /// Posts the invoice of the whole order, dated today. Also used for the credit note of a returned order.
     /// </summary>
-    private CustInvoiceJour postInvoice(SalesId _salesId)
+    public CustInvoiceJour postInvoice(SalesId _salesId)
     {
         CustInvoiceJour custInvoiceJour;
 
