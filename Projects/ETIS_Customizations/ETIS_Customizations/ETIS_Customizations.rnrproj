@@ -1307,6 +1307,21 @@
       <Name>ETISTransferReceiptTemplate</Name>
       <Link>Action Menu Items\ETISTransferReceiptTemplate</Link>
     </Content>
+    <Content Include="AxSecurityPrivilege\ETISTransferReceiptRun">
+      <SubType>Content</SubType>
+      <Name>ETISTransferReceiptRun</Name>
+      <Link>Security Privileges\ETISTransferReceiptRun</Link>
+    </Content>
+    <Content Include="AxSecurityDuty\ETISTransferReceive">
+      <SubType>Content</SubType>
+      <Name>ETISTransferReceive</Name>
+      <Link>Security Duties\ETISTransferReceive</Link>
+    </Content>
+    <Content Include="AxSecurityRole\ETISTransferOrderReceiver">
+      <SubType>Content</SubType>
+      <Name>ETISTransferOrderReceiver</Name>
+      <Link>Security Roles\ETISTransferOrderReceiver</Link>
+    </Content>
     <Content Include="AxSecurityPrivilege\ETISTransferRegistrationRun">
       <SubType>Content</SubType>
       <Name>ETISTransferRegistrationRun</Name>

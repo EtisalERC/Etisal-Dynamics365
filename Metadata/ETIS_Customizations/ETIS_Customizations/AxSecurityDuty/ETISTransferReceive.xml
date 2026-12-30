@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>ETISTransferReceive</Name>
+	<Description>@ETISTransferRegistration:DutyReceiveDesc</Description>
+	<Label>@ETISTransferRegistration:DutyReceive</Label>
+	<Privileges>
+		<AxSecurityPrivilegeReference>
+			<Name>ETISTransferReceiptRun</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>InventTransferOrderView</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>InventTransferReceiveMAProcess</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>InventTransferReceiveMOGenerate</Name>
+		</AxSecurityPrivilegeReference>
+	</Privileges>
+</AxSecurityDuty>
